@@ -435,27 +435,8 @@ sub create ($self) {
     $self->render(json => $json, status => ($json->{error} ? HTTP_BAD_REQUEST : HTTP_OK));
 }
 
-=over 4
-
-=item show()
-
-Shows details for a specific job, such as the assets associated, assigned worker id,
-children and parents, job id, group id, name, parent group id and name, priority, result,
-settings, state and times of startup and finish of the job.
-
-Pass follow=1 as query parameter to follow job restarts and report most the recent result
-for the specified job id.
-
-Pass ancestors=1 as query parameter to include how many restarts have happened until the
-current job.
-Pass descendants=1 as query parameter to include how many restarts have happened as of the
-current job.
-
-=back
-
-=cut
-
 sub show ($self) {
+    $self->openapi->valid_input or return;
     my $job_id = int($self->stash('jobid'));
     my $details = $self->stash('details') || 0;
     my $check_assets = !!$self->param('check_assets');
@@ -476,6 +457,11 @@ sub show ($self) {
         $job_data->{$param} = $job->$param if $self->param($param);
     }
     $self->render(json => {job => $job_data});
+}
+
+sub show_details ($self) {
+    $self->stash(details => 1);
+    show($self);
 }
 
 =over 4
@@ -580,21 +566,10 @@ sub destroy ($self) {
     $self->render(json => {result => 1});
 }
 
-=over 4
-
-=item prio()
-
-Sets priority for a given job.
-
-=back
-
-=cut
-
 sub prio ($self) {
-    return undef unless my $job = $self->find_job_or_render_not_found($self->stash('jobid'));
-    my $v = $self->validation;
-    my $prio = $v->required('prio')->num->param;
-    return $self->reply->validation_error({format => 'json'}) if $v->has_error;
+    $self->openapi->valid_input or return;
+    return unless my $job = $self->find_job_or_render_not_found($self->stash('jobid'));
+    my $prio = $self->param('prio');
 
     # Referencing the scalar will result in true or false (see http://mojolicio.us/perldoc/Mojo/JSON)
     $self->render(json => {result => \$job->set_prio($prio)});
