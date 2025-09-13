@@ -68,3 +68,39 @@ paths:
                   type: integer
           multipart/form-data: *prio_post
       responses: {}
+
+  /workers:
+    get:
+      description: >
+        Returns a list of workers with useful information for each including
+        its ID, the host where the worker is located, the worker instance, the
+        worker status and the worker's websocket status.
+      tags: [workers]
+      x-mojo-name: apiv1_workers
+      x-mojo-to: worker#list
+      parameters:
+        - name: limit
+          description: Limit
+          in: query
+          schema:
+            type: integer
+        - name: offset
+          description: Offset
+          in: query
+          schema:
+            type: integer
+        - in: query
+          name: reserved
+          schema:
+            type: integer
+            enum: [0, 1]
+        - in: query
+          name: unused_days
+          schema:
+            type: integer
+        - in: query
+          name: include_activity
+          schema:
+            type: integer
+            enum: [0, 1]
+      responses: {}
