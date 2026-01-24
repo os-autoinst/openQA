@@ -59,6 +59,7 @@ paths:
       x-mojo-name: apiv1_job_prio
       x-mojo-to: job#prio
       requestBody:
+        required: true
         content:
           application/x-www-form-urlencoded: &prio_post
             schema:
