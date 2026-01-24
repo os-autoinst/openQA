@@ -28,8 +28,22 @@ subtest jobs => sub {
       ->json_like('/details/follow/message', qr{Not in enum list});
 
     $t->post_ok('/api/v1/jobs/80000/prio', form => {prio => 99})->status_is(200);
+    $t->get_ok('/api/v1/jobs/80000')->status_is(200)->json_is('/job/priority', 99);
     $t->post_ok('/api/v1/jobs/80000/prio', form => {prio => 'not a number'})->status_is(400)
       ->json_like('/details/body_prio/message', qr{Expected integer - got string});
+
+    subtest 'multipart/form-data' => sub {
+        $t->post_ok('/api/v1/jobs/80000/prio', {'Content-Type' => 'multipart/form-data'}, form => {prio => 42})
+          ->status_is(200);
+        $t->get_ok('/api/v1/jobs/80000')->status_is(200)->json_is('/job/priority', 42);
+
+        $t->post_ok('/api/v1/jobs/80000/prio?foo=bar', {'Content-Type' => 'multipart/form-data'}, form => {prio => 42})
+          ->status_is(200);
+    };
+    subtest 'legacy query parameters' => sub {
+        $t->post_ok('/api/v1/jobs/80000/prio?prio=123')->status_is(200);
+        $t->get_ok('/api/v1/jobs/80000')->status_is(200)->json_is('/job/priority', 123);
+    };
 };
 
 subtest workers => sub {
