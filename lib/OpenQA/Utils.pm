@@ -88,6 +88,7 @@ BEGIN {
 }
 
 use constant UNCONSTRAINED_BUGREF_REGEX => $BUGREF_REGEX;
+use constant BUG_TRACKER_MARKERS => $MARKER_REFS;
 use constant BUGREF_REGEX => qr{(?:^|$AFTER_TAG_LOOKBEHIND|(?<=\s|,))$BUGREF_REGEX(?![\w\"])};
 use constant LABEL_REGEX => qr/\blabel:(?<match>([\w:#\/-]+))\b/;
 use constant FLAG_REGEX => qr/\bflag:(?<match>([\w:#]+))\b/;
@@ -106,6 +107,7 @@ use constant CHUNK_FOLDER_SUFFIX => '.CHUNKS';
 our @EXPORT =    ## no critic (Modules::ProhibitAutomaticExportation)
   qw(
   UNCONSTRAINED_BUGREF_REGEX
+  BUG_TRACKER_MARKERS
   BUGREF_REGEX
   LABEL_REGEX
   FLAG_REGEX
