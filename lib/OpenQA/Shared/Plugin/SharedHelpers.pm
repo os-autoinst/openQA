@@ -4,6 +4,7 @@
 package OpenQA::Shared::Plugin::SharedHelpers;
 use Mojo::Base 'Mojolicious::Plugin', -signatures;
 
+use Mojo::Loader 'load_class';
 use Mojo::URL;
 use OpenQA::Schema;
 use OpenQA::Shared::ScopedUser;
@@ -19,6 +20,7 @@ sub register ($self, $app, @args) {
     $app->helper(determine_os_autoinst_web_socket_url => \&_determine_os_autoinst_web_socket_url);
 
     $app->helper(current_user => \&_current_user);
+    $app->helper(unauthenticated_user => \&_unauthenticated_user);
     $app->helper(current_scoped_user => \&_current_scoped_user);
     $app->helper(is_operator => \&_is_operator);
     $app->helper(is_admin => \&_is_admin);
@@ -63,28 +65,36 @@ sub _current_user ($c) {
     # If the value is not in the stash
     my $current_user = $c->stash('current_user');
     unless ($current_user && ($current_user->{no_user} || defined $current_user->{user})) {
-        my $is_auth_method_none = ($c->app->config->{auth}->{method} // '') eq 'None';
-        # Avoid auto-login as admin for requests with API credentials.
-        # Otherwise, the 'auth' method would reject the request due to a
-        # missing CSRF token before it even checks the API credentials.
         my $session = $c->session;
-        my $id = $session->{user} // ($is_auth_method_none && !$c->is_api_request ? DEFAULT_ADMIN : undef);
-        my $users = $c->schema->resultset('Users');
-        # A username alone is not a stable identity: deleting an account frees its name for a new
-        # one, so a stale session would otherwise authenticate as that account. Prefer the id.
-        my $user
-          = !$id ? undef
-          : defined $session->{user_id} ? $users->find({id => $session->{user_id}})
-          : $users->find({username => $id});
-        $user = undef if $user && $user->is_deleted;
-        if ($is_auth_method_none && $id && $id eq DEFAULT_ADMIN) {
-            $user ||= $users->create_user(DEFAULT_ADMIN, fullname => 'Administrator', email => 'admin@example.com');
-            $user->update({is_admin => 1, is_operator => 1}) unless $user->is_admin && $user->is_operator;
+        my $user;
+        if ($session->{user}) {
+            my $users = $c->schema->resultset('Users');
+            # A username alone is not a stable identity: deleting an account frees its name for a new
+            # one, so a stale session would otherwise authenticate as that account. Prefer the id.
+            $user
+              = defined $session->{user_id}
+              ? $users->find({id => $session->{user_id}})
+              : $users->find({username => $session->{user}});
+            $user = undef if $user && $user->is_deleted;
+            $user = $c->unauthenticated_user // $user if $session->{user} eq DEFAULT_ADMIN;
+        }
+        else {
+            # Avoid auto-login as admin for requests with API credentials.
+            # Otherwise, the 'auth' method would reject the request due to a
+            # missing CSRF token before it even checks the API credentials.
+            $user = !$c->is_api_request ? $c->unauthenticated_user : undef;
         }
         $c->stash(current_user => $current_user = $user ? {user => $user} : {no_user => 1});
     }
 
     return $current_user && defined $current_user->{user} ? $current_user->{user} : undef;
+}
+
+sub _unauthenticated_user ($c) {
+    my $auth_module = 'OpenQA::WebAPI::Auth::' . ($c->app->config->{auth}->{method} // '');
+    return undef if load_class $auth_module;
+    return undef unless my $sub = $auth_module->can('unauthenticated_user');
+    return $c->$sub;
 }
 
 sub _current_scoped_user ($c) {
