@@ -8,24 +8,34 @@ let restart_url;
 let cancel_url;
 
 function addClassToArray(data, theclass) {
-  for (i = 0; i < data.length; ++i) $('#job_' + data[i]).addClass(theclass);
+  for (let i = 0; i < data.length; ++i) {
+    const el = document.getElementById('job_' + data[i]);
+    if (el) el.classList.add(theclass);
+  }
 }
 
 function removeClassFromArray(data, theclass) {
-  for (i = 0; i < data.length; ++i) $('#job_' + data[i]).removeClass(theclass);
+  for (let i = 0; i < data.length; ++i) {
+    const el = document.getElementById('job_' + data[i]);
+    if (el) el.classList.remove(theclass);
+  }
 }
 
 function highlightJobs() {
-  addClassToArray($(this).data('children'), 'highlight_child');
-  addClassToArray($(this).data('parents'), 'highlight_parent');
+  const children = JSON.parse(this.dataset.children || '[]');
+  const parents = JSON.parse(this.dataset.parents || '[]');
+  addClassToArray(children, 'highlight_child');
+  addClassToArray(parents, 'highlight_parent');
 }
 
-function unhighlightJobs(children, parents) {
+function unhighlightJobs() {
   if (document.activeElement == this) {
     return;
   }
-  removeClassFromArray($(this).data('children'), 'highlight_child');
-  removeClassFromArray($(this).data('parents'), 'highlight_parent');
+  const children = JSON.parse(this.dataset.children || '[]');
+  const parents = JSON.parse(this.dataset.parents || '[]');
+  removeClassFromArray(children, 'highlight_child');
+  removeClassFromArray(parents, 'highlight_parent');
 }
 
 function highlightJobsHtml(children, parents) {
@@ -234,18 +244,7 @@ function setJobPrio(jobId, newPrio, linkElement, prioValueElement = getPrioValue
   const body = new FormData();
   body.append('prio', newPrio);
   fetchWithCSRF(urlWithBase(`/api/v1/jobs/${jobId}/prio`), {method: 'POST', body: body})
-    .then(response => {
-      return response
-        .json()
-        .then(json => {
-          // Attach the parsed JSON to the response object for further use
-          return {response, json};
-        })
-        .catch(() => {
-          // If parsing fails, handle it as a non-JSON response
-          throw `Server returned ${response.status}: ${response.statusText}`;
-        });
-    })
+    .then(handleJSONResponseOrThrow)
     .then(({response, json}) => {
       if (!response.ok || json.error)
         throw `Server returned ${response.status}: ${response.statusText}\n${json.error || ''}`;
@@ -306,7 +305,7 @@ function renderTestLists() {
   });
 
   // initialize data tables for running, scheduled and finished jobs
-  $('#running').DataTable({
+  new DataTable('#running', {
     order: [], // no initial resorting
     ajax: {
       url: urlWithBase('/tests/list_running_ajax?') + ajaxQueryParams.toString(),
@@ -322,7 +321,7 @@ function renderTestLists() {
         } else if (json.max_running_jobs !== undefined && json.max_running_jobs >= 0) {
           text += ' (limited by server config)';
         }
-        $('#running_jobs_heading').text(text);
+        document.getElementById('running_jobs_heading').textContent = text;
         return json.data;
       }
     },
@@ -350,7 +349,7 @@ function renderTestLists() {
     ]
   });
   let scheduledTotal = 0;
-  $('#scheduled').DataTable({
+  new DataTable('#scheduled', {
     order: [], // no initial resorting
     ajax: {
       url: urlWithBase('/tests/list_scheduled_ajax?') + ajaxQueryParams.toString(),
@@ -367,8 +366,8 @@ function renderTestLists() {
         if (json.blocked_count > 0) {
           text += ` (${json.blocked_count} blocked by other jobs)`;
         }
-        $('#scheduled_jobs_heading').text(text);
-        $('#scheduled_jobs_warning').toggleClass('d-none', !json.job_skipped_by_disk_limits);
+        document.getElementById('scheduled_jobs_heading').textContent = text;
+        document.getElementById('scheduled_jobs_warning').classList.toggle('d-none', !json.job_skipped_by_disk_limits);
 
         const reasonKeys = Object.keys(reasons).sort();
         const popoverContent = reasonKeys.length
@@ -388,7 +387,6 @@ function renderTestLists() {
             }
           }
         }
-
         return json.data;
       }
     },
@@ -431,7 +429,7 @@ function renderTestLists() {
     });
     return urlWithBase('/tests/list_ajax?') + ajaxQueryParams.toString();
   };
-  const table = $('#results').DataTable({
+  const table = new DataTable('#results', {
     lengthMenu: [
       [10, 25, 50],
       [10, 25, 50]
@@ -440,7 +438,7 @@ function renderTestLists() {
       url: makeAjaxUrlWithFiltering(),
       dataSrc: function (json) {
         // update heading when JSON is available
-        $('#finished_jobs_heading').text('Last ' + json.data.length + ' finished jobs');
+        document.getElementById('finished_jobs_heading').textContent = 'Last ' + json.data.length + ' finished jobs';
         return json.data;
       }
     },
@@ -478,26 +476,32 @@ function renderTestLists() {
     };
   });
 
-  // initialize filter for result (of finished jobs) as chosen
-  const finishedJobsResultFilter = $('#finished-jobs-result-filter');
-  finishedJobsResultFilter.chosen();
+  // initialize filter for result (of finished jobs)
+  const finishedJobsResultFilter = document.getElementById('finished-jobs-result-filter');
+  // chosen is a jQuery plugin that triggers 'change' through jQuery only, so the
+  // listener below has to be registered with jQuery while chosen is in use
+  const chosenResultFilter =
+    typeof jQuery !== 'undefined' && typeof jQuery.fn.chosen === 'function' ? $(finishedJobsResultFilter) : undefined;
+  if (chosenResultFilter) chosenResultFilter.chosen({width: '100%'});
   // ensure the table is re-drawn when a filter is added/removed
-  finishedJobsResultFilter.change(function (event) {
+  const onResultFilterChange = function () {
     // update data table
     table.draw();
     // update query params
     const params = parseQueryParams();
-    params.resultfilter = finishedJobsResultFilter.val();
+    params.resultfilter = Array.from(finishedJobsResultFilter.selectedOptions).map(opt => opt.value);
     updateQueryParams(params);
-  });
+  };
+  if (chosenResultFilter) chosenResultFilter.on('change', onResultFilterChange);
+  else finishedJobsResultFilter.addEventListener('change', onResultFilterChange);
 
   // add a handler for the actual filtering
-  $.fn.dataTable.ext.search.push(function (settings, data, dataIndex) {
+  DataTable.ext.search.push(function (settings, data, dataIndex) {
     if (settings !== resultsSettings) {
       return true; // Do not filter other tables
     }
 
-    const selectedResults = finishedJobsResultFilter.find('option:selected');
+    const selectedResults = finishedJobsResultFilter.selectedOptions;
     // don't apply filter if no result is selected
     if (!selectedResults.length) {
       return true;
@@ -522,107 +526,154 @@ function renderTestLists() {
   // apply filter from query params
   const filter = parseQueryParams().resultfilter;
   if (filter) {
-    finishedJobsResultFilter.val(filter).trigger('chosen:updated').trigger('change');
+    Array.from(finishedJobsResultFilter.options).forEach(opt => {
+      if (filter.includes(opt.value)) opt.selected = true;
+    });
+    if (chosenResultFilter) chosenResultFilter.trigger('chosen:updated');
+    finishedJobsResultFilter.dispatchEvent(new Event('change'));
   }
 
-  $(document).on('mouseover', '.parent_child', highlightJobs);
-  $(document).on('mouseout', '.parent_child', unhighlightJobs);
-  $(document).on('focusin', '.parent_child', highlightJobs);
-  $(document).on('focusout', '.parent_child', unhighlightJobs);
+  [
+    ['mouseover', highlightJobs],
+    ['focusin', highlightJobs],
+    ['mouseout', unhighlightJobs],
+    ['focusout', unhighlightJobs]
+  ].forEach(([type, handler]) =>
+    document.addEventListener(type, e => {
+      const target = e.target.closest('.parent_child');
+      if (target && !target.contains(e.relatedTarget)) handler.call(target);
+    })
+  );
 
   setupTestButtons();
 }
 
 function setupTestButtons() {
-  $(document).on('click', '.restart', function (event) {
-    event.preventDefault();
-    const restartLink = this;
-    $.post(restartLink.href).done(function (data, res, xhr) {
-      const responseJSON = xhr.responseJSON;
-      const flashTarget = $('#flash-messages-finished-jobs');
-      if (typeof responseJSON !== 'object' || !Array.isArray(responseJSON.test_url)) {
-        addFlash('danger', '<strong>Unable to restart job.</strong>', flashTarget);
-        return;
-      }
-      showJobRestartResults(
-        responseJSON,
-        undefined,
-        forceJobRestartViaRestartLink.bind(undefined, restartLink),
-        flashTarget
-      );
-      const urls = responseJSON.test_url[0];
-      $.each(urls, function (key, value) {
-        // Skip to mark the job that is not shown in current page
-        if (!$('#job_' + key).length) {
-          return true;
-        }
-        const td = $('#job_' + key)
-          .closest('tr')
-          .children('td.test');
-        const restart_link = td.children('a.restart');
-        const i = restart_link.find('i').removeClass('fa-rotate-left');
-        td.append(' <a href="' + value + '" title="new test">(restarted)</a>');
-        restart_link.replaceWith(i);
-      });
-    });
-  });
+  document.addEventListener('click', function (event) {
+    const restartLink = event.target.closest('.restart');
+    if (restartLink) {
+      event.preventDefault();
+      fetchWithCSRF(restartLink.href, {method: 'POST'})
+        .then(response => response.json())
+        .then(responseJSON => {
+          const flashTarget = document.getElementById('flash-messages-finished-jobs');
+          if (typeof responseJSON !== 'object' || !Array.isArray(responseJSON.test_url)) {
+            addFlash('danger', '<strong>Unable to restart job.</strong>', flashTarget);
+            return;
+          }
+          showJobRestartResults(
+            responseJSON,
+            undefined,
+            forceJobRestartViaRestartLink.bind(undefined, restartLink),
+            flashTarget
+          );
+          const urls = responseJSON.test_url[0] || {};
+          Object.entries(urls).forEach(([key, value]) => {
+            // Skip to mark the job that is not shown in current page
+            const jobElement = document.getElementById('job_' + key);
+            if (!jobElement) {
+              return;
+            }
+            const tr = jobElement.closest('tr');
+            const td = tr.querySelector('td.test');
+            const restart_link_el = td.querySelector('a.restart');
+            const newLink = document.createElement('a');
+            newLink.href = value;
+            newLink.title = 'new test';
+            newLink.textContent = '(restarted)';
+            td.append(' ', newLink);
+            // a job that was already restarted has no restart link left to replace
+            if (!restart_link_el) {
+              return;
+            }
+            const i = restart_link_el.querySelector('i');
+            i.classList.remove('fa-rotate-left');
+            restart_link_el.replaceWith(i);
+          });
+        })
+        .catch(error => {
+          console.error('Restart failed:', error);
+          addFlash(
+            'danger',
+            '<strong>Unable to restart job.</strong>',
+            document.getElementById('flash-messages-finished-jobs')
+          );
+        });
+    }
 
-  $(document).on('click', '.cancel', function (event) {
-    event.preventDefault();
-    const cancel_link = $(this);
-    const test = $(this).parent('td');
-    $.post(cancel_link.attr('href')).done(function (data) {
-      $(test).append(' (cancelled)');
-    });
-    const i = $(this).find('i').removeClass('fa-circle-xmark');
-    $(this).replaceWith(i);
+    const cancelLink = event.target.closest('.cancel');
+    if (cancelLink) {
+      event.preventDefault();
+      fetchWithCSRF(cancelLink.href, {method: 'POST'})
+        .then(response => {
+          if (!response.ok) throw `Server returned ${response.status}: ${response.statusText}`;
+          const td = cancelLink.parentElement;
+          td.append(' (cancelled)');
+          const i = cancelLink.querySelector('i');
+          i.classList.remove('fa-circle-xmark');
+          cancelLink.replaceWith(i);
+        })
+        .catch(error => {
+          console.error('Cancel failed:', error);
+          addFlash('danger', `Unable to cancel job: ${error}`);
+        });
+    }
   });
 }
 
 function setupResultButtons() {
-  $('.restart-result').click(function (event) {
-    event.preventDefault();
-    restartJob(this.href, this.dataset.jobid);
-    // prevent posting twice by clicking #restart-result
-    return false;
+  document.querySelectorAll('.restart-result').forEach(el => {
+    el.addEventListener('click', function (event) {
+      event.preventDefault();
+      restartJob(this.href, this.dataset.jobid);
+    });
   });
 }
 
 function setupLazyLoadingFailedSteps() {
   // lazy-load failed steps when the tooltip is shown
-  $('.failedmodule').on('show.bs.tooltip', function () {
-    // skip if we have already loaded failed steps before
-    const failedModuleElement = this;
-    if (failedModuleElement.hasFailedSteps) {
-      return;
-    }
-    failedModuleElement.hasFailedSteps = true;
-
-    // query failed steps via AJAX
-    $.getJSON(failedModuleElement.dataset.bsAsync, function (fails) {
-      // hide tooltip if we have nothing to show
-      if (
-        typeof fails !== 'object' ||
-        fails.first_failed_step === undefined ||
-        !Array.isArray(fails.failed_needles) ||
-        !fails.failed_needles.length
-      ) {
-        failedModuleElement.dataset.bsOriginalTitle = '';
-        $(failedModuleElement).tooltip('hide');
+  document.querySelectorAll('.failedmodule').forEach(failedModuleElement => {
+    failedModuleElement.addEventListener('show.bs.tooltip', function () {
+      // skip if we have already loaded failed steps before
+      if (failedModuleElement.hasFailedSteps) {
         return;
       }
+      failedModuleElement.hasFailedSteps = true;
 
-      // update href to include the first failed step
-      failedModuleElement.href = failedModuleElement.href.replace(/\/1$/, '/' + fails.first_failed_step);
+      // query failed steps via AJAX
+      fetch(failedModuleElement.dataset.bsAsync)
+        .then(response => {
+          if (!response.ok) throw `Server returned ${response.status}: ${response.statusText}`;
+          return response.json();
+        })
+        .then(fails => {
+          const tooltip = bootstrap.Tooltip.getInstance(failedModuleElement);
+          // hide tooltip if we have nothing to show
+          if (
+            typeof fails !== 'object' ||
+            fails.first_failed_step === undefined ||
+            !Array.isArray(fails.failed_needles) ||
+            !fails.failed_needles.length
+          ) {
+            failedModuleElement.dataset.bsOriginalTitle = '';
+            if (tooltip) tooltip.hide();
+            return;
+          }
 
-      // show tooltip again with updated data
-      const list = fails.failed_needles.map(needle => `<li>${needle}</li>`).join('');
-      failedModuleElement.dataset.bsOriginalTitle = `<p>Failed needles:</p><ul>${list}</ul>`;
-      $(failedModuleElement).tooltip('show');
-    }).fail(function () {
-      // hide tooltip on error
-      this.hasFailedSteps = false;
-      $(failedModuleElement).tooltip('hide');
+          // update href to include the first failed step
+          failedModuleElement.href = failedModuleElement.href.replace(/\/1$/, '/' + fails.first_failed_step);
+
+          // show tooltip again with updated data
+          const list = fails.failed_needles.map(needle => `<li>${needle}</li>`).join('');
+          failedModuleElement.dataset.bsOriginalTitle = `<p>Failed needles:</p><ul>${list}</ul>`;
+          if (tooltip) tooltip.show();
+        })
+        .catch(() => {
+          // hide tooltip on error
+          failedModuleElement.hasFailedSteps = false;
+          const tooltip = bootstrap.Tooltip.getInstance(failedModuleElement);
+          if (tooltip) tooltip.hide();
+        });
     });
   });
 }
@@ -653,7 +704,10 @@ function showJobDependency(deps) {
   return result;
 }
 
-$(document).on('click', '.copy-jobid', function (event) {
-  event.preventDefault();
-  navigator.clipboard.writeText(this.dataset.jobid);
+document.addEventListener('click', function (event) {
+  const target = event.target.closest('.copy-jobid');
+  if (target) {
+    event.preventDefault();
+    navigator.clipboard.writeText(target.dataset.jobid);
+  }
 });

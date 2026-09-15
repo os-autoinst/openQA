@@ -250,6 +250,10 @@ subtest 'check single job restart in /tests page' => sub {
           qr/Job 99936 misses.*\.iso.*Ensure to provide mandatory assets/s,
           'restarting job with missing asset results in an error';
         is $td->get_text() =~ s/\s+\d+$//r, 'kde@64bit-uefi', 'job not marked as restarted';
+        unlike
+          $driver->find_element('#flash-messages-finished-jobs')->get_text(),
+          qr/Unable to restart job/,
+          'no generic restart failure flash for the reported missing asset';
         $driver->find_element('#flash-messages-finished-jobs button.force-restart')->click();
         wait_until(sub { $td->get_text() =~ qr/kde\@64bit-uefi \(restarted\)/ }, 'job is marked as restarted');
         $_->click for $driver->find_elements('#flash-messages-finished-jobs button.close');
