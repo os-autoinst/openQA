@@ -173,7 +173,7 @@ function previewSuccess(stepPreviewContainer, data, force) {
   // handle click on the diff selection
   $('.trigger-diff').on('click', function (event) {
     const trigger = $(this);
-    setNeedle(trigger.parents('tr'), trigger.data('diff'));
+    setNeedle(trigger.parents('tr')[0], trigger.data('diff'));
     event.stopPropagation();
   });
   // prevent hiding drop down when showing needle info popover
@@ -364,7 +364,7 @@ function prevNeedle() {
     // select last in previous tag
     newSelection = currentSelection.parents('li').prevAll().find('tbody tr').last();
   }
-  setNeedle(newSelection);
+  setNeedle(newSelection[0] ?? null);
 }
 
 function nextNeedle() {
@@ -382,7 +382,7 @@ function nextNeedle() {
     }
   }
   if (newSelection.length) {
-    setNeedle(newSelection);
+    setNeedle(newSelection[0]);
   }
 }
 
