@@ -123,48 +123,53 @@ function stackParallelChildren(depElement, dependencyInfo) {
 function setupOverview(options) {
   setupLazyLoadingFailedSteps();
   updateTimeago();
-  $('.cancel').on('ajax:success', function (event, xhr, status) {
-    this.textContent = ''; // hide the icon
-    const icon = this.closest('td').querySelector('.status');
-    if (icon) {
-      icon.classList.remove('state_scheduled', 'state_running');
-      icon.classList.add('state_cancelled');
-      icon.title = 'Cancelled';
-      icon.style.opacity = 0.5;
-      setTimeout(() => (icon.style.opacity = 1.0), 500);
-    }
-  });
-  $('.restart').on('ajax:success', function (event, xhr, status) {
-    if (typeof xhr !== 'object' || !Array.isArray(xhr.result)) {
-      addFlash('danger', '<strong>Unable to restart job.</strong>');
-      return;
-    }
-    let newJobUrl;
-    try {
-      const jobId = event.currentTarget.dataset.jobid;
-      newJobUrl = xhr.test_url?.[0]?.[jobId];
-      if (!newJobUrl && Array.isArray(xhr.test_url) && xhr.test_url[0]) {
-        newJobUrl = Object.values(xhr.test_url[0])[0];
+  document.querySelectorAll('.cancel').forEach(el => {
+    el.addEventListener('ajax:success', function () {
+      this.textContent = ''; // hide the icon
+      const icon = this.closest('td').querySelector('.status');
+      if (icon) {
+        icon.classList.remove('state_scheduled', 'state_running');
+        icon.classList.add('state_cancelled');
+        icon.title = 'Cancelled';
+        icon.style.opacity = 0.5;
+        setTimeout(() => (icon.style.opacity = 1.0), 500);
       }
-    } catch {
-      // Intentionally ignore all errors
-    }
-    const hasRestartResults = showJobRestartResults(
-      xhr,
-      newJobUrl,
-      forceJobRestartViaRestartLink.bind(undefined, event.currentTarget)
-    );
-    const newIdMap = xhr.result[0];
-    if (newIdMap) {
-      updateOverviewRestartedJobs(newIdMap);
-      if (!hasRestartResults && event.currentTarget.href.includes('force=1')) {
-        if (newJobUrl) {
-          addFlash('info', `The job has been restarted. Go to <a href="${newJobUrl}">new job</a>.`);
-        } else {
-          addFlash('info', 'The job has been restarted.');
+    });
+  });
+  document.querySelectorAll('.restart').forEach(el => {
+    el.addEventListener('ajax:success', function (event) {
+      const xhr = event.detail[0];
+      if (typeof xhr !== 'object' || !Array.isArray(xhr.result)) {
+        addFlash('danger', '<strong>Unable to restart job.</strong>');
+        return;
+      }
+      let newJobUrl;
+      try {
+        const jobId = event.currentTarget.dataset.jobid;
+        newJobUrl = xhr.test_url?.[0]?.[jobId];
+        if (!newJobUrl && Array.isArray(xhr.test_url) && xhr.test_url[0]) {
+          newJobUrl = Object.values(xhr.test_url[0])[0];
+        }
+      } catch {
+        // Intentionally ignore all errors
+      }
+      const hasRestartResults = showJobRestartResults(
+        xhr,
+        newJobUrl,
+        forceJobRestartViaRestartLink.bind(undefined, event.currentTarget)
+      );
+      const newIdMap = xhr.result[0];
+      if (newIdMap) {
+        updateOverviewRestartedJobs(newIdMap);
+        if (!hasRestartResults && event.currentTarget.href.includes('force=1')) {
+          if (newJobUrl) {
+            addFlash('info', `The job has been restarted. Go to <a href="${newJobUrl}">new job</a>.`);
+          } else {
+            addFlash('info', 'The job has been restarted.');
+          }
         }
       }
-    }
+    });
   });
   const dependencies = document.getElementsByClassName('dependency');
   for (let i = 0; i < dependencies.length; i++) {
@@ -203,8 +208,7 @@ function setupOverview(options) {
 
   // initialize filter for modules results
   const modulesResultFilter = document.getElementById('modules_result');
-  if (modulesResultFilter && typeof jQuery !== 'undefined' && typeof jQuery.fn.chosen === 'function') {
-    $(modulesResultFilter).chosen({width: '100%'});
+  if (modulesResultFilter) {
     modulesResultFilter.addEventListener('change', function (event) {
       // update query params
       const params = parseQueryParams();
@@ -244,9 +248,6 @@ function setupOverview(options) {
         Array.from(modulesResultFilter.options).forEach(opt => {
           if (opt.value === val) opt.selected = true;
         });
-        if (typeof jQuery !== 'undefined' && typeof jQuery.fn.chosen === 'function') {
-          $(modulesResultFilter).trigger('chosen:updated');
-        }
         modulesResultFilter.dispatchEvent(new Event('change'));
       }
       return formatFilter(val);
