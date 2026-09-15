@@ -126,7 +126,7 @@ function renderModuleRow(module, snippets) {
     style: 'position: relative'
   });
   const showPreviewForLink = function () {
-    if (typeof jQuery !== 'undefined') {
+    if (typeof jQuery !== 'undefined' && window.setCurrentPreview) {
       setCurrentPreview($(this.parentElement)); // show the preview when clicking on step links
     }
     return false;
