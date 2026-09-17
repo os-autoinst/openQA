@@ -111,6 +111,12 @@ sub _download_repo ($self, $url, $target, $options) {
     try { $tmp_target->make_path }
     catch ($e) { return (undef, "Unable to create temporary directory $tmp_target: $e") }    # uncoverable statement
 
+    my @excludes;
+    if (my $exclude = $options->{exclude}) {
+        @excludes = ref $exclude eq 'ARRAY' ? @$exclude : split /[\s,]+/, $exclude;
+        @excludes = grep { length } @excludes;
+    }
+
     # pass credentials in a file instead of the command line, which every local user can read via
     # /proc/<pid>/cmdline and which is logged by run_cmd_with_log_return_error; wget reads
     # $HOME/.netrc by default, so wget gets a temporary home directory to keep them per-host scoped
@@ -134,6 +140,7 @@ sub _download_repo ($self, $url, $target, $options) {
             $rsync_url =~ s{([^/])$}{$1/};
             my @cmd = (
                 qw(rsync -avH --delete),
+                (map { ('--exclude', $_) } @excludes),
                 '--chmod=D755,F' . sprintf('%o', DOWNLOAD_PERMISSION),
                 ($credentials_file ? "--password-file=$credentials_file" : ()),
                 $rsync_url, $tmp_target->to_string . '/'
@@ -144,9 +151,10 @@ sub _download_repo ($self, $url, $target, $options) {
             my $http_url = $url_obj->clone->userinfo(undef)->to_string;
             $http_url =~ s{([^/])$}{$1/};
             my $cut_dirs = scalar @{$url_obj->path->parts};
+            my @exclude_filters = map { m{/} ? ('--exclude-directories', s{/+$}{}r) : ('--reject', $_) } @excludes;
             my @cmd = (
                 qw(wget --mirror --no-parent --no-host-directories),
-                "--cut-dirs=$cut_dirs", qw(--reject index.html* --directory-prefix),
+                "--cut-dirs=$cut_dirs", qw(--reject index.html*), @exclude_filters, '--directory-prefix',
                 $tmp_target->to_string, $http_url
             );
             local $ENV{HOME} = $credentials_dir->to_string if $credentials_dir;
