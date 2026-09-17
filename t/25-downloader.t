@@ -10,6 +10,7 @@ use utf8;
 use FindBin;
 use lib "$FindBin::Bin/lib", "$FindBin::Bin/../external/os-autoinst-common/lib";
 
+use OpenQA::Constants qw(DEFAULT_DOWNLOAD_REPO_TIMEOUT);
 use OpenQA::Downloader;
 use Mojo::Server::Daemon;
 use Mojo::Log;
@@ -220,15 +221,16 @@ subtest 'Repository download with rsync command execution' => sub {
             path($tmp_dest, 'repodata')->make_path->child('repomd.xml')->spurt('<repomd/>');
             return {status => 1, return_code => 0, exit_status => 0, stdout => '', stderr => ''};
         });
-    is $downloader->download($from, $repo_dir, {exclude => '*.src.rpm,*-debuginfo*'}), undef, 'rsync download succeeds';
+    is $downloader->download($from, $repo_dir, {exclude => '*.src.rpm,*-debuginfo*', timeout => 1800}), undef,
+      'rsync download succeeds';
     ok -d $repo_dir, 'Repository directory created';
     ok -e $repo_dir->child('repodata', 'repomd.xml'), 'Repomd file exists in repo directory';
     is_deeply $called_cmd,
       [
-        qw(rsync -avH --delete --exclude *.src.rpm --exclude *-debuginfo*), '--chmod=D755,F644',
+        qw(rsync -avH --delete --timeout=1800 --exclude *.src.rpm --exclude *-debuginfo*), '--chmod=D755,F644',
         $from . '/', $called_cmd->[-1]
       ],
-      'rsync command passes the excludes and normalises the modes of the downloaded tree';
+      'rsync command passes the timeout and the excludes and normalises the modes of the downloaded tree';
     $cache_log = '';
 };
 
@@ -301,11 +303,14 @@ subtest 'Repository download with wget command execution' => sub {
     ok -e $repo_dir->child('repodata', 'repomd.xml'), 'Repomd file exists in repo directory';
     is_deeply $called_cmd,
       [
-        qw(wget --mirror --no-parent --no-host-directories), '--cut-dirs=3',
+        qw(wget --mirror --no-parent --no-host-directories),
+        '--cut-dirs=3',
+        '--timeout=' . DEFAULT_DOWNLOAD_REPO_TIMEOUT,
         qw(--reject index.html* --reject *.src.rpm --exclude-directories subdir --directory-prefix),
-        $called_cmd->[-2], $from
+        $called_cmd->[-2],
+        $from
       ],
-      'wget command holds only supported options and passes the excludes';
+      'wget command holds only supported options and passes the default timeout and the excludes';
     $cache_log = '';
 };
 
@@ -349,8 +354,9 @@ subtest 'Repository download keeps credentials out of the command line and the l
 
     is $downloader->download('rsync://user:s3cret@example.com/repos/standard', $repo_dir), undef,
       'rsync download with credentials succeeds';
-    like $called_cmd->[4], qr{^--password-file=}, 'rsync reads the password from a file';
-    is $called_cmd->[5], 'rsync://user@example.com/repos/standard/', 'rsync URL keeps the user but not the password';
+    ok + (grep { m{^--password-file=} } @$called_cmd), 'rsync reads the password from a file';
+    is_deeply [grep { m{^rsync://} } @$called_cmd], ['rsync://user@example.com/repos/standard/'],
+      'rsync URL keeps the user but not the password';
     is $credentials_content, 's3cret', 'rsync password file contains the password only';
     ok !-e $credentials_path, 'credentials file removed after the rsync download';
     $cache_log = '';
