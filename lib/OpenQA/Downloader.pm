@@ -138,13 +138,31 @@ sub _download_repo ($self, $url, $target, $options) {
         if ($scheme eq 'rsync') {
             my $rsync_url = $url_obj->clone->userinfo($user)->to_unsafe_string;
             $rsync_url =~ s{([^/])$}{$1/};
-            my @cmd = (
-                qw(rsync -avH --delete),
-                (map { ('--exclude', $_) } @excludes),
-                '--chmod=D755,F' . sprintf('%o', DOWNLOAD_PERMISSION),
-                ($credentials_file ? "--password-file=$credentials_file" : ()),
-                $rsync_url, $tmp_target->to_string . '/'
-            );
+            my @cmd = (qw(rsync -avH --delete), (map { ('--exclude', $_) } @excludes));
+
+            # hardlink the downloaded files into a baseline repository that already holds their
+            # content, so a re-sync of a nearly unchanged repository costs no additional space;
+            # an explicit REPO_n_LINK_DEST wins over the baseline guessed from the repository name
+            my $link_dest = $options->{link_dest};
+            my @candidates
+              = $link_dest
+              ? (path($target_dir, 'fixed', $link_dest), path($target_dir, $link_dest), path($link_dest))
+              : do {
+                my ($prefix) = $name =~ m/^(.*?)(?:-(?:Build|Snapshot)?\d.*)?$/;
+                (
+                    path($target_dir, 'fixed', "${name}-CURRENT"),
+                    path($target_dir, 'fixed', $name),
+                    ($prefix ? path($target_dir, 'fixed', "${prefix}-CURRENT") : ()),
+                    ($prefix ? path($target_dir, "${prefix}-CURRENT") : ()),
+                );
+              };
+            my ($link_dest_path) = grep { -d } @candidates;
+            push @cmd, "--link-dest=$link_dest_path" if $link_dest_path;
+
+            push @cmd,
+              '--chmod=D755,F' . sprintf('%o', DOWNLOAD_PERMISSION),
+              ($credentials_file ? "--password-file=$credentials_file" : ()),
+              $rsync_url, $tmp_target->to_string . '/';
             $res = OpenQA::Utils::run_cmd_with_log_return_error(\@cmd);
         }
         else {

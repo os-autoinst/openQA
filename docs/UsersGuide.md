@@ -1756,7 +1756,10 @@ unreachable remote fails the job. Credentials in the URL (e.g.
 the URL is a job setting, so it still reaches the job settings tab, the jobs API, `vars.json` and
 the download job arguments unredacted. `REPO_1_EXCLUDE` (or `REPO_EXCLUDE`) takes comma- or
 space-separated file and directory patterns (e.g. `*.src.rpm,*-debuginfo*,*.license`) and leaves
-matching files out of the download; a pattern containing a slash is matched as a directory.
+matching files out of the download; a pattern containing a slash is matched as a directory. An
+`rsync` download hardlinks its files into an existing baseline repository of the same download when
+one exists (e.g. `fixed/<name>-CURRENT`); `REPO_1_LINK_DEST` (or `REPO_LINK_DEST`) names that
+baseline explicitly.
 
 \_DECOMPRESS_URL
 Specify a compressed asset to be downloaded that will be uncompressed by openQA.
