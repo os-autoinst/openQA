@@ -7,7 +7,7 @@ use Mojo::Base -base, -signatures;
 use Mojo::Loader 'load_class';
 use Mojo::File 'path';
 use Mojo::URL;
-use OpenQA::Constants 'DOWNLOAD_PERMISSION';
+use OpenQA::Constants qw(DEFAULT_DOWNLOAD_REPO_TIMEOUT DOWNLOAD_PERMISSION);
 use OpenQA::UserAgent;
 use OpenQA::Utils qw(human_readable_size check_df is_repo_download redact_url_credentials);
 use Time::HiRes 'sleep';
@@ -17,6 +17,7 @@ use File::Which qw(which);
 
 has attempts => 5;
 has [qw(log tmpdir rsync_password_file)];
+has repo_timeout => DEFAULT_DOWNLOAD_REPO_TIMEOUT;
 has sleep_time => 5;
 has ua => sub { OpenQA::UserAgent->new(max_redirects => 5, max_response_size => 0) };
 has res => undef;
@@ -116,6 +117,7 @@ sub _download_repo ($self, $url, $target, $options) {
         @excludes = ref $exclude eq 'ARRAY' ? @$exclude : split /[\s,]+/, $exclude;
         @excludes = grep { length } @excludes;
     }
+    my $timeout = $options->{timeout} // $self->repo_timeout;
 
     # pass credentials in a file instead of the command line, which every local user can read via
     # /proc/<pid>/cmdline and which is logged by run_cmd_with_log_return_error; wget reads
@@ -138,7 +140,7 @@ sub _download_repo ($self, $url, $target, $options) {
         if ($scheme eq 'rsync') {
             my $rsync_url = $url_obj->clone->userinfo($user)->to_unsafe_string;
             $rsync_url =~ s{([^/])$}{$1/};
-            my @cmd = (qw(rsync -avH --delete), (map { ('--exclude', $_) } @excludes));
+            my @cmd = (qw(rsync -avH --delete), "--timeout=$timeout", (map { ('--exclude', $_) } @excludes));
 
             # hardlink the downloaded files into a baseline repository that already holds their
             # content, so a re-sync of a nearly unchanged repository costs no additional space;
@@ -175,8 +177,8 @@ sub _download_repo ($self, $url, $target, $options) {
             my @exclude_filters = map { m{/} ? ('--exclude-directories', s{/+$}{}r) : ('--reject', $_) } @excludes;
             my @cmd = (
                 qw(wget --mirror --no-parent --no-host-directories),
-                "--cut-dirs=$cut_dirs", qw(--reject index.html*), @exclude_filters, '--directory-prefix',
-                $tmp_target->to_string, $http_url
+                "--cut-dirs=$cut_dirs", "--timeout=$timeout", qw(--reject index.html*),
+                @exclude_filters, '--directory-prefix', $tmp_target->to_string, $http_url
             );
             local $ENV{HOME} = $credentials_dir->to_string if $credentials_dir;
             $res = OpenQA::Utils::run_cmd_with_log_return_error(\@cmd);
