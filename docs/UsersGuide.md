@@ -1708,7 +1708,9 @@ every scheduled job; a failed or empty sync keeps the previous copy in place, an
 unreachable remote fails the job. Credentials in the URL (e.g.
 `https://user:pass@host/...`) are used for the download and stripped from openQA's log output, but
 the URL is a job setting, so it still reaches the job settings tab, the jobs API, `vars.json` and
-the download job arguments unredacted.
+the download job arguments unredacted. `REPO_1_EXCLUDE` (or `REPO_EXCLUDE`) takes comma- or
+space-separated file and directory patterns (e.g. `*.src.rpm,*-debuginfo*,*.license`) and leaves
+matching files out of the download; a pattern containing a slash is matched as a directory.
 
 \_DECOMPRESS_URL
 Specify a compressed asset to be downloaded that will be uncompressed by openQA.

@@ -220,11 +220,15 @@ subtest 'Repository download with rsync command execution' => sub {
             path($tmp_dest, 'repodata')->make_path->child('repomd.xml')->spurt('<repomd/>');
             return {status => 1, return_code => 0, exit_status => 0, stdout => '', stderr => ''};
         });
-    is $downloader->download($from, $repo_dir), undef, 'rsync download succeeds';
+    is $downloader->download($from, $repo_dir, {exclude => '*.src.rpm,*-debuginfo*'}), undef, 'rsync download succeeds';
     ok -d $repo_dir, 'Repository directory created';
     ok -e $repo_dir->child('repodata', 'repomd.xml'), 'Repomd file exists in repo directory';
-    is_deeply $called_cmd, [qw(rsync -avH --delete), '--chmod=D755,F644', $from . '/', $called_cmd->[-1]],
-      'rsync command normalises the modes of the downloaded tree';
+    is_deeply $called_cmd,
+      [
+        qw(rsync -avH --delete --exclude *.src.rpm --exclude *-debuginfo*), '--chmod=D755,F644',
+        $from . '/', $called_cmd->[-1]
+      ],
+      'rsync command passes the excludes and normalises the modes of the downloaded tree';
     $cache_log = '';
 };
 
@@ -242,16 +246,17 @@ subtest 'Repository download with wget command execution' => sub {
             path($tmp_dest, 'repodata')->make_path->child('repomd.xml')->spurt('<repomd/>');
             return {status => 1, return_code => 0, exit_status => 0, stdout => '', stderr => ''};
         });
-    is $downloader->download($from, $repo_dir, {is_repo => 1}), undef, 'wget download succeeds';
+    is $downloader->download($from, $repo_dir, {is_repo => 1, exclude => '*.src.rpm,subdir/'}), undef,
+      'wget download succeeds';
     ok -d $repo_dir, 'Repository directory created';
     ok -e $repo_dir->child('repodata', 'repomd.xml'), 'Repomd file exists in repo directory';
     is_deeply $called_cmd,
       [
         qw(wget --mirror --no-parent --no-host-directories), '--cut-dirs=3',
-        qw(--reject index.html* --directory-prefix), $called_cmd->[-2],
-        $from
+        qw(--reject index.html* --reject *.src.rpm --exclude-directories subdir --directory-prefix),
+        $called_cmd->[-2], $from
       ],
-      'wget command holds only supported options';
+      'wget command holds only supported options and passes the excludes';
     $cache_log = '';
 };
 

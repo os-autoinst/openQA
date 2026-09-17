@@ -25,7 +25,8 @@ sub _create_symlinks ($job, $ctx, $assetpath, $other_destinations) {
     return undef;
 }
 
-sub _download ($job, $url, $assetpaths, $do_extract) {
+sub _download ($job, $url, $assetpaths, $do_extract, $options = {}) {
+    $options //= {};
     my $ensure_task_retry_on_termination_signal_guard = OpenQA::Task::SignalGuard->new($job);
     my $app = $job->app;
     my $job_id = $job->id;
@@ -81,7 +82,8 @@ sub _download ($job, $url, $assetpaths, $do_extract) {
     else { $ctx->debug(qq{Downloading "$log_url" to "$assetpath"}) }
 
     my $downloader = OpenQA::Downloader->new(log => $ctx, tmpdir => $ENV{MOJO_TMPDIR});
-    my $options = {
+    my $dl_options = {
+        %$options,
         extract => $do_extract,
         is_repo => $is_repo,
         on_success => sub {
@@ -92,7 +94,7 @@ sub _download ($job, $url, $assetpaths, $do_extract) {
         }
     };
     return _create_symlinks($job, $ctx, $assetpath, \@other_destinations)
-      unless my $err = $downloader->download($url, $assetpath, $options);
+      unless my $err = $downloader->download($url, $assetpath, $dl_options);
     my $res = $downloader->res;
     $ctx->error(my $msg = qq{Downloading "$log_url" failed with: $err});
     return !$err && $res && $res->is_success ? $job->finish($msg) : $job->user_fail($msg);
