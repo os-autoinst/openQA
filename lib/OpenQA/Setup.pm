@@ -387,6 +387,7 @@ sub default_config () {
             test => 'custom_test',
             schedule => 'tests/boot',
         },
+        job_settings_lifecycle => {},
         'test_preset example' => {
             title => 'Create example test',
             info => 'Parameters to create an example test have been pre-filled in the following form. '
