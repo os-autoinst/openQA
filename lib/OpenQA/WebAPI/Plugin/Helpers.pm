@@ -19,6 +19,7 @@ use OpenQA::Jobs::Constants qw(
 use Text::Glob qw(glob_to_regex_string);
 use List::Util qw(any min);
 use Feature::Compat::Try;
+use OpenQA::JobSettings::Lifecycle qw(lifecycle_matches);
 
 my %THEME_SETTINGS = (light => 1, dark => 1, detect => 1);
 my %SEASONAL_DECORATION_SETTINGS = (auto => 1, on => 1, off => 1);
@@ -191,8 +192,7 @@ sub register ($self, $app, $config) {
 
     $app->helper(
         lifecycle_matches => sub ($c, $settings) {
-            require OpenQA::JobSettings::Lifecycle;
-            return OpenQA::JobSettings::Lifecycle::lifecycle_matches($c->app->config, $settings);
+            return lifecycle_matches($c->app->config, $settings);
         });
 
     $app->helper(text_with_title => sub ($c, $text) { $c->tag('span', title => $text, $text) });
