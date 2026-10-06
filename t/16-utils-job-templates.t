@@ -13,6 +13,7 @@ use OpenQA::YAML qw(load_yaml validate_data);
 use Mojo::File qw(path tempdir tempfile);
 
 my $schema = "$Bin/../public/schema/JobTemplates-01.yaml";
+my $scenarios_schema = "$Bin/../public/schema/JobScenarios-01.yaml";
 my $template_openqa = "$Bin/data/job-templates/openqa.yaml";
 my $template_openqa_null = "$Bin/data/job-templates/openqa-null.yaml";
 my $template_openqa_invalid = "$Bin/data/job-templates/openqa-invalid.yaml";
@@ -53,6 +54,44 @@ is scalar @$errors, 0, 'Valid template - no errors';
 $errors = validate_data(%default_args, data => load_yaml(file => $template_openqa_null));
 if (@$errors) { diag "Error: $_" for @$errors }
 is scalar @$errors, 0, 'Valid template with testsuite null - no errors';
+
+my $wildcard_template = load_yaml(file => $template_openqa);
+$wildcard_template->{defaults}{x86_64}{settings}{'+ASSET_*'} = '';
+$errors = validate_data(%default_args, data => $wildcard_template);
+if (@$errors) { diag "Error: $_" for @$errors }
+is scalar @$errors, 0, 'Wildcard setting key accepted by JobTemplates-01 schema';
+
+my $scenarios_template = {
+    products => {
+        'openqa-*-dev-x86_64' => {
+            distri => 'openqa',
+            flavor => 'dev',
+            version => '*',
+            arch => 'x86_64',
+        },
+    },
+    machines => {
+        '64bit' => {backend => 'qemu', settings => {'+ASSET_*' => ''}},
+    },
+    job_templates => {
+        'job1' => {settings => {'+ASSET_*' => ''}},
+    },
+};
+$errors = validate_data(schema_file => $scenarios_schema, data => $scenarios_template);
+if (@$errors) { diag "Error: $_" for @$errors }
+is scalar @$errors, 0, 'Wildcard setting key accepted by JobScenarios-01 schema';
+
+my $invalid_wildcard_template = load_yaml(file => $template_openqa);
+$invalid_wildcard_template->{defaults}{x86_64}{settings}{'+ASSET_!'} = '';
+$errors = validate_data(%default_args, data => $invalid_wildcard_template);
+if (@$errors != 1) { diag "Error: $_" for @$errors }
+is scalar @$errors, 1, 'Invalid setting key rejected by JobTemplates-01 schema';
+
+my $invalid_scenarios_template = {%$scenarios_template};
+$invalid_scenarios_template->{machines} = {'64bit' => {backend => 'qemu', settings => {'+ASSET_!' => ''}}};
+$errors = validate_data(schema_file => $scenarios_schema, data => $invalid_scenarios_template);
+if (@$errors != 1) { diag "Error: $_" for @$errors }
+is scalar @$errors, 1, 'Invalid setting key rejected by JobScenarios-01 schema';
 
 $errors = validate_data(%default_args, data => load_yaml(file => $template_openqa_invalid));
 is scalar @$errors, 1, 'Invalid toplevel key detected' or diag "Error: $_" for @$errors;
