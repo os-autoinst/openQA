@@ -1619,21 +1619,30 @@ subtest 'job details filters' => sub {
     $two = $details->('/api/v1/jobs/99937/details?modules=kate&modules=shutdown');
     is_deeply [sort map { $_->{name} } @$two], [qw(kate shutdown)], 'repeated modules parameter supported';
 
-    my $failed = $details->('/api/v1/jobs/99937/details?modules=failed');
+    my $failed = $details->('/api/v1/jobs/99937/details?result=failed');
     is_deeply [sort map { $_->{name} } @$failed], [qw(kate shutdown zypper_up)], 'only failed modules returned';
     my ($shutdown) = grep { $_->{name} eq 'shutdown' } @$failed;
     is scalar @{$shutdown->{details}}, 3, 'all steps of a failed module retained';
 
-    my $no_needles = $details->('/api/v1/jobs/99937/details?modules=kate&needles=none');
-    ok !exists $no_needles->[0]{details}[0]{needles}, 'needle candidates omitted with needles=none';
+    my $combined = $details->('/api/v1/jobs/99937/details?modules=kate,shutdown&result=passed');
+    is_deeply $combined, [], 'module names and result filter combined';
 
-    my $worst = $details->('/api/v1/jobs/99937/details?modules=kate&needles=worst');
-    my $candidates = $worst->[0]{details}[0]{needles};
+    my $no_needles = $details->('/api/v1/jobs/99937/details?needles=none');
+    my ($kate_no_needles) = grep { $_->{name} eq 'kate' } @$no_needles;
+    ok !exists $kate_no_needles->{details}[0]{needles}, 'needle candidates omitted with needles=none';
+
+    my $closest = $details->('/api/v1/jobs/99937/details?modules=kate&needles=closest');
+    my $candidates = $closest->[0]{details}[0]{needles};
     is scalar @$candidates, 1, 'candidate list limited to the closest ones';
-    is_deeply [sort keys %{$candidates->[0]}], [qw(error name similarity)], 'only summary fields kept';
+    is_deeply [sort keys %{$candidates->[0]}], [qw(avg_similarity error name)], 'only summary fields kept';
+    is $candidates->[0]{avg_similarity}, 34, 'average similarity derived from error, as in the step view';
 
     $t->get_ok('/api/v1/jobs/99937/details?needles=bogus')->status_is(400);
-    $t->get_ok('/api/v1/jobs/99937/details?modules=all,kate')->status_is(400);
+    $t->get_ok('/api/v1/jobs/99937/details?result=bogus')->status_is(400);
+    $t->get_ok('/api/v1/jobs/99937?needles=bogus')->status_is(200, 'plain endpoint ignores the needle filter');
+    $t->get_ok('/api/v1/jobs/99937?result=bogus')->status_is(200, 'plain endpoint ignores the result filter');
+    $t->get_ok('/api/v1/jobs/999999/details?needles=bogus')
+      ->status_is(404, 'missing job reported before filter validation');
 
     $t->get_ok('/api/v1/jobs/99937?details=1')->status_is(200);
     $t->json_has('/job/testresults/0', 'details query parameter works');
@@ -1649,7 +1658,7 @@ subtest 'job details module counts' => sub {
     my $counts = $default->{module_counts};
     is $counts->{failed}, 3, 'failed module count';
     is $counts->{softfailed}, 0, 'softfailed module count';
-    is $counts->{$_} // 0, 0, "no $_ modules" for qw(cancelled running none);
+    ok exists $counts->{$_}, "module count key for $_" for MODULE_RESULTS;
     is $counts->{passed} + $counts->{failed} + $counts->{softfailed} + $counts->{skipped},
       scalar @{$default->{testresults}}, 'counts add up to the modules of the job';
 
