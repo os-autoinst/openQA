@@ -178,6 +178,7 @@ our @EXPORT_OK = qw(
   temp_chunk_folder_name
   imagesdir
   base_host
+  map_error_to_avg
   determine_web_ui_web_socket_url
   get_ws_status_only_url
   random_string
@@ -647,14 +648,7 @@ sub human_readable_size ($size) {
     return $p . _round_a_bit($size) . ' GiB';
 }
 
-sub _needle_similarity ($needle) {
-    my $similarity = 0;
-    for my $area (@{$needle->{area} // []}) {
-        my $candidate = $area->{similarity} // 0;
-        $similarity = $candidate if $candidate > $similarity;
-    }
-    return $similarity;
-}
+sub map_error_to_avg ($error) { int((1 - sqrt($error // 0)) * 100 + 0.5) }
 
 sub _restrict_needles ($details, $mode) {
     for my $step (@$details) {
@@ -663,27 +657,25 @@ sub _restrict_needles ($details, $mode) {
             delete $step->{needles};
             next;
         }
-        my @sorted = sort { _needle_similarity($b) <=> _needle_similarity($a) } @$needles;
+        my @sorted = sort { map_error_to_avg($b->{error}) <=> map_error_to_avg($a->{error}) } @$needles;
         splice @sorted, 3 if @sorted > 3;
         $step->{needles}
-          = [map { {name => $_->{name}, error => $_->{error}, similarity => _needle_similarity($_)} } @sorted];
+          = [map { {name => $_->{name}, error => $_->{error}, avg_similarity => map_error_to_avg($_->{error})} }
+              @sorted];
     }
 }
 
-sub read_test_modules ($job, %options) {
+sub read_test_modules ($job, $options = {}) {
     return undef unless my $testresultdir = $job->result_dir;
 
     my $has_parser_text_results = 0;
     my (@modlist, @errors);
     my $modules = $job->modules_with_job_prefetched;
-    my $module_filter = $options{modules};
-    if (ref $module_filter eq 'ARRAY' && @$module_filter) {
-        $modules = $modules->search({'me.name' => {-in => $module_filter}});
-    }
-    elsif (defined $module_filter && $module_filter eq 'failed') {
-        $modules = $modules->search({'me.result' => [qw(failed softfailed)]});
-    }
-    my $needles_mode = $options{needles} // 'all';
+    my $module_filter = $options->{modules};
+    $modules = $modules->search({'me.name' => {-in => $module_filter}}) if $module_filter && @$module_filter;
+    my $result_filter = $options->{results};
+    $modules = $modules->search({'me.result' => {-in => $result_filter}}) if $result_filter && @$result_filter;
+    my $needles_mode = $options->{needles} // 'all';
 
     for my $module ($modules->all) {
         my $name = $module->name();

@@ -33,7 +33,7 @@ use Mojo::URL;
 use Mojo::Util 'decode';
 use OpenQA::Needles qw(needle_temp_dir locate_needle);
 use OpenQA::Utils qw(ensure_timestamp_appended find_bug_number needledir testcasedir
-  run_cmd_with_log run_cmd_with_log_return_error config_autocommit_enabled);
+  run_cmd_with_log run_cmd_with_log_return_error config_autocommit_enabled map_error_to_avg);
 use OpenQA::Jobs::Constants;
 use File::Basename;
 use File::Which 'which';
@@ -462,8 +462,6 @@ sub save_needle_ajax ($self) {
             $self->render(json => $result);
         })->catch(sub (@args) { $self->reply->gru_result(@args) });    # uncoverable statement
 }
-
-sub map_error_to_avg ($error) { int((1 - sqrt($error // 0)) * 100 + 0.5) }
 
 sub _calc_match ($area) {
     return {
