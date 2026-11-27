@@ -128,8 +128,9 @@ sub delete_self ($self) {
 Create a new API key. Accepts optional C<expiration> datetime, optional
 C<comment>, and either C<role> (C<admin>, C<operator> or C<user>) or the flag
 pair C<is_operator> and C<is_admin> (C<0> or C<1>), which must be passed
-together. Without a role or flag pair the key inherits the scope of the caller.
-Returns the key, secret, comment, C<is_operator>, C<is_admin> and expiration.
+together. Parameters are accepted as form params or in a JSON request body.
+Without a role or flag pair the key inherits the scope of the caller. Returns
+the key, secret, comment, C<is_operator>, C<is_admin> and expiration.
 
 =back
 
