@@ -414,18 +414,36 @@ subtest 'API key role scoping limits user roles' => sub {
     $t->put_ok('/api/v1/operator_plugin')->status_is(403, 'unprivileged-scoped key cannot access operator route');
     $t->put_ok('/api/v1/admin_plugin')->status_is(403, 'unprivileged-scoped key cannot access admin route');
 
-    # Admin key (is_admin=1, is_operator=0) implies operator access
     $t->ua->apikey($admin_key->key);
     $t->ua->apisecret($admin_key->secret);
     $t->put_ok('/api/v1/operator_plugin')->status_is(200, 'admin-scoped key has operator access');
     $t->put_ok('/api/v1/admin_plugin')->status_is(200, 'admin-scoped key has admin access');
 
-    # Direct helper checks with stashed key
     my $c = OpenQA::Shared::Controller::Auth->new(app => $t->app);
     $c->stash(current_user => {user => $arthur});
     $c->stash(current_api_key => $unprivileged_key);
     ok !$c->is_operator, 'unprivileged key denies operator access via helper';
     ok !$c->is_admin, 'unprivileged key denies admin access via helper';
+
+    my $admin_only = $t->app->schema->resultset('Users')
+      ->create({username => 'admin_only', is_admin => 1, is_operator => 0, feature_version => 0});
+    my $mixed_key = $admin_only->api_keys->create(
+        {key => 'MIXEDOPKEY01', secret => 'MIXEDOPSECRET1', is_admin => 0, is_operator => 1});
+    $t->ua->apikey($mixed_key->key);
+    $t->ua->apisecret($mixed_key->secret);
+    $t->put_ok('/api/v1/operator_plugin')
+      ->status_is(200, 'operator-scoped key of an admin-only account can access operator route');
+    $t->put_ok('/api/v1/admin_plugin')
+      ->status_is(403, 'operator-scoped key of an admin-only account cannot access admin route');
+
+    my $c_mixed = OpenQA::Shared::Controller::Auth->new(app => $t->app);
+    $c_mixed->stash(current_user => {user => $admin_only});
+    $c_mixed->stash(current_api_key => $mixed_key);
+    ok $c_mixed->is_operator, 'admin-only account with an operator-scoped key is an operator';
+    ok !$c_mixed->is_admin, 'admin-only account with an operator-scoped key is no admin';
+    is $c_mixed->format_api_key_role($mixed_key), 'Operator', 'that key is listed as Operator';
+    is $c_mixed->validate_api_key_role_grant(0, 1), undef, 'that key may grant operator keys';
+    like $c_mixed->validate_api_key_role_grant(1, 0), qr/administrator role/, 'that key may not grant admin keys';
 };
 
 done_testing();
