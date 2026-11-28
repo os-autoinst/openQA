@@ -81,9 +81,10 @@ sub _current_user ($c) {
 sub _is_operator ($c) {
     my $user = $c->current_user;
     return 0 unless $user;
+    my $account_is_operator = $user->is_admin || $user->is_operator;
     my $api_key = $c->stash('current_api_key');
-    return ($user->is_admin && $api_key->is_admin) || ($user->is_operator && $api_key->is_operator) if $api_key;
-    return $user->is_admin || $user->is_operator;
+    return $account_is_operator && ($api_key->is_admin || $api_key->is_operator) if $api_key;
+    return $account_is_operator;
 }
 
 sub _is_admin ($c) {
