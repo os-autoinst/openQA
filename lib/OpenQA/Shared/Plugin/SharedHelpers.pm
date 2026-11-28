@@ -6,6 +6,7 @@ use Mojo::Base 'Mojolicious::Plugin', -signatures;
 
 use Mojo::URL;
 use OpenQA::Schema;
+use OpenQA::Shared::ScopedUser;
 use OpenQA::Constants 'DEFAULT_ADMIN';
 use OpenQA::Jobs::Constants;
 use OpenQA::Schema::Result::Jobs;
@@ -18,6 +19,7 @@ sub register ($self, $app, @args) {
     $app->helper(determine_os_autoinst_web_socket_url => \&_determine_os_autoinst_web_socket_url);
 
     $app->helper(current_user => \&_current_user);
+    $app->helper(current_scoped_user => \&_current_scoped_user);
     $app->helper(is_operator => \&_is_operator);
     $app->helper(is_admin => \&_is_admin);
     $app->helper(format_api_key_role => \&_format_api_key_role);
@@ -78,29 +80,26 @@ sub _current_user ($c) {
     return $current_user && defined $current_user->{user} ? $current_user->{user} : undef;
 }
 
+sub _current_scoped_user ($c) {
+    my $user = $c->current_user or return undef;
+    return OpenQA::Shared::ScopedUser->new(user => $user, api_key => $c->stash('current_api_key'));
+}
+
 sub _is_operator ($c) {
-    my $user = $c->current_user;
-    return 0 unless $user;
-    my $account_is_operator = $user->is_admin || $user->is_operator;
-    my $api_key = $c->stash('current_api_key');
-    return $account_is_operator && ($api_key->is_admin || $api_key->is_operator) if $api_key;
-    return $account_is_operator;
+    my $scoped_user = $c->current_scoped_user;
+    return $scoped_user ? $scoped_user->is_operator : 0;
 }
 
 sub _is_admin ($c) {
-    my $user = $c->current_user;
-    return 0 unless $user;
-    my $api_key = $c->stash('current_api_key');
-    return $user->is_admin && $api_key->is_admin if $api_key;
-    return $user->is_admin;
+    my $scoped_user = $c->current_scoped_user;
+    return $scoped_user ? $scoped_user->is_admin : 0;
 }
 
 sub _format_api_key_role ($c, $key, $user = undef) {
     $user //= $c->current_user;
     return 'User' unless $user && $key;
-    return 'Administrator' if $key->is_admin && $user->is_admin;
-    return 'Operator' if $key->is_operator && ($user->is_admin || $user->is_operator);
-    return 'User';
+    my %label = (admin => 'Administrator', operator => 'Operator', user => 'User');
+    return $label{OpenQA::Shared::ScopedUser->new(user => $user, api_key => $key)->role};
 }
 
 sub _role_to_permissions ($c, $role) {
@@ -148,14 +147,18 @@ API-key permission scoping, request classification, and rendering.
 
 =head2 is_operator
 
-Returns true if the current user has operator access. Administrator access
-implies operator access. When the request is authenticated with an API key,
-the key must also carry the matching C<is_operator> or C<is_admin> flag.
+Returns true if the current request has operator access, as defined by
+L<OpenQA::Shared::ScopedUser/is_operator>.
 
 =head2 is_admin
 
-Returns true if the current user is an administrator. When the request is
-authenticated with an API key, the key must also be an administrator.
+Returns true if the current request has administrator access, as defined by
+L<OpenQA::Shared::ScopedUser/is_admin>.
+
+=head2 current_scoped_user
+
+Returns the current user wrapped together with the API key authenticating the request, or C<undef>
+when no user is authenticated.
 
 =head2 format_api_key_role
 
