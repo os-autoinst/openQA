@@ -142,7 +142,8 @@ subtest 'create_api_key with expiration' => sub {
 
 subtest 'create_api_key with invalid expiration' => sub {
     $t->post_ok('/api/v1/users/me/api_keys' => form => {expiration => 'invalid'})
-      ->status_is(400, 'invalid expiration rejected');
+      ->status_is(400, 'invalid expiration rejected')
+      ->json_like('/error' => qr/Date must be in format/, 'invalid expiration reports the expected format');
 };
 
 subtest 'create_api_key comment handling' => sub {
@@ -175,7 +176,11 @@ subtest 'create_api_key role scoping' => sub {
     $t->post_ok('/api/v1/users/me/api_keys' => form => {role => 'user', is_admin => 0})
       ->status_is(400, 'cannot specify both role and is_admin');
     $t->post_ok('/api/v1/users/me/api_keys' => form => {role => 'invalid'})
-      ->status_is(400, 'invalid role value is rejected');
+      ->status_is(400, 'invalid role value is rejected')
+      ->json_like('/error' => qr/Invalid role parameter .*: role/, 'invalid role names the offending parameter');
+    $t->post_ok('/api/v1/users/me/api_keys' => form => {is_operator => 'yes'})
+      ->status_is(400, 'invalid is_operator value is rejected')
+      ->json_like('/error' => qr/Invalid role parameter .*: is_operator/, 'invalid is_operator names the parameter');
 
     # Operator user testing boundary roles
     my $t_op = Test::Mojo->new('OpenQA::WebAPI');

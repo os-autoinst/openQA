@@ -27,11 +27,11 @@ sub create ($self) {
     my $requested_is_operator = $validation->is_valid('is_operator') ? int($validation->param('is_operator')) : undef;
     my $requested_is_admin = $validation->is_valid('is_admin') ? int($validation->param('is_admin')) : undef;
 
-    my $error;
-    if ($validation->has_error) {
+    my $error = $self->api_key_role_validation_error($validation);
+    if (!$error && $validation->has_error) {
         $error = 'Date must be in format ' . DateTime::Format::Pg->format_datetime(DateTime->now());
     }
-    elsif (defined $requested_role && (defined $requested_is_operator || defined $requested_is_admin)) {
+    if (!$error && defined $requested_role && (defined $requested_is_operator || defined $requested_is_admin)) {
         $error = 'Cannot specify both role and is_operator/is_admin';
     }
 

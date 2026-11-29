@@ -143,10 +143,11 @@ sub create_api_key ($self) {
     $validation->optional('is_operator')->in('0', '1');
     $validation->optional('is_admin')->in('0', '1');
     $validation->optional('role')->in('admin', 'operator', 'user');
-    return $self->render(
-        json => {error => 'Date must be in format ' . DateTime::Format::Pg->format_datetime(DateTime->now())},
-        status => 400
-    ) if $validation->has_error;
+    if ($validation->has_error) {
+        my $error = $self->api_key_role_validation_error($validation)
+          // 'Date must be in format ' . DateTime::Format::Pg->format_datetime(DateTime->now());
+        return $self->render(json => {error => $error}, status => 400);
+    }
 
     my $requested_role = $validation->is_valid('role') ? $validation->param('role') : undef;
     my $requested_is_operator = $validation->is_valid('is_operator') ? int($validation->param('is_operator')) : undef;

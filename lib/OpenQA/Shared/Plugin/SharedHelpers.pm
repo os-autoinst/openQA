@@ -25,6 +25,7 @@ sub register ($self, $app, @args) {
     $app->helper(format_api_key_role => \&_format_api_key_role);
     $app->helper(role_to_permissions => \&_role_to_permissions);
     $app->helper(validate_api_key_role_grant => \&_validate_api_key_role_grant);
+    $app->helper(api_key_role_validation_error => \&_api_key_role_validation_error);
     $app->helper(is_api_request => \&_is_api_request);
     $app->helper(is_local_request => \&_is_local_request);
     $app->helper(render_specific_not_found => \&_render_specific_not_found);
@@ -121,6 +122,12 @@ sub _validate_api_key_role_grant ($c, $is_admin, $is_operator) {
     return undef;
 }
 
+sub _api_key_role_validation_error ($c, $validation) {
+    my @invalid = grep { defined $validation->error($_) } qw(role is_operator is_admin);
+    return undef unless @invalid;
+    return 'Invalid role parameter (expected admin, operator, user, 0 or 1): ' . join ', ', @invalid;
+}
+
 sub _is_api_request ($c) {
     my $h = $c->req->headers;
     return !!($h->authorization || $h->header('X-API-Key') || $h->header('X-API-Microtime'));
@@ -176,6 +183,11 @@ C<User>), bounded by the owning user's account roles.
 
 Maps a role name (C<admin>, C<operator>, or C<user>) to an C<is_operator> and
 C<is_admin> permission pair.
+
+=head2 api_key_role_validation_error
+
+Returns an error message naming the invalid C<role>, C<is_operator> or C<is_admin> parameters of a
+validation, or C<undef> when all of them are absent or valid.
 
 =head2 validate_api_key_role_grant
 
