@@ -96,6 +96,11 @@ $t->post_ok('/api_keys', {'X-CSRF-Token' => $token} => form => {role => 'user', 
 $t->get_ok('/api_keys')->status_is(200)
   ->content_like(qr/Cannot specify both role and is_operator\/is_admin/, 'conflicting role params display error');
 
+$t->post_ok('/api_keys', {'X-CSRF-Token' => $token} => form => {role => 'invalid'})
+  ->status_is(302, 'invalid role redirects with error');
+$t->get_ok('/api_keys')->status_is(200)
+  ->content_like(qr/Invalid role parameter .*: role/, 'invalid role is reported by name');
+
 $t->post_ok('/api_keys', {'X-CSRF-Token' => $token} => form => {role => 'admin'})
   ->status_is(302, 'non-admin cannot create admin key in web UI');
 $t->get_ok('/api_keys')->status_is(200, 'api keys listing page displays')
