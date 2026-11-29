@@ -339,20 +339,13 @@ Optionally accepts a C<worker_class> for verification jobs.
 sub reserve ($self) {
     return undef unless my $worker = $self->_reservation_worker;
     my $user = $self->current_user;
+    my $scoped_user = $self->current_scoped_user;
     my $comment = $self->param('comment');
     my $worker_class = $self->param('worker_class');
     return undef
       unless $self->_apply_reservation(
         sub {
-            $worker->reserve(
-                $user,
-                comment => $comment,
-                duration => $self->param('duration'),
-                force => $self->param('force'),
-                worker_class => $worker_class,
-                is_admin => $self->is_admin,
-                is_operator => $self->is_operator,
-            );
+            $worker->reserve($scoped_user, $comment, $self->param('duration'), $self->param('force'), $worker_class,);
         });
 
     my $reservation = $worker->reservation;
@@ -383,7 +376,7 @@ Releases an existing worker reservation.
 sub release ($self) {
     return undef unless my $worker = $self->_reservation_worker;
     my $user = $self->current_user;
-    return undef unless $self->_apply_reservation(sub { $worker->release($user, is_admin => $self->is_admin) });
+    return undef unless $self->_apply_reservation(sub { $worker->release($self->current_scoped_user) });
 
     $self->emit_event('openqa_worker_release', {id => $worker->id, name => $worker->name, user => $user->username});
     $self->render(json => {message => 'Worker ' . $worker->name . ' reservation released successfully.'});
@@ -412,13 +405,11 @@ sub reserve_host ($self) {
       unless $self->_apply_reservation(
         sub {
             $worker_list = $workers->reserve_host(
-                $host, $user,
+                $host, $self->current_scoped_user,
                 comment => $comment,
                 duration => $self->param('duration'),
                 force => $self->param('force'),
                 worker_class => $worker_class,
-                is_admin => $self->is_admin,
-                is_operator => $self->is_operator,
             );
         });
 
@@ -462,10 +453,7 @@ sub release_host ($self) {
     my $worker_list;
     return undef
       unless $self->_apply_reservation(
-        sub {
-            $worker_list
-              = $workers->release_host($host, $user, is_admin => $self->is_admin, is_operator => $self->is_operator);
-        });
+        sub { $worker_list = $workers->release_host($host, $self->current_scoped_user) });
 
     # Emit openqa_worker_host_release audit event
     my $worker_ids = [map { $_->id } @$worker_list];
