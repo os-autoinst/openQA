@@ -625,7 +625,7 @@ subtest 'worker registration reservation inheritance' => sub {
     my $operator = $users->find(99903);
 
     my $w1 = $workers->create({host => 'inherit-host', instance => 1});
-    $workers->reserve_host('inherit-host', $operator, comment => 'inherit comment', duration => '2h', is_operator => 1);
+    $workers->reserve_host('inherit-host', $operator, comment => 'inherit comment', duration => '2h');
 
     my %reg_params = (
         host => 'inherit-host',
@@ -644,10 +644,10 @@ subtest 'worker registration reservation inheritance' => sub {
     is $w2->reservation->{comment}, 'inherit comment', 'inherited reservation comment matches';
     is $w2->reservation->{scope}, 'host', 'inherited reservation scope is host';
 
-    $workers->release_host('inherit-host', $operator, is_operator => 1);
+    $workers->release_host('inherit-host', $operator);
     $w2->delete;
 
-    $workers->reserve_host('inherit-host', $operator, comment => 'expired comment', duration => '1h', is_operator => 1);
+    $workers->reserve_host('inherit-host', $operator, comment => 'expired comment', duration => '1h');
     $w1->discard_changes;
     $w1->set_property(RESERVED_T_EXPIRES => time - 10);
     ok !$w1->is_reserved, 'worker reservation on host is expired';
