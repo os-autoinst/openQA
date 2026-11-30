@@ -415,8 +415,11 @@ subtest 'job groups are processed in stateful round-robin order' => sub {
         });
 
     subtest 'processing default ascending ID order when no state cache exists' => sub {
-        combined_like { run_gru_job($app, limit_results_and_logs => []) }
-        qr/Saved cleanup status: last processed group ID is \d+/, 'saved cleanup status logged';
+        my $output = combined_from { run_gru_job($app, limit_results_and_logs => []) };
+        for my $group ($g1->id .. $g3->id) {
+            like $output, qr/Saved cleanup status: last processed group ID is $group$/m,
+              "saved cleanup status logged for group $group";
+        }
 
         my %our_groups = (g_one => 1, g_two => 1, g_three => 1);
         my @processed_filtered = grep { $our_groups{$_} } @processed;
