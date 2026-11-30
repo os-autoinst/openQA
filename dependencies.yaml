@@ -32,7 +32,7 @@ build_requires:
   '%assetpack_requires':
 
 common_requires:
-  perl: '>= 5.20.0'
+  perl: '>= 5.26.0'
   perl(Archive::Zip):
   perl(Carp::Always): '>= 0.14.02'
   perl(Config::IniFiles):
