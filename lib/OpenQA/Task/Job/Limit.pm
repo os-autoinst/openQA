@@ -94,6 +94,17 @@ sub _limit ($job, $args = undef) {
             log_warning("Unable to read cleanup status from $cache_file_path: $e");
         }
     }
+    my sub write_state ($group_id) {
+        try {
+            my $tmp_file = Mojo::File->new("$cache_file_path.new");
+            $tmp_file->dirname->make_path();
+            $tmp_file->spew(encode_json({last_processed_job_group_id => $group_id}))->move_to($cache_file_path);
+            log_debug "Saved cleanup status: last processed group ID is $group_id";
+        }
+        catch ($e) {
+            log_warning("Unable to write cleanup status to $cache_file_path: $e");
+        }
+    }
 
     my $groups_rs = $schema->resultset('JobGroups')->search(undef, {order_by => 'id ASC'});
     my @all_groups = $groups_rs->all;
@@ -109,7 +120,6 @@ sub _limit ($job, $args = undef) {
 
     my $gru = $app->gru;
     my %options = (priority => -20, ttl => 2 * ONE_DAY);
-    my $last_processed_id;
     for my $group (@all_groups) {
         if (
             my $msg = is_storage_usage_below_percentage(
@@ -128,20 +138,7 @@ sub _limit ($job, $args = undef) {
         # archive openQA jobs that were preserved because they are important
         $gru->enqueue(archive_job_results => [$_->id], \%options) for @preserved_important_jobs;
 
-        $last_processed_id = $group->id;
-    }
-
-    if (defined $last_processed_id) {
-        try {
-            my $cache_file = Mojo::File->new("$cache_file_path.new");
-            $cache_file->dirname->make_path();
-            $cache_file->spew(encode_json({last_processed_job_group_id => $last_processed_id}))
-              ->move_to($cache_file_path);
-            log_debug "Saved cleanup status: last processed group ID is $last_processed_id";
-        }
-        catch ($e) {
-            log_warning("Unable to write cleanup status to $cache_file_path: $e");
-        }
+        write_state($group->id);
     }
 
     $ensure_task_retry_on_termination_signal_guard->retry(0);
