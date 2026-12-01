@@ -26,6 +26,7 @@ sub register ($self, $app, @args) {
     $app->helper(role_to_permissions => \&_role_to_permissions);
     $app->helper(validate_api_key_role_grant => \&_validate_api_key_role_grant);
     $app->helper(api_key_role_validation_error => \&_api_key_role_validation_error);
+    $app->helper(api_key_role_params => \&_api_key_role_params);
     $app->helper(is_api_request => \&_is_api_request);
     $app->helper(is_local_request => \&_is_local_request);
     $app->helper(render_specific_not_found => \&_render_specific_not_found);
@@ -121,6 +122,18 @@ sub _api_key_role_validation_error ($c, $validation) {
     return 'Invalid role parameter (expected admin, operator, user, 0 or 1): ' . join ', ', @invalid;
 }
 
+sub _api_key_role_params ($c, $validation) {
+    my $role = $validation->is_valid('role') ? $validation->param('role') : undef;
+    my $is_operator = $validation->is_valid('is_operator') ? int $validation->param('is_operator') : undef;
+    my $is_admin = $validation->is_valid('is_admin') ? int $validation->param('is_admin') : undef;
+    return ('Cannot specify both role and is_operator/is_admin')
+      if defined $role && (defined $is_operator || defined $is_admin);
+    return ('Specify both is_operator and is_admin') if (defined $is_operator) != (defined $is_admin);
+    return (undef, $c->role_to_permissions($role)) if defined $role;
+    return (undef, $is_operator, $is_admin) if defined $is_operator;
+    return (undef, $c->is_operator, $c->is_admin);
+}
+
 sub _is_api_request ($c) {
     my $h = $c->req->headers;
     return !!($h->authorization || $h->header('X-API-Key') || $h->header('X-API-Microtime'));
@@ -181,6 +194,14 @@ C<is_admin> permission pair.
 
 Returns an error message naming the invalid C<role>, C<is_operator> or C<is_admin> parameters of a
 validation, or C<undef> when all of them are absent or valid.
+
+=head2 api_key_role_params
+
+Resolves the C<role>, C<is_operator> and C<is_admin> request parameters into an
+C<is_operator>/C<is_admin> pair, defaulting to the caller's scope when none is
+given. Returns an error message and no permissions for a conflicting C<role> and
+flag form or for a lone C<is_operator>/C<is_admin> flag, so a partial request
+cannot silently widen the caller's scope.
 
 =head2 validate_api_key_role_grant
 
