@@ -21,7 +21,7 @@ use DBIx::Class::Timestamps 'now';
 use Mojo::Asset::Memory;
 use Mojo::File 'path';
 use Mojo::Util qw(steady_time);
-use OpenQA::Backpressure qw(record_chunk_write);
+use OpenQA::Backpressure qw(chunk_pause chunk_write_average record_chunk_write);
 use HTTP::Status qw(:constants);
 
 =pod
@@ -828,7 +828,15 @@ sub create_artefact ($self) {
         record_chunk_write($chunk_write) unless $local;
         my $assets = $schema->resultset('Assets');
         $assets->register($type, $fname, {scope => $scope, created_by => $job, refresh_size => 1}) if $last;
-        return $self->render(json => {status => 'ok'});
+        my $pause = 0;
+        if (!$last) {
+            my $upload_settings = $self->app->config->{uploads};
+            $pause = chunk_pause(
+                chunk_write_average(),
+                $upload_settings->{chunk_write_threshold},
+                $upload_settings->{chunk_pause_max});
+        }
+        return $self->render(json => {status => 'ok', ($pause ? (pause => $pause) : ())});
     }
     $job->create_artefact($validation->param('file'), $self->param('ulog'));
     $self->render(text => 'OK');

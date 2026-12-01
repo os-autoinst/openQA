@@ -7,7 +7,8 @@ use Mojo::Base -strict, -signatures;
 use Exporter 'import';
 use OpenQA::Log qw(log_debug);
 
-our @EXPORT_OK = qw(record_chunk_write chunk_write_average chunk_write_samples reset_chunk_write_stats);
+our @EXPORT_OK = qw(
+  record_chunk_write chunk_write_average chunk_write_samples reset_chunk_write_stats chunk_pause);
 
 # weight of the newest sample: five consecutive slow chunks move the average
 use constant ALPHA => 0.2;
@@ -71,6 +72,16 @@ Returns how many durations this process has recorded, for tests and debugging.
 
 Forgets all samples of this process, for tests.
 
+=item chunk_pause
+
+  my $seconds = chunk_pause($average, $threshold, $max_pause);
+
+Returns how long an uploading worker should pause before its next chunk: the
+amount by which the average exceeds the threshold, capped at C<max_pause>, or 0
+when pacing is disabled (threshold 0 or C<max_pause> 0) or the average is within
+the threshold. The result is rounded to hundredths of a second, so an excess
+below 5 ms becomes 0.
+
 =back
 
 =cut
@@ -88,5 +99,12 @@ sub chunk_write_samples () { $samples }
 
 sub reset_chunk_write_stats () { ($ewma, $samples) = (undef, 0) }
 
+sub chunk_pause ($average, $threshold, $max_pause) {
+    return 0 if !$threshold || !defined $average;
+    return 0 if $average <= $threshold;
+    my $pause = $average - $threshold;
+    $pause = $max_pause if $pause > $max_pause;
+    return 0 + sprintf '%.2f', $pause;
+}
 
 1;

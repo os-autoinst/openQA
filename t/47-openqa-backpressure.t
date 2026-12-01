@@ -8,7 +8,8 @@ use Test::Warnings ':report_warnings';
 
 use FindBin;
 use lib "$FindBin::Bin/lib", "$FindBin::Bin/../external/os-autoinst-common/lib";
-use OpenQA::Backpressure qw(record_chunk_write chunk_write_average chunk_write_samples reset_chunk_write_stats);
+use OpenQA::Backpressure
+  qw(chunk_pause record_chunk_write chunk_write_average chunk_write_samples reset_chunk_write_stats);
 use OpenQA::Test::TimeLimit '5';
 
 subtest 'state is empty before the first sample' => sub {
@@ -48,6 +49,26 @@ subtest 'reset forgets the previous samples' => sub {
     is $samples, 0, 'counter forgotten';
     $average = record_chunk_write(1);
     is $average, 1, 'next sample starts from scratch';
+};
+
+subtest 'no pause without a threshold or a measurement' => sub {
+    my $disabled = chunk_pause(10, 0, 5);
+    my $unmeasured = chunk_pause(undef, 1, 5);
+    my $within = chunk_pause(1, 2, 5);
+    is $disabled, 0, 'pacing disabled by a threshold of 0';
+    is $unmeasured, 0, 'no pause before the first measurement';
+    is $within, 0, 'no pause while the average stays within the threshold';
+};
+
+subtest 'pause covers the excess over the threshold, capped' => sub {
+    my $excess = chunk_pause(3, 1, 10);
+    my $capped = chunk_pause(31, 1, 5);
+    my $rounded = chunk_pause(1.234, 1, 5);
+    my $max_disabled = chunk_pause(3, 1, 0);
+    is $excess, 2, 'pause equals the excess';
+    is $capped, 5, 'pause capped at the maximum';
+    is $rounded, 0.23, 'pause rounded to hundredths of a second';
+    is $max_disabled, 0, 'a maximum of 0 disables pacing';
 };
 
 done_testing;

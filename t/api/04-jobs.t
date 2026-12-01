@@ -20,7 +20,7 @@ use OpenQA::App;
 use OpenQA::Constants qw(WORKER_COMMAND_CANCEL DEFAULT_MAX_JOB_TIME);
 use OpenQA::Events;
 use OpenQA::File;
-use OpenQA::Backpressure qw(chunk_write_samples reset_chunk_write_stats);
+use OpenQA::Backpressure qw(chunk_write_samples record_chunk_write reset_chunk_write_stats);
 use OpenQA::Parser 'parser';
 use OpenQA::Test::Case 'find_most_recent_event';
 use OpenQA::Test::Client 'client';
@@ -574,6 +574,7 @@ subtest 'upload asset: successful chunk upload' => sub {
             $t->post_ok('/api/v1/jobs/99963/artefact' => form =>
                   {file => {file => $chunk_asset, filename => 'hdd_image.qcow2'}, asset => 'public'})->status_is(200);
             $t->json_is({status => 'ok'});
+            ok !exists $t->tx->res->json->{pause}, 'no pause hint while pacing is disabled' unless $_->is_last;
             ok -d $chunkdir, 'Chunk directory exists' unless $_->is_last;
             $_->content(\undef);
         });
@@ -584,6 +585,26 @@ subtest 'upload asset: successful chunk upload' => sub {
       and is $job->result_size, $expected_result_size, 'asset size not taken into account';
     $t->get_ok('/api/v1/assets/hdd/hdd_image.qcow2')->status_is(200)->json_is('/name' => 'hdd_image.qcow2');
     isnt $_->asset->size, undef, $_->asset->name . ' has known size' for $job->jobs_assets->all;
+};
+
+subtest 'pause hint for slow chunk writes' => sub {
+    local $t->app->config->{uploads}{chunk_write_threshold} = 0.0001;
+    local $t->app->config->{uploads}{chunk_pause_max} = 0.5;
+    reset_chunk_write_stats;
+    record_chunk_write(1);
+    my $pieces = OpenQA::File->new(file => Mojo::File->new($filename))->split($chunk_size);
+    $pieces->each(
+        sub {
+            $_->prepare;
+            my $chunk_asset = Mojo::Asset::Memory->new->add_chunk($_->serialize);
+            $t->post_ok('/api/v1/jobs/99963/artefact' => form =>
+                  {file => {file => $chunk_asset, filename => 'paused.qcow2'}, asset => 'public'})->status_is(200);
+            my $pause = $t->tx->res->json->{pause};
+            if ($_->is_last) { ok !$pause, 'no pause hinted for the last chunk' }
+            else { ok $pause, 'pause hinted when the chunk write exceeds the threshold' }
+            $_->content(\undef);
+        });
+    ok -s "$tempdir/openqa/share/factory/hdd/paused.qcow2", 'asset uploaded completely';
 };
 
 subtest 'Test failure - if chunks are broken' => sub {
@@ -712,6 +733,7 @@ subtest 'Chunks uploaded correctly, private asset registered and associated with
             $t->post_ok('/api/v1/jobs/99963/artefact' => form =>
                   {file => {file => $chunk_asset, filename => 'hdd_image.qcow2'}, asset => 'private'})->status_is(200);
             $t->json_is({status => 'ok'});
+            ok !exists $t->tx->res->json->{pause}, 'no pause hint while pacing is disabled' unless $_->is_last;
             ok -d $chunkdir, 'Chunk directory exists' unless $_->is_last;
         });
 
