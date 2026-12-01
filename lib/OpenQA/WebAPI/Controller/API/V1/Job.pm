@@ -20,6 +20,8 @@ use Feature::Compat::Try;
 use DBIx::Class::Timestamps 'now';
 use Mojo::Asset::Memory;
 use Mojo::File 'path';
+use Mojo::Util qw(steady_time);
+use OpenQA::Backpressure qw(record_chunk_write);
 use HTTP::Status qw(:constants);
 
 =pod
@@ -764,7 +766,10 @@ sub update ($self) {
 
 =item create_artefact()
 
-Used by the worker to upload files to the test.
+Used by the worker to upload files to the test. Chunked asset uploads answer with
+C<{status =E<gt> 'ok'}> and, when the process average chunk write time exceeds
+C<[uploads] chunk_write_threshold>, an additional C<pause> in seconds that the
+worker is expected to wait before its next chunk.
 
 =back
 
@@ -810,14 +815,17 @@ sub create_artefact ($self) {
         return $self->render(json => {error => 'Unable to parse extra test'}, status => HTTP_BAD_REQUEST);
     }
     elsif (my $scope = $self->param('asset')) {
-        my ($error, $fname, $type, $last)
-          = $job->create_asset($validation->param('file'), $scope, $self->param('local'));
+        my $local = $self->param('local');
+        my $start = steady_time;
+        my ($error, $fname, $type, $last) = $job->create_asset($validation->param('file'), $scope, $local);
+        my $chunk_write = steady_time - $start;
         if ($error) {
             # return 500 even if most probably it is an error on client side so the worker can keep retrying if it was
             # caused by network failures
             $self->app->log->debug($error);
             return $self->render(json => {error => "Failed receiving asset: $error"}, status => 500);
         }
+        record_chunk_write($chunk_write) unless $local;
         my $assets = $schema->resultset('Assets');
         $assets->register($type, $fname, {scope => $scope, created_by => $job, refresh_size => 1}) if $last;
         return $self->render(json => {status => 'ok'});

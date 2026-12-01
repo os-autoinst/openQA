@@ -20,6 +20,7 @@ use OpenQA::App;
 use OpenQA::Constants qw(WORKER_COMMAND_CANCEL DEFAULT_MAX_JOB_TIME);
 use OpenQA::Events;
 use OpenQA::File;
+use OpenQA::Backpressure qw(chunk_write_samples reset_chunk_write_stats);
 use OpenQA::Parser 'parser';
 use OpenQA::Test::Case 'find_most_recent_event';
 use OpenQA::Test::Client 'client';
@@ -516,9 +517,11 @@ syswrite $fh, 'X';
 close $fh;
 
 subtest 'upload video' => sub {
+    reset_chunk_write_stats;
     $rp = "$tempdir/openqa/testresults/00099/00099963-opensuse-13.1-DVD-x86_64-Build0091-kde/video.ogv";
     $t->post_ok('/api/v1/jobs/99963/artefact' => form => {file => {file => $filename, filename => 'video.ogv'}})
       ->status_is(200);
+    is chunk_write_samples, 0, 'whole-file artefact upload not measured as a chunk write';
 
     ok -e $rp, 'video exist after'
       and is $jobs->find(99963)->result_size, $expected_result_size += -s $rp, 'video size taken into account';
@@ -562,6 +565,7 @@ my $chunkdir = path("$tempdir/openqa/share/factory/tmp/public/00099963/hdd_image
 $chunkdir->remove_tree;
 
 subtest 'upload asset: successful chunk upload' => sub {
+    reset_chunk_write_stats;
     my $pieces = OpenQA::File->new(file => Mojo::File->new($filename))->split($chunk_size);
     $pieces->each(
         sub {
@@ -573,6 +577,7 @@ subtest 'upload asset: successful chunk upload' => sub {
             ok -d $chunkdir, 'Chunk directory exists' unless $_->is_last;
             $_->content(\undef);
         });
+    cmp_ok chunk_write_samples, '>', 1, 'every asset chunk recorded as a chunk write';
     my $job = $jobs->find(99963);
     ok !-d $chunkdir, 'Chunk directory should not exist anymore';
     ok -e $rp, 'Asset exists after upload'
