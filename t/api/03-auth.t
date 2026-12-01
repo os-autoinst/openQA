@@ -13,6 +13,7 @@ use Test::Warnings qw(:all :report_warnings);
 use Mojo::URL;
 use Mojo::Util qw(encode hmac_sha1_sum);
 use OpenQA::Shared::Controller::Auth;
+use OpenQA::Shared::ScopedUser;
 use OpenQA::Test::TimeLimit '10';
 use OpenQA::Test::Case;
 use OpenQA::Test::Client 'client';
@@ -442,8 +443,9 @@ subtest 'API key role scoping limits user roles' => sub {
     ok $c_mixed->is_operator, 'admin-only account with an operator-scoped key is an operator';
     ok !$c_mixed->is_admin, 'admin-only account with an operator-scoped key is no admin';
     is $c_mixed->format_api_key_role($mixed_key), 'Operator', 'that key is listed as Operator';
-    is $c_mixed->validate_api_key_role_grant(0, 1), undef, 'that key may grant operator keys';
-    like $c_mixed->validate_api_key_role_grant(1, 0), qr/administrator role/, 'that key may not grant admin keys';
+    my $scoped_mixed = OpenQA::Shared::ScopedUser->new(user => $admin_only, api_key => $mixed_key);
+    is $scoped_mixed->validate_grant(0, 1), undef, 'that key may grant operator keys';
+    like $scoped_mixed->validate_grant(1, 0), qr/administrator role/, 'that key may not grant admin keys';
 };
 
 done_testing();

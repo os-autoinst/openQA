@@ -23,8 +23,6 @@ sub register ($self, $app, @args) {
     $app->helper(is_operator => \&_is_operator);
     $app->helper(is_admin => \&_is_admin);
     $app->helper(format_api_key_role => \&_format_api_key_role);
-    $app->helper(role_to_permissions => \&_role_to_permissions);
-    $app->helper(validate_api_key_role_grant => \&_validate_api_key_role_grant);
     $app->helper(api_key_role_validation_error => \&_api_key_role_validation_error);
     $app->helper(api_key_role_params => \&_api_key_role_params);
     $app->helper(is_api_request => \&_is_api_request);
@@ -107,20 +105,7 @@ sub _is_admin ($c) {
 sub _format_api_key_role ($c, $key, $user = undef) {
     $user //= $c->current_user;
     return 'User' unless $user && $key;
-    my %label = (admin => 'Administrator', operator => 'Operator', user => 'User');
-    return $label{OpenQA::Shared::ScopedUser->new(user => $user, api_key => $key)->role};
-}
-
-sub _role_to_permissions ($c, $role) {
-    return (1, 1) if $role eq 'admin';
-    return (1, 0) if $role eq 'operator';
-    return (0, 0);
-}
-
-sub _validate_api_key_role_grant ($c, $is_admin, $is_operator) {
-    return 'Cannot grant administrator role exceeding own permissions' if $is_admin && !$c->is_admin;
-    return 'Cannot grant operator role exceeding own permissions' if $is_operator && !$c->is_operator;
-    return undef;
+    return OpenQA::Shared::ScopedUser->new(user => $user, api_key => $key)->label;
 }
 
 sub _api_key_role_validation_error ($c, $validation) {
@@ -136,7 +121,7 @@ sub _api_key_role_params ($c, $validation) {
     return ('Cannot specify both role and is_operator/is_admin')
       if defined $role && (defined $is_operator || defined $is_admin);
     return ('Specify both is_operator and is_admin') if (defined $is_operator) != (defined $is_admin);
-    return (undef, $c->role_to_permissions($role)) if defined $role;
+    return (undef, OpenQA::Shared::ScopedUser->permissions_for_role($role)) if defined $role;
     return (undef, $is_operator, $is_admin) if defined $is_operator;
     return (undef, $c->is_operator, $c->is_admin);
 }
@@ -192,10 +177,6 @@ when no user is authenticated.
 Returns the effective role of an API key (C<Administrator>, C<Operator>, or
 C<User>), bounded by the owning user's account roles.
 
-=head2 role_to_permissions
-
-Maps a role name (C<admin>, C<operator>, or C<user>) to an C<is_operator> and
-C<is_admin> permission pair.
 
 =head2 api_key_role_validation_error
 
@@ -209,11 +190,5 @@ C<is_operator>/C<is_admin> pair, defaulting to the caller's scope when none is
 given. Returns an error message and no permissions for a conflicting C<role> and
 flag form or for a lone C<is_operator>/C<is_admin> flag, so a partial request
 cannot silently widen the caller's scope.
-
-=head2 validate_api_key_role_grant
-
-Returns an error message if the requested permissions exceed the effective
-permissions of the current request (the account roles bounded by the
-authenticating API key's scope), or C<undef> when the grant is allowed.
 
 =cut

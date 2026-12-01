@@ -150,7 +150,7 @@ sub create_api_key ($self) {
     }
 
     my ($role_error, $is_operator, $is_admin) = $self->api_key_role_params($validation);
-    if (!$role_error && (my $perm_error = $self->validate_api_key_role_grant($is_admin, $is_operator))) {
+    if (!$role_error && (my $perm_error = $self->current_scoped_user->validate_grant($is_admin, $is_operator))) {
         $role_error = $perm_error;
     }
     return $self->render(json => {error => $role_error}, status => 400) if $role_error;
