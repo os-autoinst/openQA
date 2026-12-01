@@ -162,6 +162,14 @@ subtest 'registration disabled when auth method is not local' => sub {
     $t->app->config->{auth}->{method} = 'Local';
 };
 
+my @invalid_password_policy_cases = (
+    {desc => 'empty password', password => '', err => qr/Password must be at least 8 characters/},
+    {desc => 'missing password', password => undef, err => qr/Password must be at least 8 characters/},
+    {desc => 'too short password', password => 'short', err => qr/Password must be at least 8 characters/},
+    {desc => 'whitespace-only password', password => '        ', err => qr/Password cannot be whitespace only/},
+    {desc => 'password identical to username', matches_username => 1, err => qr/Password cannot match username/},
+);
+
 subtest 'rejection of invalid registration policy and duplicate username' => sub {
     my @invalid_registration_cases = (
         {desc => 'empty username', form => {username => '', password => 'validpass123'}, err => qr/Invalid username/},
@@ -187,31 +195,6 @@ subtest 'rejection of invalid registration policy and duplicate username' => sub
             err => qr/Invalid username/
         },
         {
-            desc => 'empty password',
-            form => {username => 'validuser', password => ''},
-            err => qr/Password must be at least 8 characters/
-        },
-        {
-            desc => 'missing password',
-            form => {username => 'validuser'},
-            err => qr/Password must be at least 8 characters/
-        },
-        {
-            desc => 'too short password',
-            form => {username => 'validuser', password => 'short'},
-            err => qr/Password must be at least 8 characters/
-        },
-        {
-            desc => 'whitespace-only password',
-            form => {username => 'validuser', password => '        '},
-            err => qr/Password cannot be whitespace only/
-        },
-        {
-            desc => 'password identical to username',
-            form => {username => 'matchinguser', password => 'matchinguser'},
-            err => qr/Password cannot match username/
-        },
-        {
             desc => 'duplicate username under local provider',
             form => {username => 'localuser', password => 'validpass123'},
             err => qr/Username already taken/
@@ -222,6 +205,16 @@ subtest 'rejection of invalid registration policy and duplicate username' => sub
             err => qr/Username already taken/
         },
     );
+
+    my $policy_username = 'matchinguser';
+    for my $case (@invalid_password_policy_cases) {
+        my $password = $case->{matches_username} ? $policy_username : $case->{password};
+        my %form = (username => $policy_username);
+        $form{password} = $password if defined $password;
+        $t->post_ok('/register', form => \%form)
+          ->status_is(403, "status 403 returned for registration with $case->{desc}")
+          ->content_like($case->{err}, "expected policy error message for registration with $case->{desc}");
+    }
 
     for my $case (@invalid_registration_cases) {
         $t->post_ok('/register', form => $case->{form})->status_is(403, "status 403 returned for $case->{desc}")
@@ -336,37 +329,22 @@ subtest 'password change validation and CSRF enforcement' => sub {
             form => {new_password => 'newsecurepass1'},
             err => qr/Incorrect current password/,
         },
-        {
-            desc => 'empty new password',
-            form => {old_password => 'correctpassword', new_password => ''},
-            err => qr/Password must be at least 8 characters/,
-        },
-        {
-            desc => 'missing new password',
-            form => {old_password => 'correctpassword'},
-            err => qr/Password must be at least 8 characters/,
-        },
-        {
-            desc => 'too short new password',
-            form => {old_password => 'correctpassword', new_password => 'short'},
-            err => qr/Password must be at least 8 characters/,
-        },
-        {
-            desc => 'whitespace-only new password',
-            form => {old_password => 'correctpassword', new_password => '        '},
-            err => qr/Password cannot be whitespace only/,
-        },
-        {
-            desc => 'new password matching username',
-            form => {old_password => 'correctpassword', new_password => 'localuser'},
-            err => qr/Password cannot match username/,
-        },
     );
 
     for my $case (@invalid_password_change_cases) {
         $t->post_ok('/password_change', form => {%{$case->{form}}, csrf_token => $csrf_token})
           ->status_is(403, "status 403 returned for $case->{desc}")
           ->content_like($case->{err}, "expected policy error message for $case->{desc}");
+    }
+
+    my $policy_username = 'localuser';
+    for my $case (@invalid_password_policy_cases) {
+        my $new_password = $case->{matches_username} ? $policy_username : $case->{password};
+        my %form = (old_password => 'correctpassword', csrf_token => $csrf_token);
+        $form{new_password} = $new_password if defined $new_password;
+        $t->post_ok('/password_change', form => \%form)
+          ->status_is(403, "status 403 returned for password change with $case->{desc}")
+          ->content_like($case->{err}, "expected policy error message for password change with $case->{desc}");
     }
 };
 
