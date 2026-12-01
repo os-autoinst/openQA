@@ -10,6 +10,17 @@ use Carp qw(croak);
 use Mojo::Asset::Memory;
 use Mojo::File qw(path);
 use Feature::Compat::Try;
+use Time::HiRes qw(sleep);
+
+sub _pause_before_next_chunk ($self, $json) {
+    my $pause = $json->{pause} // 0;
+    return undef if $pause <= 0;
+    # jitter only shortens the pause so the hinted value stays an upper bound
+    my $delay = $pause * (1 - rand 0.25);
+    $self->emit('upload_chunk.pause', $delay);
+    sleep $delay;
+    return undef;
+}
 
 sub _upload_asset_fail ($self, $uri, $form) {
     $form->{state} = 'fail';
@@ -70,6 +81,7 @@ sub asset ($self, $job_id, $opts) {
                 if ($tx) {
                     my $json = $tx->res->json;
                     $done = 1 if $json && $json->{status} && $json->{status} eq 'ok';
+                    $self->_pause_before_next_chunk($json) if $done && !$part->is_last;
                 }
             }
             catch ($e) {
