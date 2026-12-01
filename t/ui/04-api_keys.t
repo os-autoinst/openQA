@@ -96,6 +96,11 @@ $t->post_ok('/api_keys', {'X-CSRF-Token' => $token} => form => {role => 'user', 
 $t->get_ok('/api_keys')->status_is(200)
   ->content_like(qr/Cannot specify both role and is_operator\/is_admin/, 'conflicting role params display error');
 
+$t->post_ok('/api_keys', {'X-CSRF-Token' => $token} => form => {is_operator => 1})
+  ->status_is(302, 'a lone is_operator flag redirects with error');
+$t->get_ok('/api_keys')->status_is(200)
+  ->content_like(qr/Specify both is_operator and is_admin/, 'the lone flag is reported in the web UI');
+
 $t->post_ok('/api_keys', {'X-CSRF-Token' => $token} => form => {role => 'invalid'})
   ->status_is(302, 'invalid role redirects with error');
 $t->get_ok('/api_keys')->status_is(200)

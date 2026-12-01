@@ -170,9 +170,32 @@ subtest 'create_api_key role scoping' => sub {
     is $user_res->{is_admin}, 0, 'created key is_admin is 0';
 
     $t->post_ok('/api/v1/users/me/api_keys' => form => {is_operator => 1})
-      ->status_is(400, 'non-operator user cannot create operator key');
+      ->status_is(400, 'a lone is_operator flag is rejected')
+      ->json_like('/error' => qr/Specify both is_operator and is_admin/, 'the lone flag error names both parameters');
     $t->post_ok('/api/v1/users/me/api_keys' => form => {is_admin => 1})
-      ->status_is(400, 'non-admin user cannot create admin key');
+      ->status_is(400, 'a lone is_admin flag is rejected');
+    $t->post_ok('/api/v1/users/me/api_keys' => form => {is_operator => 1, is_admin => 0})
+      ->status_is(400, 'an unprivileged caller cannot create an operator key');
+    $t->post_ok('/api/v1/users/me/api_keys' => form => {is_operator => 1, is_admin => 1})
+      ->status_is(400, 'an unprivileged caller cannot create an admin key')
+      ->json_like('/error' => qr/Cannot grant administrator role/, 'the grant error names the administrator role');
+
+    my $arthur_user = $app->schema->resultset('Users')->find({username => 'arthur'});
+    $arthur_user->api_keys->create(
+        {key => 'ARTHURADMIN02', secret => 'ADMINSECRET02', is_admin => 1, is_operator => 1});
+    my $t_admin_scoped = Test::Mojo->new('OpenQA::WebAPI');
+    $t_admin_scoped->ua(
+        OpenQA::Client->new(apikey => 'ARTHURADMIN02', apisecret => 'ADMINSECRET02')->ioloop(Mojo::IOLoop->singleton));
+    $t_admin_scoped->app($app);
+    $t_admin_scoped->post_ok('/api/v1/users/me/api_keys' => form => {is_operator => 1})
+      ->status_is(400, 'an admin-scoped caller cannot widen a lone is_operator flag to an admin key')->json_like(
+        '/error' => qr/Specify both is_operator and is_admin/,
+        'the escalation attempt is refused explicitly'
+      );
+    my $unprivileged
+      = $t_admin_scoped->post_ok('/api/v1/users/me/api_keys' => form => {is_operator => 0, is_admin => 0})
+      ->status_is(200, 'an admin-scoped caller can create an unprivileged key')->tx->res->json;
+    is $unprivileged->{is_admin}, 0, 'an explicit flag pair is not widened by the caller scope';
     $t->post_ok('/api/v1/users/me/api_keys' => form => {role => 'user', is_admin => 0})
       ->status_is(400, 'cannot specify both role and is_admin');
     $t->post_ok('/api/v1/users/me/api_keys' => form => {role => 'invalid'})

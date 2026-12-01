@@ -149,28 +149,11 @@ sub create_api_key ($self) {
         return $self->render(json => {error => $error}, status => 400);
     }
 
-    my $requested_role = $validation->is_valid('role') ? $validation->param('role') : undef;
-    my $requested_is_operator = $validation->is_valid('is_operator') ? int($validation->param('is_operator')) : undef;
-    my $requested_is_admin = $validation->is_valid('is_admin') ? int($validation->param('is_admin')) : undef;
-
-    if (defined $requested_role && (defined $requested_is_operator || defined $requested_is_admin)) {
-        return $self->render(
-            json => {error => 'Cannot specify both role and is_operator/is_admin'},
-            status => 400
-        );
+    my ($role_error, $is_operator, $is_admin) = $self->api_key_role_params($validation);
+    if (!$role_error && (my $perm_error = $self->validate_api_key_role_grant($is_admin, $is_operator))) {
+        $role_error = $perm_error;
     }
-
-    my ($is_operator, $is_admin)
-      = defined $requested_role
-      ? $self->role_to_permissions($requested_role)
-      : ($requested_is_operator // $self->is_operator, $requested_is_admin // $self->is_admin);
-
-    if (my $perm_error = $self->validate_api_key_role_grant($is_admin, $is_operator)) {
-        return $self->render(
-            json => {error => $perm_error},
-            status => 400
-        );
-    }
+    return $self->render(json => {error => $role_error}, status => 400) if $role_error;
 
     $expiration
       = $validation->is_valid('expiration')
