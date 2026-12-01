@@ -13,7 +13,7 @@ use OpenQA::Log 'log_warning';
 our @EXPORT_OK = qw(hash_password verify_password);
 
 sub hash_password ($pw) {
-    croak 'Password is required' unless defined $pw && length $pw;
+    croak 'Password is required' unless $pw;
     $pw = encode('UTF-8', $pw) if utf8::is_utf8($pw);
     my $hash = _crypt($pw, '$2b$12$' . random_string(22));
     return $hash if $hash =~ /^\$2b\$12\$/;
@@ -22,7 +22,7 @@ sub hash_password ($pw) {
 }
 
 sub verify_password ($pw, $hash) {
-    return 0 unless defined $pw && defined $hash && length $hash;
+    return 0 unless $pw && $hash;
     $pw = encode('UTF-8', $pw) if utf8::is_utf8($pw);
     return secure_compare(_crypt($pw, $hash) // '', $hash);
 }
@@ -47,7 +47,7 @@ sub auth_login ($c) {
     my $username = $c->param('username');
     my $password = $c->param('password');
 
-    if (defined $username && defined $password && length $username && length $password) {
+    if ($username && $password) {
         my $user = $c->schema->resultset('Users')->find({username => $username, provider => 'Local'});
         if ($user && !$user->is_deleted && $user->password && verify_password($password, $user->password)) {
             $c->session->{user} = $user->username;
