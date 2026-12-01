@@ -514,7 +514,7 @@ subtest 'admin user deletion access controls and system user guard' => sub {
         });
     my $sys_id = $system_user->id;
 
-    $t->post_ok("/admin/user/$sys_id/delete", form => {csrf_token => 'dummy'})
+    $t->post_ok("/admin/users/$sys_id/delete", form => {csrf_token => 'dummy'})
       ->status_is(302, 'unauthenticated admin delete request redirects to login')
       ->header_like(Location => qr{^/login\?return_page=}, 'redirect target points to login');
 
@@ -522,7 +522,7 @@ subtest 'admin user deletion access controls and system user guard' => sub {
       ->status_is(302, 'login as regular non-admin user succeeds');
 
     my $reg_csrf = $t->get_ok('/password_change')->tx->res->dom->at('input[name="csrf_token"]')->attr('value');
-    $t->post_ok("/admin/user/$sys_id/delete", form => {csrf_token => $reg_csrf})
+    $t->post_ok("/admin/users/$sys_id/delete", form => {csrf_token => $reg_csrf})
       ->status_is(403, 'non-admin attempt to delete user returns status 403');
 
     $t->get_ok('/logout')->status_is(302, 'logout from regular user succeeds');
@@ -534,14 +534,14 @@ subtest 'admin user deletion access controls and system user guard' => sub {
       ->tx->res->dom->at('input[name="csrf_token"]')->attr('value');
     ok $admin_csrf, 'extracted valid CSRF token from admin users page';
 
-    $t->post_ok("/admin/user/$sys_id/delete")->status_is(403, 'admin delete request without CSRF token returns 403')
+    $t->post_ok("/admin/users/$sys_id/delete")->status_is(403, 'admin delete request without CSRF token returns 403')
       ->content_is('Bad CSRF token!', 'CSRF error message returned when token missing');
 
-    $t->post_ok('/admin/user/99999999/delete', form => {csrf_token => $admin_csrf})
+    $t->post_ok('/admin/users/99999999/delete', form => {csrf_token => $admin_csrf})
       ->status_is(404, 'admin delete of non-existent user returns 404')
       ->content_is("Can't find that user", 'not found message returned for unknown user');
 
-    $t->post_ok("/admin/user/$sys_id/delete", form => {csrf_token => $admin_csrf})
+    $t->post_ok("/admin/users/$sys_id/delete", form => {csrf_token => $admin_csrf})
       ->status_is(403, 'admin deletion of system user refused with status 403')
       ->content_is('Cannot delete system user', 'error message confirms system user cannot be deleted');
 
@@ -564,27 +564,27 @@ subtest 'admin deleting another user account' => sub {
     my $admin_csrf
       = $t->get_ok('/admin/users')->status_is(200, 'admin users page accessible')
       ->text_is("#user_$target_id .provider", 'Local', 'target user row displays Local provider')
-      ->element_exists(qq{#user_$target_id form[action="/admin/user/$target_id/delete"][method="POST"]},
+      ->element_exists(qq{#user_$target_id form[action="/admin/users/$target_id/delete"][method="POST"]},
         'delete form present for active local user')
-      ->element_exists(qq{#user_$target_id form[action="/admin/user/$target_id/delete"] input[name="csrf_token"]},
+      ->element_exists(qq{#user_$target_id form[action="/admin/users/$target_id/delete"] input[name="csrf_token"]},
         'delete form contains csrf token')
       ->element_exists(
-        qq{#user_$target_id form[action="/admin/user/$target_id/delete"] input[type="submit"][value="Delete"]},
+        qq{#user_$target_id form[action="/admin/users/$target_id/delete"] input[type="submit"][value="Delete"]},
         'delete form contains submit button')
-      ->element_exists_not(qq{#user_$sys_id form[action="/admin/user/$sys_id/delete"]},
+      ->element_exists_not(qq{#user_$sys_id form[action="/admin/users/$sys_id/delete"]},
         'delete form not rendered for system user')->tx->res->dom->at('input[name="csrf_token"]')->attr('value');
     ok $admin_csrf, 'extracted valid CSRF token for admin delete request';
     is_deeply [$t->tx->res->dom->find('#users thead th')->map('text')->each],
       ['Username', 'Email', 'Name', 'Nick', 'Provider', 'Role', ''],
       'user table header lists every column in order';
 
-    $t->post_ok("/admin/user/$target_id/delete", form => {csrf_token => $admin_csrf})
+    $t->post_ok("/admin/users/$target_id/delete", form => {csrf_token => $admin_csrf})
       ->status_is(302, 'admin delete of local user returns redirect')
       ->header_is(Location => '/admin/users', 'redirects back to admin users list');
 
     $t->get_ok('/admin/users')->status_is(200, 'admin users list accessible after deletion')
       ->content_like(qr/User deleted successfully\./, 'success flash message displayed on admin users page')
-      ->element_exists_not(qq{#user_$target_id form[action="/admin/user/$target_id/delete"]},
+      ->element_exists_not(qq{#user_$target_id form[action="/admin/users/$target_id/delete"]},
         'delete form not rendered for already deleted user');
 
     $target_user->discard_changes;

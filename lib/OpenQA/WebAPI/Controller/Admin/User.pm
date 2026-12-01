@@ -50,7 +50,7 @@ sub update ($self) {
 }
 
 sub delete ($self) {
-    my $user = $self->schema->resultset('Users')->find($self->param('id'));
+    my $user = $self->schema->resultset('Users')->find($self->param('userid'));
     return $self->render(text => "Can't find that user", status => HTTP_NOT_FOUND) unless $user;
 
     return $self->render(text => 'Cannot delete system user', status => HTTP_FORBIDDEN)
