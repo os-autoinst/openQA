@@ -25,6 +25,22 @@ sub role ($self) {
     return 'user';
 }
 
+my %LABEL = (admin => 'Administrator', operator => 'Operator', user => 'User');
+
+sub label ($self) { $LABEL{$self->role} }
+
+sub permissions_for_role ($class, $role) {
+    return (1, 1) if $role eq 'admin';
+    return (1, 0) if $role eq 'operator';
+    return (0, 0);
+}
+
+sub validate_grant ($self, $is_admin, $is_operator) {
+    return 'Cannot grant administrator role exceeding own permissions' if $is_admin && !$self->is_admin;
+    return 'Cannot grant operator role exceeding own permissions' if $is_operator && !$self->is_operator;
+    return undef;
+}
+
 sub id ($self) { $self->user->id }
 
 sub name ($self) { $self->user->name }
@@ -58,5 +74,20 @@ unauthenticated by an API key or authenticated by an administrator or operator k
 =head2 role
 
 Returns C<admin>, C<operator> or C<user> for the effective role of the request.
+
+=head2 label
+
+Returns the effective role of the request as a display name (C<Administrator>, C<Operator> or
+C<User>).
+
+=head2 permissions_for_role
+
+Class method mapping a role name (C<admin>, C<operator> or C<user>) to an C<is_operator> and
+C<is_admin> pair.
+
+=head2 validate_grant
+
+Returns an error message if granting the given C<is_admin>/C<is_operator> pair would exceed the
+effective roles of the request, or C<undef> when the grant is allowed.
 
 =cut

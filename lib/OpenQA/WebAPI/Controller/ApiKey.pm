@@ -32,7 +32,7 @@ sub create ($self) {
     if (!$error) {
         ($error, $is_operator, $is_admin) = $self->api_key_role_params($validation);
     }
-    if (!$error && (my $perm_error = $self->validate_api_key_role_grant($is_admin, $is_operator))) {
+    if (!$error && (my $perm_error = $self->current_scoped_user->validate_grant($is_admin, $is_operator))) {
         $error = $perm_error;
     }
 

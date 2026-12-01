@@ -58,6 +58,29 @@ for my $case (@role_cases) {
     };
 }
 
+subtest 'roles map to permission pairs' => sub {
+    is_deeply [OpenQA::Shared::ScopedUser->permissions_for_role('admin')], [1, 1], 'admin grants operator and admin';
+    is_deeply [OpenQA::Shared::ScopedUser->permissions_for_role('operator')], [1, 0], 'operator grants operator only';
+    is_deeply [OpenQA::Shared::ScopedUser->permissions_for_role('user')], [0, 0], 'user grants neither';
+};
+
+subtest 'labels name the effective role' => sub {
+    is scoped_user(1, 1)->label, 'Administrator', 'admin account is labelled Administrator';
+    is scoped_user(0, 1)->label, 'Operator', 'operator account is labelled Operator';
+    is scoped_user(0, 0)->label, 'User', 'unprivileged account is labelled User';
+};
+
+subtest 'granting roles above the caller scope is refused' => sub {
+    my $operator = scoped_user(0, 1);
+    is $operator->validate_grant(0, 0), undef, 'an operator may grant an unprivileged key';
+    is $operator->validate_grant(0, 1), undef, 'an operator may grant an operator key';
+    like $operator->validate_grant(1, 0), qr/administrator role/, 'an operator may not grant an admin key';
+
+    my $user = scoped_user(0, 0);
+    is $user->validate_grant(0, 0), undef, 'an unprivileged caller may grant an unprivileged key';
+    like $user->validate_grant(0, 1), qr/operator role/, 'an unprivileged caller may not grant an operator key';
+};
+
 subtest 'account details are passed through' => sub {
     my $scoped = scoped_user(1, 1);
     is $scoped->id, 1234, 'account id';
