@@ -12,7 +12,7 @@ CONTAINER_TEST ?= 1
 HELM_TEST ?= 1
 # TESTS: Specify individual test files in a space separated lists. As the user
 # most likely wants only the mentioned tests to be executed and no other
-# checks this implicitly disables CHECKSTYLE
+# checks this implicitly disables CHECKSTYLE and the Python unit tests
 TESTS ?=
 # EXTRA_PROVE_ARGS: Additional prove arguments to pass
 EXTRA_PROVE_ARGS ?=
@@ -26,6 +26,7 @@ PROVE_ARGS ?= --trap -r ${EXTRA_PROVE_ARGS} t
 else
 CHECKSTYLE ?= 0
 COMPILE_TEST ?= 0
+PYTHON_TESTS ?= 0
 PROVE_ARGS ?= --trap ${EXTRA_PROVE_ARGS} $(TESTS)
 endif
 PROVE_LIB_ARGS ?= -l
@@ -269,7 +270,13 @@ else
 compile_tests = test-compile
 endif
 
-test: $(checkstyle_tests) $(compile_tests) test-python-unit test-with-database ## Run all tests (including checkstyle, compile test, python tests and database tests)
+ifeq ($(PYTHON_TESTS),0)
+python_tests =
+else
+python_tests = test-python-unit
+endif
+
+test: $(checkstyle_tests) $(compile_tests) $(python_tests) test-with-database ## Run all tests (including checkstyle, compile test, python tests and database tests)
 ifeq ($(CONTAINER_TEST),1)
 ifeq ($(TESTS),)
 test: test-containers-compose
