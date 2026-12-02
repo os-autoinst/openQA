@@ -197,7 +197,9 @@ sub _incomplete_previous_job ($jobs_worker_says_it_works_on, $job) {
 
 =item create()
 
-Initializes and registers a worker.
+Initializes and registers a worker. Registrations with a loopback host name or address
+(e.g. "localhost") are rejected unless the request originates from a loopback address
+of the web UI host as such a worker would be indistinguishable from a local one.
 
 =back
 
@@ -213,6 +215,14 @@ sub create ($self) {
     return $self->reply->validation_error({format => 'json'}) if $validation->has_error;
 
     my $host = $validation->param('host');
+    my $remote_address = $self->tx->remote_address // 'unknown';
+    return $self->render(
+        status => 400,
+        json => {
+                error => "Rejecting registration as ambiguous '$host' from remote address '$remote_address', "
+              . 'set WORKER_HOSTNAME to a name the web UI can reach the worker by, see '
+              . 'https://open.qa/docs/#configuring-remote-workers'
+        }) if is_host_local($host) && !is_host_local($remote_address);
     my $instance = $validation->param('instance');
     my $job_ids = $validation->every_param('job_id');
     my $caps = {};
