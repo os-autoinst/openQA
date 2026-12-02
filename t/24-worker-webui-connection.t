@@ -12,6 +12,7 @@ use Mojo::Base -signatures;
 
 BEGIN { $ENV{OPENQA_WORKER_EPHEMERAL_RECHECK_INTERVAL} = 0 }
 
+use Mojo::URL;
 use Mojo::IOLoop;
 use Mojolicious;
 use Test::Output 'combined_like';
@@ -676,10 +677,26 @@ subtest 'destruction' => sub {
 };
 
 subtest 'hostname checks' => sub {
+    my $local_url = $client->url;
+    $client->url(Mojo::URL->new('http://openqa.example.com:9526/api/v1/'));
     $client->worker->worker_hostname('localhost');
     $client->register;
     is $client->status, 'disabled', 'ambiguous localhost on remote worker prevented';
     like $happened_events[-1]->{error_message}, qr/Rejecting.*localhost/, 'clear message about ambiguous localhost';
+    $client->worker->worker_hostname('localhost.localdomain');
+    $client->register;
+    is $client->status, 'disabled', 'other loopback name on remote worker prevented';
+    like $happened_events[-1]->{error_message}, qr/ambiguous 'localhost\.localdomain'/, 'message names the value';
+
+    # local web UI hosts are recognized despite scheme and port (note: registration fails as nothing listens there)
+    for my $url ($local_url, Mojo::URL->new->scheme('http')->host_port('localhost:1')->path('/api/v1/')) {
+        $client->url($url);
+        $client->worker->worker_hostname('localhost');
+        $client->register;
+        is $client->status, 'failed', "localhost attempts to register at local web UI host '$url'";
+        like $happened_events[-1]->{error_message}, qr/Failed to register/, 'message about registration attempt';
+    }
+    $client->url($local_url);
     $client->worker->worker_hostname('my_worker');
     $client->register;
     is $client->status, 'failed', 'still attempts to register for custom name';
