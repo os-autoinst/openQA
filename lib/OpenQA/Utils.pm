@@ -30,7 +30,7 @@ use File::Spec::Functions qw(catfile catdir);
 use Fcntl;
 use Feature::Compat::Try;
 use Mojo::JSON qw(encode_json decode_json);
-use Mojo::Util 'xml_escape';
+use Mojo::Util qw(network_contains xml_escape);
 use List::Util qw(all min);
 
 my $FRAG_REGEX = FRAGMENT_REGEX;
@@ -941,7 +941,17 @@ sub download_speed ($start, $end, $bytes) {
     return "$human/s";
 }
 
-sub is_host_local ($host) { $host eq 'localhost' || $host eq '127.0.0.1' || $host eq '[::1]' }
+# returns whether $host is a loopback name or address, accepts URL host notation for IPv6 (e.g. "[::1]")
+# note: Loopback names are "localhost", names under the reserved ".localhost" domain (RFC 6761) and the common
+#       "localhost.localdomain"/"localhost6" aliases, each also in fully qualified form with a trailing dot.
+sub is_host_local ($host) {
+    return 0 unless defined $host;
+    $host = lc $host;
+    $host =~ s/^\[(.*)\]$/$1/;
+    $host =~ s/\.$//;
+    return 1 if $host =~ m/^(?:.+\.)?localhost$|^localhost\.localdomain$|^localhost6(?:\.localdomain6)?$/;
+    return !!grep { network_contains($_, $host) } qw(127.0.0.0/8 ::1/128 ::ffff:127.0.0.0/104);
+}
 
 sub format_tx_error ($err) {
     $err->{code} ? "$err->{code} response: $err->{message}" : "Connection error: $err->{message}";
