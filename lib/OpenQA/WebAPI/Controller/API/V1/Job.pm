@@ -5,7 +5,7 @@ package OpenQA::WebAPI::Controller::API::V1::Job;
 use Mojo::Base 'Mojolicious::Controller', -signatures;
 
 use OpenQA::App;
-use OpenQA::Utils qw(:DEFAULT assetdir);
+use OpenQA::Utils qw(:DEFAULT assetdir temp_chunk_folder_name);
 use OpenQA::JobSettings;
 use OpenQA::Jobs::Constants;
 use OpenQA::JobDependencies::Constants qw(CHAINED PARALLEL DIRECTLY_CHAINED);
@@ -857,7 +857,7 @@ sub upload_state ($self) {
         $self->app->log->debug("FAIL chunk upload of $file");
         path(assetdir(), 'tmp', $scope)->list_tree({dir => 1})->each(
             sub {
-                $_->remove_tree if -d && $_->basename eq $file . '.CHUNKS';
+                $_->remove_tree if -d && $_->basename eq temp_chunk_folder_name($file);
             });
     }
     $self->render(text => 'OK');

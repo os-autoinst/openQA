@@ -9,7 +9,7 @@ use OpenQA::Constants qw(WORKER_COMMAND_ABORT WORKER_COMMAND_CANCEL);
 use OpenQA::Log qw(log_trace log_debug log_info log_warning log_error redact_settings);
 use OpenQA::Utils (
     qw(create_git_clone_list parse_assets_from_settings locate_asset),
-    qw(resultdir assetdir read_test_modules find_bugref random_string effective_distri),
+    qw(resultdir assetdir temp_chunk_folder_name read_test_modules find_bugref random_string effective_distri),
     qw(needledir testcasedir git_commit_url find_video_files)
 );
 use OpenQA::App;
@@ -1253,7 +1253,7 @@ sub create_result_dir ($self) {
     my $dir = $self->result_dir;
     if (!$dir) {
         $dir = sprintf '%08d-%s', $self->id, $self->name;
-        $dir = substr $dir, 0, 255;
+        $dir = substr $dir, 0, OpenQA::Utils::MAX_FILE_NAME_LENGTH;
         $self->update({result_dir => $dir});
         $dir = $self->result_dir;
     }
@@ -1394,7 +1394,7 @@ sub create_asset ($self, $asset, $scope, $local = undef) {
     my $fpath = path($assetdir, $type);
     my $temp_path = path($assetdir, 'tmp', $scope);
 
-    my $temp_chunk_folder = path($temp_path, $job_id, join '.', $fname, 'CHUNKS');
+    my $temp_chunk_folder = path($temp_path, $job_id, temp_chunk_folder_name($fname));
     my $temp_final_file = path($temp_chunk_folder, $fname);
     my $final_file = path($fpath, $fname);
 

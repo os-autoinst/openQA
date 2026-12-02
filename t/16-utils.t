@@ -22,7 +22,7 @@ sub exit_code (&) {
 use FindBin;
 use lib "$FindBin::Bin/lib", "$FindBin::Bin/../external/os-autoinst-common/lib";
 use OpenQA::Utils (qw(:DEFAULT prjdir sharedir resultdir assetdir imagesdir base_host random_string random_hex),
-    qw(download_rate download_speed usleep_backoff));
+    qw(download_rate download_speed usleep_backoff temp_chunk_folder_name));
 use OpenQA::SignalBlocker;
 use OpenQA::Task::SignalGuard;
 use OpenQA::Test::TimeLimit '10';
@@ -445,6 +445,18 @@ subtest 'project directory functions' => sub {
           = qx{$^X -Ilib -e '\$0 = "t/test.t"; \$ENV{OPENQA_BASEDIR} = "/custom/path"; require OpenQA::Utils; print \$ENV{OPENQA_BASEDIR}'};
         is $out, 't/data', 'OPENQA_BASEDIR overridden for .t files even if preset';
     };
+};
+
+subtest 'temp_chunk_folder_name' => sub {
+    is temp_chunk_folder_name('hdd_image.qcow2'), 'hdd_image.qcow2.CHUNKS', 'short name unchanged';
+    my $max_name = 'a' x 248;
+    is temp_chunk_folder_name($max_name), "$max_name.CHUNKS", 'name at the limit unchanged';
+    my $long_name = 'a' x 250;
+    my $chunk_folder = temp_chunk_folder_name($long_name);
+    is length($chunk_folder), 255, 'long name shortened to the file system limit';
+    like $chunk_folder, qr/\.CHUNKS$/, 'suffix kept';
+    isnt temp_chunk_folder_name('a' x 249 . 'b'), temp_chunk_folder_name('a' x 250),
+      'names sharing a long prefix get distinct chunk folders';
 };
 
 subtest 'change_sec_to_word' => sub {
