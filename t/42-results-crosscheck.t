@@ -45,7 +45,13 @@ sub create_group ($name, $days) {
 # removed (result_dir recorded, directory deleted again)
 sub create_job ($group, $size, $state, $dir_state) {
     my $job = $jobs->create(
-        {TEST => 'crosscheck', group_id => $group->id, state => $state, result => 'passed', result_size => $size});
+        {
+            TEST => 'crosscheck',
+            group_id => $group ? $group->id : undef,
+            state => $state,
+            result => 'passed',
+            result_size => $size
+        });
     $job->update({t_created => DateTime->new(year => 2020, month => 1, day => 1)});
     my $dir;
     $dir = $job->create_result_dir unless $dir_state eq 'none';
@@ -104,6 +110,7 @@ my $beta_cleaned = create_job($beta, 0, 'done', 'none');
 my $beta_present = create_job($beta, 100, 'done', 'old');
 my $beta_without_result_dir = create_job($beta, 100, 'done', 'none');
 my $unlimited_retention = create_job($gamma, 0, 'done', 'old');
+my $homeless_cleaned = create_job(undef, 0, 'done', 'old');
 
 my $prefix_cleaned_dir = path(resultdir(), '00001', '00001000-crosscheck');
 my $prefix_orphan_dir = path(resultdir(), '00001', '00001001-crosscheck');
@@ -133,7 +140,7 @@ my $parent_id = $parent->{id};
 
 subtest 'parent job chunking and scheduling' => sub {
     is $parent->{state}, 'finished', 'parent job finished';
-    is $parent->{result}{groups_checked}, 3, 'all groups scheduled';
+    is $parent->{result}{groups_checked}, 4, 'all groups and the group of the jobs without a group scheduled';
     is $parent->{result}{batches}, 2, 'groups chunked into batches of 2';
     is $parent->{notes}{crosscheck}{batches}, 2, 'batch count noted';
     ok defined $parent->{result}{summary_job_id}, 'summary job enqueued';
@@ -146,7 +153,8 @@ subtest 'parent job chunking and scheduling' => sub {
     is $scheduled[0]{priority}, -100, 'group batch runs below the daily cleanup priority';
     is $scheduled[1]{priority}, -100, 'second group batch runs below the daily cleanup priority';
     is_deeply [map { [@{$_->{args}[0]{group_ids}}] } @scheduled[0, 1]],
-      [[$alpha->id, $beta->id], [$gamma->id]], 'groups chunked in ascending ID order';
+      [[OpenQA::Task::Job::Crosscheck::NO_GROUP_ID, $alpha->id], [$beta->id, $gamma->id]],
+      'jobs without a group first, then the groups chunked in ascending ID order';
     is $scheduled[2]{args}[0]{phase}, 'prefixes', 'prefix batch phase';
     is_deeply [map { "$_->{base}/$_->{prefix}" } map { @{$_->{args}[0]{prefixes}} } @scheduled[2 .. 4]],
       [resultdir(1) . '/00001', resultdir() . '/00000', resultdir() . '/00001'],
@@ -168,22 +176,22 @@ subtest 'tier A counts reported per batch and aggregated into the parent note' =
     my $summary_job = (grep { ($_->{args}[0]{phase} // '') eq 'summary' } @finished)[0];
     is_deeply $batches[0]{notes}{crosscheck},
       {
-        checked_jobs => 8,
-        cleaned_with_dir => 1,
-        results_without_dir => 2,
+        checked_jobs => 6,
+        cleaned_with_dir => 2,
+        results_without_dir => 1,
         groups_checked => 2,
-        samples => [$cleaned_with_dir->{dir}, $results_without_dir->{dir}, 'job ' . $beta_without_result_dir->{job}->id]
+        samples => [$homeless_cleaned->{dir}, $cleaned_with_dir->{dir}, $results_without_dir->{dir}]
       },
-      'batch over alpha and beta reports the mismatching jobs only';
+      'batch over the jobs without a group and alpha reports the mismatching jobs only';
     is_deeply $batches[1]{notes}{crosscheck},
       {
-        checked_jobs => 0,
+        checked_jobs => 3,
         cleaned_with_dir => 0,
-        results_without_dir => 0,
-        groups_checked => 1,
-        samples => []
+        results_without_dir => 1,
+        groups_checked => 2,
+        samples => ['job ' . $beta_without_result_dir->{job}->id]
       },
-      'batch over gamma skips the group with unlimited retention';
+      'batch over beta and gamma reports the mismatching jobs of beta only';
     is $summary_job->{state}, 'finished', 'summary job finished';
 
     my $summary = $app->minion->job($parent_id)->info->{notes}{crosscheck_summary};
@@ -191,14 +199,14 @@ subtest 'tier A counts reported per batch and aggregated into the parent note' =
     my @samples = @{delete $counts{samples}};
     is_deeply \%counts,
       {
-        checked_jobs => 8,
-        cleaned_with_dir => 1,
+        checked_jobs => 9,
+        cleaned_with_dir => 2,
         results_without_dir => 2,
-        groups_checked => 3,
-        entries_scanned => 16,
+        groups_checked => 4,
+        entries_scanned => 17,
         prefixes_checked => 3,
         orphan_dirs => 2,
-        prefix_cleaned_with_dir => 3,
+        prefix_cleaned_with_dir => 4,
         archived_with_dir => 1,
         archived_copy => 1
       },
@@ -207,12 +215,13 @@ subtest 'tier A counts reported per batch and aggregated into the parent note' =
       [
         sort map { "$_" } (
             $cleaned_with_dir->{dir}, $results_without_dir->{dir}, 'job 9',
-            $unlimited_retention->{dir}, $prefix_cleaned_dir, $prefix_orphan_dir,
-            $archived_in_results, $archived_orphan, $archived_copy
+            $unlimited_retention->{dir}, $homeless_cleaned->{dir}, $prefix_cleaned_dir,
+            $prefix_orphan_dir, $archived_in_results, $archived_orphan,
+            $archived_copy
         )
       ],
       'parent note samples cover the leftovers of the group and prefix batches';
-    is $summary_job->{notes}{crosscheck_summary}{checked_jobs}, 8, 'summary job notes the same counts';
+    is $summary_job->{notes}{crosscheck_summary}{checked_jobs}, 9, 'summary job notes the same counts';
 };
 
 subtest 'cursor records the last processed group and prefix' => sub {
@@ -221,6 +230,15 @@ subtest 'cursor records the last processed group and prefix' => sub {
     delete $cursor->{last_run};
     is_deeply $cursor, {last_group_id => $gamma->id, last_prefix => resultdir() . '/00001'},
       'cursor file records both cursors after the batches';
+};
+
+subtest 'jobs without a job group are checked like the daily cleanup does' => sub {
+    my $batch = run_gru_job($app,
+        crosscheck_results_consistency =>
+          [{phase => 'groups', group_ids => [OpenQA::Task::Job::Crosscheck::NO_GROUP_ID]}]);
+    is $batch->{notes}{crosscheck}{groups_checked}, 1, 'the in-memory group is checked';
+    is $batch->{notes}{crosscheck}{cleaned_with_dir}, 1, 'the homeless job with a leftover directory is reported';
+    is_deeply $batch->{notes}{crosscheck}{samples}, [$homeless_cleaned->{dir}], 'sample path of the homeless job';
 };
 
 subtest 'tier B prefix scan reports dirs without a job row and dirs in the wrong tree' => sub {
@@ -247,16 +265,16 @@ subtest 'tier B prefix scan reports dirs without a job row and dirs in the wrong
     my @results_0_samples = @{delete $results_0_counts{samples}};
     is_deeply \%results_0_counts,
       {
-        entries_scanned => 6,
+        entries_scanned => 7,
         prefixes_checked => 1,
         orphan_dirs => 0,
-        prefix_cleaned_with_dir => 2,
+        prefix_cleaned_with_dir => 3,
         archived_with_dir => 0,
         archived_copy => 0
       },
       'prefix 00000 counts the jobs recorded as cleaned and skips young dirs and non-final jobs';
     is_deeply [sort map { "$_" } @results_0_samples],
-      [sort $cleaned_with_dir->{dir}, $unlimited_retention->{dir}],
+      [sort $cleaned_with_dir->{dir}, $unlimited_retention->{dir}, $homeless_cleaned->{dir}],
       'prefix 00000 sample paths';
 
     my %results_1_counts = %{$prefix_batches[2]{notes}{crosscheck}};
@@ -336,7 +354,8 @@ subtest 'round-robin resumes after the last processed group and prefix' => sub {
     is $resumed->{result}{batches}, 2, 'same number of group batches on the resumed run';
     is $resumed->{result}{prefix_batches}, 3, 'same number of prefix batches on the resumed run';
     my @scheduled = minion_jobs('crosscheck_results_consistency', ['inactive']);
-    is_deeply [map { [@{$_->{args}[0]{group_ids}}] } @scheduled[0, 1]], [[$beta->id, $gamma->id], [$alpha->id]],
+    is_deeply [map { [@{$_->{args}[0]{group_ids}}] } @scheduled[0, 1]],
+      [[$beta->id, $gamma->id], [OpenQA::Task::Job::Crosscheck::NO_GROUP_ID, $alpha->id]],
       'groups rotated to continue after the last processed group';
     is_deeply [map { "$_->{base}/$_->{prefix}" } map { @{$_->{args}[0]{prefixes}} } @scheduled[2 .. 4]],
       [resultdir() . '/00000', resultdir() . '/00001', resultdir(1) . '/00001'],
@@ -387,7 +406,7 @@ subtest 'crosscheck defers while the daily cleanup is running' => sub {
     $app->minion->job($job->{id})->remove;
 };
 
-subtest 'no job groups and no results present' => sub {
+subtest 'no job groups and no results present still checks the jobs without a group' => sub {
     $schema->txn_begin;
     $schema->resultset('JobGroups')->delete;
     my $hidden = path(resultdir(), 'hidden_prefixes');
@@ -398,7 +417,10 @@ subtest 'no job groups and no results present' => sub {
           for grep { $_->basename =~ /^\d{5}$/ } @{path($trees{$tree})->list({dir => 1})};
     }
     my $job = run_parent;
-    is $job->{result}, 'Done, no job groups and no results present', 'nothing to check';
+    is $job->{result}{groups_checked}, 1, 'only the in-memory group of the jobs without a group is left';
+    is $job->{result}{batches}, 1, 'one group batch carries the remaining scope';
+    is $job->{result}{prefixes_checked}, 0, 'no prefix directory left';
+    $app->minion->job($_->{id})->remove for minion_jobs('crosscheck_results_consistency', ['inactive']);
     for my $tree (sort keys %trees) {
         $_->move_to(path($trees{$tree}, $_->basename)) for @{path($hidden, $tree)->list({dir => 1})};
     }
