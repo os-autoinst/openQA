@@ -97,4 +97,32 @@ subtest 'input validation and error handling' => sub {
     }
 };
 
+subtest 'password length is bounded by the bcrypt input limit' => sub {
+    is OpenQA::WebAPI::Auth::Local::MAX_PASSWORD_BYTES, 72, 'bcrypt only uses the first 72 bytes of its input';
+
+    my $max_bytes = 'a' x OpenQA::WebAPI::Auth::Local::MAX_PASSWORD_BYTES;
+    ok verify_password($max_bytes, hash_password($max_bytes)), 'password of exactly 72 bytes round-trips';
+
+    throws_ok { hash_password('a' x 73) } qr/at most 72 bytes/, 'hash_password rejects a password beyond 72 bytes';
+    throws_ok { hash_password("\x{263a}" x 25) } qr/at most 72 bytes/,
+      'hash_password measures the limit in bytes, not characters';
+};
+
+subtest 'unusable crypt output is never persisted as a verifier' => sub {
+    my $mock_local = Test::MockModule->new('OpenQA::WebAPI::Auth::Local');
+    $mock_local->redefine(_crypt => sub ($pw, $setting) { '*1' });
+
+    my $err;
+    combined_like {
+        eval { hash_password('secret123') };
+        $err = $@;
+    }
+    qr/SHA-512 instead/, 'hash_password reports the missing bcrypt support before giving up';
+    like $err, qr/neither bcrypt nor SHA-512/, 'hash_password croaks instead of persisting a crypt failure marker';
+
+    for my $stored ('*0', '*1', '*', 'not_a_hash') {
+        ok !verify_password('secret123', $stored), "verify_password rejects the stored value '$stored'";
+    }
+};
+
 done_testing;

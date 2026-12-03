@@ -10,19 +10,24 @@ use Exporter 'import';
 use Mojo::Util qw(encode secure_compare);
 use OpenQA::Log 'log_warning';
 
-our @EXPORT_OK = qw(hash_password verify_password);
+our @EXPORT_OK = qw(hash_password verify_password MAX_PASSWORD_BYTES);
+
+use constant MAX_PASSWORD_BYTES => 72;
 
 sub hash_password ($pw) {
     croak 'Password is required' unless $pw;
     $pw = encode('UTF-8', $pw) if utf8::is_utf8($pw);
+    croak 'Password must be at most ' . MAX_PASSWORD_BYTES . ' bytes' if length $pw > MAX_PASSWORD_BYTES;
     my $hash = _crypt($pw, '$2b$12$' . random_string(22));
     return $hash if $hash =~ /^\$2b\$12\$/;
     log_warning 'crypt() supports no bcrypt hashes, hashing the password with SHA-512 instead';
-    return _crypt($pw, '$6$' . random_string(16));
+    $hash = _crypt($pw, '$6$' . random_string(16));
+    croak 'crypt() supports neither bcrypt nor SHA-512 hashes' unless $hash =~ /^\$6\$/;
+    return $hash;
 }
 
 sub verify_password ($pw, $hash) {
-    return 0 unless $pw && $hash;
+    return 0 unless $pw && $hash && $hash =~ /^\$(?:2[aby]\$|6\$)/;
     $pw = encode('UTF-8', $pw) if utf8::is_utf8($pw);
     return secure_compare(_crypt($pw, $hash) // '', $hash);
 }

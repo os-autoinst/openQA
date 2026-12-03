@@ -167,6 +167,12 @@ my @invalid_password_policy_cases = (
     {desc => 'missing password', password => undef, err => qr/Password must be at least 8 characters/},
     {desc => 'too short password', password => 'short', err => qr/Password must be at least 8 characters/},
     {desc => 'whitespace-only password', password => '        ', err => qr/Password cannot be whitespace only/},
+    {desc => 'password exceeding 72 bytes', password => 'a' x 73, err => qr/Password must be at most 72 bytes/},
+    {
+        desc => 'multibyte password exceeding 72 bytes',
+        password => "\x{263a}" x 25,
+        err => qr/Password must be at most 72 bytes/
+    },
     {desc => 'password identical to username', matches_username => 1, err => qr/Password cannot match username/},
 );
 

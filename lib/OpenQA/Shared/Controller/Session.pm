@@ -6,7 +6,8 @@ use Mojo::Base 'Mojolicious::Controller', -signatures;
 
 use Carp 'croak';
 use Mojo::URL;
-use OpenQA::WebAPI::Auth::Local qw(hash_password verify_password);
+use Mojo::Util 'encode';
+use OpenQA::WebAPI::Auth::Local qw(hash_password verify_password MAX_PASSWORD_BYTES);
 
 sub _redirect_back ($self) {
     $self->redirect_to($self->url_for('login')->query(return_page => $self->req->url));
@@ -107,6 +108,10 @@ sub test ($self) { $self->render(text => 'You can see this because you are ' . $
 sub _validate_password ($self, $password, $username) {
     return 'Password must be at least 8 characters'
       if !defined $password || length $password < 8;
+
+    my $bytes = utf8::is_utf8($password) ? encode('UTF-8', $password) : $password;
+    return 'Password must be at most ' . MAX_PASSWORD_BYTES . ' bytes'
+      if length $bytes > MAX_PASSWORD_BYTES;
 
     return 'Password cannot be whitespace only'
       if $password =~ /^\s*$/;
