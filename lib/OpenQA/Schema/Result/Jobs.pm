@@ -1204,7 +1204,7 @@ sub delete_videos ($self, $dry = 0) {
     return $deleted_size;
 }
 
-sub delete_results ($self, $dry = 0) {
+sub delete_results ($self, $dry = 0, $links_deleted_for_job_ids = undef) {
     my $result_dir = $self->result_dir;
     my $has_dir = $result_dir && -d $result_dir;
     my $is_size_zero = defined $self->result_size && $self->result_size == 0;
@@ -1221,7 +1221,7 @@ sub delete_results ($self, $dry = 0) {
     # delete all screenshot links and all exclusively used screenshots
     my $deleted_size_screenshots = 0;
     if ($self->screenshot_links->first) {
-        my $exclusively_used_screenshot_ids = $self->exclusively_used_screenshot_ids;
+        my $exclusively_used_screenshot_ids = $self->exclusively_used_screenshot_ids($links_deleted_for_job_ids);
         my $schema = $self->result_source->schema;
         my $screenshots = $schema->resultset('Screenshots');
         my $screenshot_deletion = OpenQA::ScreenshotDeletion->new(
@@ -1238,17 +1238,21 @@ sub delete_results ($self, $dry = 0) {
     return ($deleted_size_res, $deleted_size_screenshots);
 }
 
-sub exclusively_used_screenshot_ids ($self) {
+sub exclusively_used_screenshot_ids ($self, $links_deleted_for_job_ids = undef) {
     my $job_id = $self->id;
+    # note: A dry run keeps the screenshot links of already processed candidates, so their jobs are excluded here to
+    #       report the screenshots a regular run would have deleted for them.
+    my @links_deleted = @{$links_deleted_for_job_ids // []};
+    my $not_linked_by = @links_deleted ? ' and job_id not in (' . join(',', ('?') x @links_deleted) . ')' : '';
     my $sth = $self->result_source->schema->storage->dbh->prepare(
-        <<~'END_SQL'
+        <<~"END_SQL"
         select distinct screenshot_id from screenshots
         join screenshot_links on screenshots.id=screenshot_links.screenshot_id
         where job_id = ?
-          and not exists(select job_id as screenshot_usage from screenshot_links where screenshot_id = id and job_id != ? limit 1);
+          and not exists(select job_id as screenshot_usage from screenshot_links where screenshot_id = id and job_id != ?$not_linked_by limit 1);
         END_SQL
     );
-    $sth->execute($job_id, $job_id);
+    $sth->execute($job_id, $job_id, @links_deleted);
     return [map { $_->[0] } @{$sth->fetchall_arrayref // []}];
 }
 

@@ -780,6 +780,31 @@ subtest 'dry run of the periodic cleanup' => sub {
     };
 };
 
+subtest 'dry run reports a job deleted in the first pass only there' => sub {
+    $schema->txn_begin;
+    local $ENV{OPENQA_BASEDIR} = tempdir;
+    path(resultdir)->make_path;
+    my $group = $job_groups->create(
+        {name => 'dry-run-first-pass', keep_jobs_in_days => 1, keep_results_in_days => 1, keep_logs_in_days => 1});
+    $group->discard_changes;
+    my $job = $jobs->create(
+        {
+            TEST => 'expired-in-all-passes',
+            BUILD => 'dry',
+            group_id => $group->id,
+            t_created => '2000-01-01 00:00:00',
+            result_size => 5,
+            logs_present => 1,
+        });
+    path($job->create_result_dir)->child('autoinst-log.txt')->spew('12345');
+
+    my $stats = $group->limit_results_and_logs(undef, 1);
+    is_deeply $stats, {jobs_deleted => 1, results_bytes => 0, logs_bytes => 0, screenshots_bytes => 0},
+      'job reported as deleted only, its results and logs not counted again'
+      or always_explain $stats;
+    $schema->txn_rollback;
+};
+
 subtest 'expired results only searched for jobs still holding results' => sub {
     $schema->txn_begin;
     my $group = $job_groups->create(

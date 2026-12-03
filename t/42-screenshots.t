@@ -262,6 +262,44 @@ subtest 'dry run keeps results, screenshot links and screenshots' => sub {
     $job->delete;
 };
 
+subtest 'dry run accounts screenshots shared by several candidates once' => sub {
+    local $ENV{OPENQA_BASEDIR} = tempdir;
+    path(resultdir)->make_path;
+    my $imagesdir = path(imagesdir);
+    my $thumbsdir = path($imagesdir, '.thumbs')->make_path;
+    my $group = $schema->resultset('JobGroups')
+      ->create({name => 'dry-run-shared', keep_jobs_in_days => 0, keep_results_in_days => 1});
+    $group->discard_changes;
+    my @job_ids = map {
+        $jobs->create(
+            {
+                TEST => "dry-run-shared-$_",
+                BUILD => 'dry',
+                group_id => $group->id,
+                t_created => '2000-01-01 00:00:00',
+                result_size => 42,
+            })->id;
+    } (1, 2);
+    $screenshots->populate_images_to_job([qw(shared-by-both exclusive-to-first)], $job_ids[0]);
+    $screenshots->populate_images_to_job([qw(shared-by-both exclusive-to-second)], $job_ids[1]);
+    for my $filename (qw(shared-by-both exclusive-to-first exclusive-to-second)) {
+        path($imagesdir, $filename)->spew('--');
+        path($thumbsdir, $filename)->spew('---');
+    }
+    my $links_before = $screenshot_links->search({job_id => {-in => \@job_ids}})->count;
+
+    my $dry_stats = $group->limit_results_and_logs(undef, 1);
+    is $dry_stats->{screenshots_bytes}, 3 * 5,
+      'all three screenshots counted although one is shared by both candidates'
+      or always_explain $dry_stats;
+    is $screenshot_links->search({job_id => {-in => \@job_ids}})->count, $links_before,
+      'screenshot links preserved by the dry run';
+
+    my $stats = $group->limit_results_and_logs(undef, 0);
+    is $stats->{screenshots_bytes}, $dry_stats->{screenshots_bytes},
+      'regular run deletes the screenshots the dry run reported';
+};
+
 subtest 'unable to delete screenshot' => sub {
     # create a new screenshot and simply put a directory in its place (dirs can not be deleted via unlink)
     my $tempdir = tempdir;

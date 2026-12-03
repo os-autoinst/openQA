@@ -299,20 +299,28 @@ sub limit_results_and_logs ($self, $preserved_important_jobs_out = undef, $dry =
 
     my $expired_jobs = $self->find_expired_jobs($preserved);
     $stats{jobs_deleted} = $dry ? scalar @$expired_jobs : grep { $_->delete } @$expired_jobs;
+    # note: a regular run deletes these jobs and with them their result directory in this first pass, so the following
+    #       passes never see them; a dry run keeps them, so skip them there to report the same bytes as a regular run.
+    my %deleted_in_first_pass = $dry ? map { $_->id => 1 } @$expired_jobs : ();
 
     my %results_cleaned;
+    # note: delete_results deletes the screenshot links, so a regular run only accounts a shared screenshot to the last
+    #       candidate linking it; a dry run keeps the links, so pass the already processed candidates to match that.
+    my @results_processed;
     for my $job (@{$self->find_jobs_with_expired_results($preserved)}) {
-        my ($results_bytes, $screenshots_bytes) = $job->delete_results($dry);
+        next if $deleted_in_first_pass{$job->id};
+        my ($results_bytes, $screenshots_bytes) = $job->delete_results($dry, \@results_processed);
         $stats{results_bytes} += $results_bytes;
         $stats{screenshots_bytes} += $screenshots_bytes;
         $results_cleaned{$job->id} = 1;
+        push @results_processed, $job->id if $dry;
     }
 
     # note: delete_results clears logs_present so a regular run drops these jobs from the logs candidates;
     #       a dry run keeps the flag, so skip them here to report the same bytes as a regular run.
     my $jobs_with_expired_logs = $self->find_jobs_with_expired_logs($preserved);
     for my $job (@$jobs_with_expired_logs) {
-        next if $results_cleaned{$job->id};
+        next if $results_cleaned{$job->id} || $deleted_in_first_pass{$job->id};
         $stats{logs_bytes} += ($job->delete_logs($dry) // 0);
     }
 
