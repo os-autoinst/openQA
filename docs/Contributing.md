@@ -410,7 +410,11 @@ Cleanup code decides what data is deleted, so changes to it must be validated
 against real data before they are rolled out. The validation runs against a
 restored dump, never against the instance the dump was taken from:
 
-1.  Restore the schema and the tables the cleanup queries read: `jobs` plus the
+1.  Create an empty database for the dump: `createdb -O your_username openqa-dump`.
+    Restoring into `openqa-local` collides with the development rows created
+    above, so the comparison would run against a mix of development and
+    production data.
+2.  Restore the schema and the tables the cleanup queries read: `jobs` plus the
     job group and comment tables holding the retention settings and the
     important-build tags. Skipping the multi-gigabyte tables such as
     `screenshots` and `screenshot_links` shortens the restore from hours to
@@ -418,9 +422,9 @@ restored dump, never against the instance the dump was taken from:
 
     ```sh
     tables='users|job_group_parents|job_groups|jobs|comments|dbix_class_deploymenthandler_versions'
-    pg_restore -d openqa-local --schema-only path/to/dump
+    pg_restore -d openqa-dump --schema-only path/to/dump
     pg_restore -l path/to/dump | grep -E "TABLE DATA public ($tables) |SEQUENCE SET public ($tables)_id_seq " > whitelist.lst
-    pg_restore -d openqa-local --data-only -L whitelist.lst path/to/dump
+    pg_restore -d openqa-dump --data-only -L whitelist.lst path/to/dump
     ```
 
     Without `screenshot_links` records no job reaches the exclusive-screenshot
@@ -429,14 +433,14 @@ restored dump, never against the instance the dump was taken from:
     change touching screenshot accounting needs a restore that includes
     `screenshots` and `screenshot_links`.
 
-2.  Run the candidate queries of the old and the new revision against that
+3.  Run the candidate queries of the old and the new revision against that
     database and compare the job IDs they return per job group. Use
     `OPENQA_DATABASE=test`, `TEST_PG` pointing at the restored database and an
     empty `OPENQA_BASEDIR`. Run both revisions back-to-back: jobs crossing their
     retention period between the two runs show up as spurious differences.
-3.  Verify that no job with `result_size > 0` is dropped by a candidate filter
+4.  Verify that no job with `result_size > 0` is dropped by a candidate filter
     and that jobs with `result_size IS NULL` are still considered.
-4.  Compare the statements a cleanup run issues per job group. Wrap the run in a
+5.  Compare the statements a cleanup run issues per job group. Wrap the run in a
     transaction and roll it back so the restored data stays untouched:
 
     ```perl
@@ -446,8 +450,8 @@ restored dump, never against the instance the dump was taken from:
     ```
 
     A dry run must not issue any `INSERT`, `UPDATE` or `DELETE` statements (count
-    them via `pg_stat_statements`) and must report the same candidate counts as
-    a regular run.
+    them via `pg_stat_statements`) and must report the same candidate counts and
+    byte totals as a regular run.
 
 ### Manual daemon setup
 
