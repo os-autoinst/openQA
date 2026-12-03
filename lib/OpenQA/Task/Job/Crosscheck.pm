@@ -30,21 +30,19 @@ use constant ARCHIVE_TASK => 'archive_job_results';
 use constant IN_FLIGHT_JOBS_LIMIT => 1000;
 # the daily cleanup and the crosscheck both tick daily without a delay, so a colliding run comes back later
 use constant CLEANUP_RETRY_DELAY => 2 * ONE_HOUR;
-use constant STARTED_NOTE => 'crosschecked';
 
 sub register ($self, $app, @args) {
     $app->minion->add_task(TASK_NAME, \&_crosscheck);
 }
 
-# the timer ticks daily, so the interval comes from the config and a finished run within it suppresses the enqueue
+# the timer ticks daily, so the interval comes from the config and a recorded run within it suppresses the enqueue
 sub enqueue_if_due ($app) {
     return undef unless $app->config->{cleanup}->{crosscheck};
     my $interval_days = $app->config->{cleanup}->{crosscheck_interval_days} // DEFAULT_INTERVAL_DAYS;
     if ($interval_days > 0) {
-        my $last
-          = $app->minion->backend->list_jobs(0, 1,
-            {tasks => [TASK_NAME], states => ['finished'], notes => [STARTED_NOTE]})->{jobs}->[0];
-        return undef if $last && ($last->{finished} // 0) > time - $interval_days * ONE_DAY;
+        # Minion removes finished jobs after minion_job_max_age, so the run time is kept in the status file
+        my $last_run = _read_cursor()->{last_run};
+        return undef if $last_run && $last_run > time - $interval_days * ONE_DAY;
     }
     # an unfinished run of this task already covers the crosscheck, so a suppressed enqueue is not an error
     my $enqueued = $app->gru->enqueue(TASK_NAME, [], {priority => TASK_PRIORITY, ttl => TASK_TTL, limit => 1});
@@ -279,8 +277,8 @@ sub _parent ($job, $args) {
     # second as this one, so the crosscheck comes back later instead of giving up the day
     my $cleanup_jobs = $app->minion->jobs({tasks => [CLEANUP_TASK], states => [qw(inactive active)]})->total;
     return $job->retry({delay => CLEANUP_RETRY_DELAY}) if $cleanup_jobs;
-    # only a run that reaches this point counts for the interval
-    $job->note(STARTED_NOTE() => 1);
+    # only a run that reaches this point counts for the interval, and the status file outlives the job
+    _write_cursor(last_run => time);
 
     my $groups_rs = $app->schema->resultset('JobGroups')->search(undef, {order_by => 'id', columns => 'id'});
     my @groups = map { $_->id } $groups_rs->all;
@@ -388,7 +386,9 @@ C<crosscheck_prefixes_per_batch>, the number of job rows read at once from C<cro
 
 The function C<enqueue_if_due> is the entry point for the systemd timer: it enqueues a run unless the
 C<[cleanup] crosscheck> switch is off or a run that crosschecked started within
-C<[cleanup] crosscheck_interval_days> days. A run that finds the daily cleanup still running records no run time
-and retries the parent later the same day.
+C<[cleanup] crosscheck_interval_days> days. The start of the last run is kept as C<last_run> in the status file
+C<crosscheck-status.json> next to the cursors, because Minion removes a finished job after
+C<[misc_limits] minion_job_max_age> and a note on that job would shorten the interval to the retention. A run that
+finds the daily cleanup still running records no run time and retries the parent later the same day.
 
 =cut

@@ -216,8 +216,10 @@ subtest 'tier A counts reported per batch and aggregated into the parent note' =
 };
 
 subtest 'cursor records the last processed group and prefix' => sub {
-    is_deeply decode_json($cache_file_path->slurp),
-      {last_group_id => $gamma->id, last_prefix => resultdir() . '/00001'},
+    my $cursor = decode_json($cache_file_path->slurp);
+    ok $cursor->{last_run}, 'cursor file records the start of the last run';
+    delete $cursor->{last_run};
+    is_deeply $cursor, {last_group_id => $gamma->id, last_prefix => resultdir() . '/00001'},
       'cursor file records both cursors after the batches';
 };
 
@@ -436,7 +438,8 @@ subtest 'enqueue_if_due only enqueues an enabled run that is due' => sub {
     is $enqueue_if_due->($app), undef, 'disabled crosscheck not enqueued';
 
     $app->config->{cleanup}{crosscheck} = 1;
-    is $enqueue_if_due->($app), undef, 'run finished minutes ago suppresses the enqueue within the interval';
+    $cache_file_path->spew(encode_json({last_run => time}));
+    is $enqueue_if_due->($app), undef, 'a run recorded minutes ago suppresses the enqueue within the interval';
 
     $app->config->{cleanup}{crosscheck_interval_days} = 0;
     my $first = $enqueue_if_due->($app);
@@ -462,21 +465,36 @@ subtest 'a run that defers because of the daily cleanup does not start the inter
     perform_minion_jobs($app->minion);
     $app->config->{cleanup}{crosscheck} = 1;
     $app->config->{cleanup}{crosscheck_interval_days} = 30;
-    my $finished
-      = $app->minion->backend->list_jobs(0, 100, {tasks => ['crosscheck_results_consistency'], states => ['finished']})
-      ->{jobs};
-    $app->minion->job($_->{id})->remove for @$finished;
+    $cache_file_path->spew(encode_json({}));
 
     my $cleanup_id = $app->minion->enqueue(limit_results_and_logs => []);
     my $job = run_parent;
     is $job->{state}, 'inactive', 'the run does not finish while the cleanup is running';
-    ok !$job->{notes}{crosschecked}, 'the deferred run does not mark itself as a crosschecked run';
+    is decode_json($cache_file_path->slurp)->{last_run}, undef, 'the deferred run records no run time';
     $app->minion->job($cleanup_id)->remove;
     $app->minion->job($job->{id})->remove;
 
     ok my $next = OpenQA::Task::Job::Crosscheck::enqueue_if_due($app),
       'only the deferred run is left, so the interval does not suppress the next enqueue';
     $app->minion->job($next)->remove;
+};
+
+subtest 'the interval is read from the status file, not from the finished jobs' => sub {
+    perform_minion_jobs($app->minion);
+    my $enqueue_if_due = \&OpenQA::Task::Job::Crosscheck::enqueue_if_due;
+    $app->config->{cleanup}{crosscheck} = 1;
+    $app->config->{cleanup}{crosscheck_interval_days} = 30;
+    my $finished
+      = $app->minion->backend->list_jobs(0, 100, {tasks => ['crosscheck_results_consistency'], states => ['finished']})
+      ->{jobs};
+    $app->minion->job($_->{id})->remove for @$finished;
+
+    $cache_file_path->spew(encode_json({last_run => time - 5 * ONE_DAY}));
+    is $enqueue_if_due->($app), undef,
+      'a run of five days ago suppresses the enqueue although Minion removed every finished job';
+    $cache_file_path->spew(encode_json({last_run => time - 40 * ONE_DAY}));
+    ok my $due = $enqueue_if_due->($app), 'a run older than the interval does not suppress the enqueue';
+    $app->minion->job($due)->remove;
 };
 
 done_testing();
