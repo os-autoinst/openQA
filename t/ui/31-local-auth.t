@@ -11,6 +11,7 @@ use OpenQA::Test::Case;
 use OpenQA::Test::TimeLimit '15';
 use OpenQA::WebAPI::Auth::Local qw(hash_password);
 use Test::Mojo;
+use Test::MockModule;
 use Test::Warnings ':report_warnings';
 
 my $test_case = OpenQA::Test::Case->new;
@@ -274,6 +275,30 @@ subtest 'rejection of invalid registration policy and duplicate username' => sub
           ->status_is(403, "status 403 returned for $case->{desc}")
           ->content_like($case->{err}, "expected policy error message for $case->{desc}");
     }
+};
+
+subtest 'registration racing a concurrent insert answers with a validation error' => sub {
+    my $users = $schema->resultset('Users');
+    my $users_mock = Test::MockModule->new('OpenQA::Schema::ResultSet::Users');
+    my $race_username = 'racinguser';
+
+    $users_mock->redefine(
+        create_user => sub ($rs, $id, %attrs) {
+            $rs->create({username => $id, provider => $attrs{provider}, password => $attrs{password}});
+            die qq{duplicate key value violates unique constraint "users_username_provider_key"\n};
+        });
+    $t->post_ok('/register',
+        form => {username => $race_username, password => 'validpass123', csrf_token => csrf_from('/register')})
+      ->status_is(403, 'racing duplicate registration returns status 403')
+      ->content_is('Username already taken', 'racing duplicate registration answered with the regular error');
+    is $users->search({username => $race_username})->count, 1, 'the racing insert left exactly one row';
+
+    $users_mock->redefine(create_user => sub { die "simulated storage failure\n" });
+    $t->post_ok('/register',
+        form => {username => 'failinguser', password => 'validpass123', csrf_token => csrf_from('/register')})
+      ->status_is(500, 'an unrelated storage failure is not reported as a duplicate username');
+    ok !$users->find({username => 'failinguser'}), 'no user created by the failing registration';
+    $users_mock->unmock_all;
 };
 
 subtest 'successful registration of first user as admin and subsequent user as non-admin' => sub {

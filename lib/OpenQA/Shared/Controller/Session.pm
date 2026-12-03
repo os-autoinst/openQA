@@ -144,14 +144,17 @@ sub register ($self) {
         return $self->_render_forbidden($err);
     }
 
-    return $self->_render_forbidden('Username already taken')
-      if $self->schema->resultset('Users')->find({username => $username});
+    my $users = $self->schema->resultset('Users');
+    return $self->_render_forbidden('Username already taken') if $users->find({username => $username});
 
-    my $user = $self->schema->resultset('Users')->create_user(
-        $username,
-        provider => 'Local',
-        password => hash_password($password),
-    );
+    # A concurrent registration can insert the username between the check above and the insert, so
+    # the unique constraint on (username, provider) decides and leaves a row to find here.
+    my $user = eval { $users->create_user($username, provider => 'Local', password => hash_password($password)) };
+    unless ($user) {
+        my $error = $@;
+        return $self->_render_forbidden('Username already taken') if $users->find({username => $username});
+        die $error;
+    }
 
     $self->schema->resultset('AuditEvents')->create(
         {
