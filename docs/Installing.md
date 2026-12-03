@@ -680,7 +680,8 @@ passwords should be served over HTTPS in production.
 
 The initial admin account is created with
 `script/create_admin <user> --password <password>`, which stores the account with
-the `Local` provider and an API key. An admin account of another provider cannot
+the `Local` provider and an API key and applies the same password rules as the
+web flows. An admin account of another provider cannot
 log in while `method = Local`, so an instance switching to `Local` needs such a
 Local admin; the script refuses to create a second one.
 

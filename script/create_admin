@@ -12,7 +12,7 @@ use lib "$RealBin/../lib";
 use OpenQA::Schema::Result::ApiKeys;
 use OpenQA::Schema;
 use OpenQA::Utils 'random_hex';
-use OpenQA::WebAPI::Auth::Local 'hash_password';
+use OpenQA::WebAPI::Auth::Local qw(hash_password validate_password);
 use Getopt::Long::Descriptive;
 
 my ($opt, $usage) = describe_options(
@@ -41,6 +41,10 @@ my $user = shift @ARGV;
 unless ($user) {
     print STDERR $usage->text;
     exit 1;
+}
+
+if ($opt->password && (my $err = validate_password($opt->password, $user))) {
+    die "$err\n";
 }
 
 my $key = $opt->key;

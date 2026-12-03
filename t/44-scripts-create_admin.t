@@ -8,7 +8,7 @@ use Test::Warnings ':report_warnings';
 
 use FindBin '$Bin';
 use lib "$FindBin::Bin/lib", "$FindBin::Bin/../external/os-autoinst-common/lib";
-use OpenQA::Test::TimeLimit '10';
+use OpenQA::Test::TimeLimit '15';
 use OpenQA::Test::Database;
 use OpenQA::WebAPI::Auth::Local 'verify_password';
 
@@ -72,6 +72,13 @@ subtest 'options before the positional argument are accepted' => sub {
     my $output = qx{"$cmd" --email leading\@example.com test-user3 2>&1};
     is $? >> 8, 1, 'command exited with return code 1 because admin already exists';
     like $output, qr/already exists/i, 'admin check still triggered, proving the user argument was parsed';
+};
+
+subtest 'reject a password the web flows would refuse' => sub {
+    my $output = qx{"$cmd" rejected-short-pass --password short7 2>&1};
+    is $? >> 8, 255, 'command exited with return code 255';
+    like $output, qr/at least 8 characters/, 'expected explanation for a password below the minimum length';
+    ok !$users->find({username => 'rejected-short-pass'}), 'no account created';
 };
 
 subtest 'create a local admin despite an existing OpenID admin' => sub {
