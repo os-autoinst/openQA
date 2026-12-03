@@ -326,7 +326,8 @@ subtest 'job rows are read page by page' => sub {
 };
 
 subtest 'a directory that vanished is not stale' => sub {
-    ok !OpenQA::Task::Job::Crosscheck::_is_stale(path(resultdir(), 'vanished')), 'missing directory is not stale';
+    ok !OpenQA::Task::Job::Crosscheck::_is_stale(path(resultdir(), 'vanished')->to_string),
+      'missing directory is not stale';
 };
 
 subtest 'summary counts batches without counts and survives a missing parent' => sub {
