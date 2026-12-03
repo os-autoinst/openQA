@@ -84,10 +84,9 @@ Factors are resolved at job completion using the following precedence (highest
 priority first):
 
 1. **Job settings**: `JOB_IMPACT_*` (only if `allow_job_setting_overrides = 1` in configuration).
-2. **Worker properties**: `JOB_IMPACT_*` reported dynamically by worker hosts in `workers.ini`.
-3. **Class-specific configuration**: `[job_impact:<WORKER_CLASS>]` in `openqa.ini`.
-4. **Global configuration**: `[job_impact]` section in `openqa.ini`.
-5. **System defaults**: Built into the configuration defaults shipped with
+2. **Class-specific configuration**: `[job_impact:<WORKER_CLASS>]` in `openqa.ini`.
+3. **Global configuration**: `[job_impact]` section in `openqa.ini`.
+4. **System defaults**: Built into the configuration defaults shipped with
    openQA.
 
 ## Configuration Examples
@@ -122,18 +121,6 @@ slot_power_w = 250
 hw_eur_per_slot_hour = 0.05
 ```
 
-### workers.ini
-
-Workers can advertise specific power parameters based on local host hardware:
-
-```ini
-[global]
-JOB_IMPACT_SLOT_POWER_W = 120
-
-[class:heavy_storage]
-JOB_IMPACT_SLOT_BASE_W = 35
-```
-
 ## Calibration and Accuracy Disclaimer
 
 **Estimates are approximations**: Model estimates may diverge from physical
@@ -144,7 +131,9 @@ For higher accuracy:
 
 1. Measure worker host power using IPMI, BMC, or RAPL (Running Average Power Limit).
 2. Divide average total server power draw by the number of concurrent worker slots.
-3. Configure the measured value as `slot_power_w` in `workers.ini` or `openqa.ini`.
+3. Configure the measured value as `slot_power_w` in the `[job_impact]` section
+   of `openqa.ini`, or for a single worker class in a
+   `[job_impact:<WORKER_CLASS>]` section.
 
 ## Snapshot Semantics and No Backfill
 
