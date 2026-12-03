@@ -28,6 +28,8 @@ use constant CLEANUP_TASK => 'limit_results_and_logs';
 use constant ARCHIVE_TASK => 'archive_job_results';
 # the archive guard allows five concurrent jobs, so this bound never truncates the lookup
 use constant IN_FLIGHT_JOBS_LIMIT => 1000;
+# the daily cleanup and the crosscheck both tick daily without a delay, so a colliding run comes back later
+use constant CLEANUP_RETRY_DELAY => 2 * ONE_HOUR;
 use constant STARTED_NOTE => 'crosschecked';
 
 sub register ($self, $app, @args) {
@@ -273,10 +275,11 @@ sub _parent ($job, $args) {
     return $job->retry({delay => ONE_MINUTE})
       unless my $crosscheck_guard = $app->minion->guard(GUARD_NAME, ONE_DAY);
 
-    # the daily cleanup is the heavier job on the same disks, so it gets the slots and the crosscheck stays idle
+    # the daily cleanup is the heavier job on the same disks, so it gets the slots, and its timer ticks in the same
+    # second as this one, so the crosscheck comes back later instead of giving up the day
     my $cleanup_jobs = $app->minion->jobs({tasks => [CLEANUP_TASK], states => [qw(inactive active)]})->total;
-    return $job->finish("Skipping, there are still $cleanup_jobs inactive/active cleanup jobs") if $cleanup_jobs;
-    # only a run that reaches this point counts for the interval, so a skipped run is retried on the next tick
+    return $job->retry({delay => CLEANUP_RETRY_DELAY}) if $cleanup_jobs;
+    # only a run that reaches this point counts for the interval
     $job->note(STARTED_NOTE() => 1);
 
     my $groups_rs = $app->schema->resultset('JobGroups')->search(undef, {order_by => 'id', columns => 'id'});
@@ -385,7 +388,7 @@ C<crosscheck_prefixes_per_batch>, the number of job rows read at once from C<cro
 
 The function C<enqueue_if_due> is the entry point for the systemd timer: it enqueues a run unless the
 C<[cleanup] crosscheck> switch is off or a run that crosschecked started within
-C<[cleanup] crosscheck_interval_days> days. A run that finishes without crosschecking, because the daily cleanup
-was still running, does not start the interval.
+C<[cleanup] crosscheck_interval_days> days. A run that finds the daily cleanup still running records no run time
+and retries the parent later the same day.
 
 =cut
