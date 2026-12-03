@@ -130,6 +130,18 @@ subtest 'post-login redirect target is reduced to a same-origin path' => sub {
     )->status_is(302, 'login with external return_page returns redirect status')
       ->header_is(Location => '/pwned', 'external return_page is reduced to its path');
 
+    $t->get_ok('/logout')->status_is(302, 'logout before protocol-relative redirect check succeeds');
+
+    $t->post_ok(
+        '/login',
+        form => {
+            username => 'localuser',
+            password => 'correctpassword',
+            return_page => 'https://openqa.example//evil.example/pwned',
+            csrf_token => csrf_from('/login')}
+    )->status_is(302, 'login with protocol-relative return_page returns redirect status')
+      ->header_is(Location => '/evil.example/pwned', 'leading slashes of return_page are reduced to a single one');
+
     $t->get_ok('/logout')->status_is(302, 'logout after redirect target check succeeds');
 };
 

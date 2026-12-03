@@ -70,7 +70,10 @@ sub return_page ($self) { $self->param('return_page') || $self->req->headers->re
 
 sub create ($self) {
     my $ref = $self->param('return_page') || $self->req->headers->referrer;
-    $ref = Mojo::URL->new($ref)->path_query if $ref;
+    if ($ref) {
+        $ref = Mojo::URL->new($ref)->path_query;
+        $ref =~ s{^/+}{/};
+    }
     my $config = $self->app->config;
     my $auth_method = $config->{auth}->{method};
     my $auth_module = "OpenQA::WebAPI::Auth::$auth_method";
