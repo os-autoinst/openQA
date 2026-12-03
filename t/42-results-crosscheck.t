@@ -299,9 +299,9 @@ subtest 'jobs with an archive job in flight are in transition, not mismatching' 
     my @archive_jobs = map { $app->minion->enqueue(archive_job_results => [$_]) } (1004, 1013);
     my $archived = run_gru_job($app,
         crosscheck_results_consistency =>
-          [{phase => 'prefixes', prefixes => [{base => resultdir(1), prefix => '00001'}]}]);
+          [{phase => 'prefixes', prefixes => [{base => resultdir(1), prefix => '00001'}], jobs_page_size => 1}]);
     is $archived->{notes}{crosscheck}{archived_copy}, 0,
-      'archive copy of a job with an in-flight archive job is not reported';
+      'archive copy of a job with an in-flight archive job is not reported when the queue spans pages';
     my $results = run_gru_job($app,
         crosscheck_results_consistency =>
           [{phase => 'prefixes', prefixes => [{base => resultdir(), prefix => '00001'}]}]);
