@@ -569,9 +569,11 @@ sub prio ($self) {
     $self->reply->openapi_validate or return;
     return unless my $job = $self->find_job_or_render_not_found($self->stash('jobid'));
     my $prio = $self->param('prio');
+    #warn __PACKAGE__.':'.__LINE__.$".Data::Dumper->Dump([\$prio], ['prio']);
+    my $res = $job->set_prio($prio);
+    my $id = $job->id;
 
-    # Referencing the scalar will result in true or false (see http://mojolicio.us/perldoc/Mojo/JSON)
-    $self->render(json => {result => \$job->set_prio($prio)});
+    $self->render(json => {result => !!$res});
 }
 
 =over 4

@@ -10,8 +10,27 @@ use OpenQA::Test::Case;
 use OpenQA::Test::TimeLimit '10';
 use Test::Mojo;
 
-OpenQA::Test::Case->new->init_data(fixtures_glob => '01-jobs.pl');
+OpenQA::Test::Case->new->init_data(fixtures_glob => '01-jobs.pl 03-users.pl');
 my $t = Test::Mojo->new('OpenQA::WebAPI');
+
+subtest auth => sub {
+    $t->post_ok('/api/v1/jobs/80000/prio', form => {prio => 99})->status_is(401);
+    my $json = $t->tx->res->json;
+
+    my $userinfo = sub ($t, $userinfo) {
+        $t->ua->once(start => sub ($ua, $tx) { $tx->req->url->userinfo($userinfo) });
+        return $t;
+    };
+    my $token = 'lance:LANCELOTKEY01:MANYPEOPLEKNOW';
+    my $bearer = {Authorization => "Bearer $token"};
+    $t->$userinfo($token)->post_ok('/api/v1/jobs/80000/prio', $bearer, form => {prio => 50})->status_is(401);
+    $json = $t->tx->res->json;
+
+    $token = 'artie:ARTHURKEY01:EXCALIBUR';
+    $bearer = {Authorization => "Bearer $token"};
+    $t->$userinfo($token)->post_ok('/api/v1/jobs/80000/prio', $bearer, form => {prio => 50})->status_is(200);
+    $json = $t->tx->res->json;
+};
 
 subtest jobs => sub {
     $t->get_ok('/api/v1/jobs/23')->status_is(404)->json_is('/error', 'Job does not exist');
@@ -27,22 +46,33 @@ subtest jobs => sub {
     $t->get_ok('/api/v1/jobs/99945?follow=2')->status_is(400)
       ->json_like('/details/follow/message', qr{Not in enum list});
 
-    $t->post_ok('/api/v1/jobs/80000/prio', form => {prio => 99})->status_is(200);
-    $t->get_ok('/api/v1/jobs/80000')->status_is(200)->json_is('/job/priority', 99);
-    $t->post_ok('/api/v1/jobs/80000/prio', form => {prio => 'not a number'})->status_is(400)
-      ->json_like('/details/body_prio/message', qr{Expected integer - got string});
+    subtest prio => sub {
+        my $userinfo = sub ($t, $userinfo) {
+            $t->ua->once(start => sub ($ua, $tx) { $tx->req->url->userinfo($userinfo) });
+            return $t;
+        };
+        my $token = 'artie:ARTHURKEY01:EXCALIBUR';
+        my $bearer = {Authorization => "Bearer $token"};
+        $t->$userinfo($token)->post_ok('/api/v1/jobs/80000/prio', $bearer, form => {prio => 99})->status_is(200);
+        $t->get_ok('/api/v1/jobs/80000')->status_is(200)->json_is('/job/priority', 99);
+        $t->$userinfo($token)->post_ok('/api/v1/jobs/80000/prio', $bearer, form => {prio => 'not a number'})
+          ->status_is(400)->json_like('/details/body_prio/message', qr{Expected integer - got string});
 
-    subtest 'multipart/form-data' => sub {
-        $t->post_ok('/api/v1/jobs/80000/prio', {'Content-Type' => 'multipart/form-data'}, form => {prio => 42})
-          ->status_is(200);
-        $t->get_ok('/api/v1/jobs/80000')->status_is(200)->json_is('/job/priority', 42);
+        subtest 'multipart/form-data' => sub {
+            my $multipart = {'Content-Type' => 'multipart/form-data'};
+            $t->$userinfo($token)->post_ok('/api/v1/jobs/80000/prio', {%$bearer, %$multipart}, form => {prio => 42})
+              ->status_is(200);
+            $t->get_ok('/api/v1/jobs/80000')->status_is(200)->json_is('/job/priority', 42);
 
-        $t->post_ok('/api/v1/jobs/80000/prio?foo=bar', {'Content-Type' => 'multipart/form-data'}, form => {prio => 42})
-          ->status_is(200);
-    };
-    subtest 'legacy query parameters' => sub {
-        $t->post_ok('/api/v1/jobs/80000/prio?prio=123')->status_is(200);
-        $t->get_ok('/api/v1/jobs/80000')->status_is(200)->json_is('/job/priority', 123);
+            $t->$userinfo($token)
+              ->post_ok('/api/v1/jobs/80000/prio?foo=bar', {%$bearer, %$multipart}, form => {prio => 42})
+              ->status_is(200);
+        };
+
+        subtest 'legacy query parameters' => sub {
+            $t->$userinfo($token)->post_ok('/api/v1/jobs/80000/prio?prio=123', $bearer)->status_is(200);
+            $t->get_ok('/api/v1/jobs/80000')->status_is(200)->json_is('/job/priority', 123);
+        };
     };
 };
 

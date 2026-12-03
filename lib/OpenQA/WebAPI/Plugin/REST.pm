@@ -34,17 +34,18 @@ sub register ($self, $app, $config) {
                 if (@{$query->names}) {
                     my $method = $req->method;
                     my $path = $req->url->path;
-                    print STDERR "!!!!!!!!!!! [$method $path] removing query parameter(s) (@{$query->names})\n";
+                    #print STDERR "!!!!!!!!!!! [$method $path] removing query parameter(s) (@{$query->names})\n";
                     $req->body_params->merge($query);
                     $req->url->query(Mojo::Parameters->new);
-                    $req->headers->content_type('application/x-www-form-urlencoded')
-                      unless $req->headers->content_type;
-                    my $existing = $req->body;
-                    my $new_body
-                      = length $existing
-                      ? "$existing&" . $query->to_string
-                      : $query->to_string;
-                    $req->body($new_body);
+                    if (! $req->headers->content_type || $req->headers->content_type eq 'application/x-www-form-urlencoded') {
+                        $req->headers->content_type('application/x-www-form-urlencoded');
+                        my $existing = $req->body;
+                        my $new_body
+                          = length $existing
+                          ? "$existing&" . $query->to_string
+                          : $query->to_string;
+                        $req->body($new_body);
+                    }
                 }
             }
 
