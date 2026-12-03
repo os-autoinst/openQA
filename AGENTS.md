@@ -58,7 +58,9 @@ JavaScript (Bootstrap).
   new/modified lines are covered. Do not wait for CI/Codecov in PRs to catch
   missing coverage. Python files under `script/` and `tools/` are gated at
   100% statement and branch coverage by `make test-python`, which also runs
-  `ty` and `vulture` and fails on any diagnostic.
+  `ty` and `vulture` and fails on any diagnostic. A script the packaging runs
+  on an interpreter older than `requires-python` declares that version in PEP
+  723 inline metadata, so `ty` does not check it as 3.12.
 
 ## Constraints
 

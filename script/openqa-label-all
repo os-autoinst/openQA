@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.6"
+# dependencies = ["requests"]
+# ///
 
 # Copyright SUSE LLC
 # SPDX-License-Identifier: MIT
+# The block above keeps `ty` on the interpreter that runs the packaged script, 3.6.15 on
+# Leap 15.6 and SLE 15, instead of the project's 3.12; `ty` clamps it to 3.7, its oldest target.
 """Script to label openQA jobs."""
 
 import argparse
