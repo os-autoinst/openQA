@@ -5,6 +5,44 @@ info:
 servers:
   - url: /api/v1
 
+components:
+  securitySchemes:
+    BearerAuth:
+      name: Bearer
+      type: http
+      scheme: bearer
+      scopes:
+        user: user
+        operator: operator
+        admin: admin
+    BasicAuth:
+      name: Basic
+      type: http
+      scheme: basic
+      scopes:
+        user: user
+        operator: operator
+        admin: admin
+    apiKey:
+      name: X-API-Key
+      in: header
+      type: apiKey
+      scopes:
+        user: user
+        operator: operator
+        admin: admin
+    CsrfAuth:
+      description: |
+        Copy the csrf-token from the meta tag in this HTML page
+        and paste it here
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      scopes:
+        user: user
+        operator: operator
+        admin: admin
+
 paths:
 
   /jobs/{jobid}:
@@ -16,6 +54,7 @@ paths:
         schema:
           type: integer
     get:
+      security: [ {}, {apiKey: [operator]}, {BearerAuth: [operator]}, {BasicAuth: [operator]}, {CsrfAuth: [operator]} ]
       description: >
         Shows details for a specific job, such as the assets associated, assigned
         worker id, children and parents, job id, group id, name, parent group id
@@ -54,6 +93,7 @@ paths:
     parameters:
       - *jobid
     post:
+      security: [ {apiKey: [operator]}, {BearerAuth: [operator]}, {BasicAuth: [operator]}, {CsrfAuth: [operator]} ]
       description: Sets priority for a given job.
       tags: [ job ]
       x-mojo-name: apiv1_job_prio
@@ -72,6 +112,7 @@ paths:
 
   /workers:
     get:
+      security: [ {}, {apiKey: [user]}, {BearerAuth: [user]}, {BasicAuth: [user]}, {CsrfAuth: [user]} ]
       description: >
         Returns a list of workers with useful information for each including
         its ID, the host where the worker is located, the worker instance, the
@@ -85,11 +126,13 @@ paths:
           in: query
           schema:
             type: integer
+            minimum: 0
         - name: offset
           description: Offset
           in: query
           schema:
             type: integer
+            minimum: 0
         - in: query
           name: reserved
           schema:
@@ -99,6 +142,7 @@ paths:
           name: unused_days
           schema:
             type: integer
+            minimum: 1
         - in: query
           name: include_activity
           schema:

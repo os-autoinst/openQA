@@ -5,6 +5,7 @@ package OpenQA::WebAPI;
 use Mojo::Base 'Mojolicious', -signatures;
 
 use OpenQA::Assets;
+use OpenQA::Auth;
 use OpenQA::Schema;
 use OpenQA::Scheduler::DynamicLimit;
 use OpenQA::WebAPI::Plugin::Helpers;
@@ -547,9 +548,25 @@ sub startup ($self) {
     }
 
     OpenQA::Setup::setup_validator_checks($self);
+    my %security = (
+        apiKey => sub ($c, $definition, $scopes, $cb) {
+            return OpenQA::Auth->new->openapi_auth($c, $definition, $scopes, $cb);
+        },
+        BearerAuth => sub ($c, $definition, $scopes, $cb) {
+            return OpenQA::Auth->new->openapi_auth($c, $definition, $scopes, $cb);
+        },
+        BasicAuth => sub ($c, $definition, $scopes, $cb) {
+            return OpenQA::Auth->new->openapi_auth($c, $definition, $scopes, $cb);
+        },
+        CsrfAuth => sub ($c, $definition, $scopes, $cb) {
+            return OpenQA::Auth->new->openapi_auth($c, $definition, $scopes, $cb);
+        },
+    );
+
     $self->plugin(
         OpenAPI => {
             url => $self->home->rel_file('public/openapi.yaml'),
+            security => \%security,
         },
     );
 
@@ -572,11 +589,32 @@ sub startup ($self) {
         before_render => sub ($c, $args) {
             return unless $c->tx;
             # return errors as JSON if accepted but HTML not
-            if ($args->{status} && $args->{status} != HTTP_OK && !$c->accepts('html') && $c->accepts('json')) {
+            my $status = $args->{status} // HTTP_OK;
+            #warn __PACKAGE__.':'.__LINE__.": ============================= before_render $status\n";
+            if ($status != HTTP_OK && !$c->accepts('html') && $c->accepts('json')) {
                 # the JSON API might already provide JSON in some error cases which must be preserved
-                (($args->{json} //= {})->{error_status}) = $args->{status};
+                (($args->{json} //= {})->{error_status}) = $status;
             }
             $c->stash('api_description', \%api_description);
+
+            if ($status == 401 && $c->accepts('json') and my $openapi = $args->{openapi}) {
+                $status = 403;
+                my $errors = $openapi->{errors};
+                my $failures = $c->stash('auth.failures') || [];
+                #warn __PACKAGE__.':'.__LINE__.$".Data::Dumper->Dump([\$errors], ['errors']);
+                #warn __PACKAGE__.':'.__LINE__.$".Data::Dumper->Dump([\$failures], ['failures']);
+                my $error = (join ', ', map { $_->{message} =~ s/^\[[\w ]+\] //r } @$failures) || 'no authentication';
+
+                # Override the status code and JSON payload that Mojolicious is about to render
+                $args->{status} = $status;
+                $args->{json} = {
+                    error_status => $status,
+                    error => $error,
+                    errors => $errors,
+                };
+                delete $args->{openapi};    # Remove the default openapi key if the security plugin set it
+            }
+
         });
 
     # allow configuring Cross-Origin Resource Sharing (CORS)
