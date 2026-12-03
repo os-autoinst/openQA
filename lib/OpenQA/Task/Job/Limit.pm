@@ -13,6 +13,7 @@ use OpenQA::Task::SignalGuard;
 use Scalar::Util 'looks_like_number';
 use List::Util 'min';
 use Time::Seconds;
+use Time::HiRes ();
 use Mojo::JSON qw(decode_json encode_json);
 use Mojo::File;
 use Feature::Compat::Try;
@@ -50,8 +51,14 @@ sub _limit ($job, $args = undef) {
 
     return $job->finish('Previous limit_results_and_logs job is still active')
       unless my $limit_results_and_logs_guard = $app->minion->guard('limit_results_and_logs_task', ONE_DAY);
-    return $job->retry({delay => ONE_MINUTE})
-      unless my $process_job_results_guard = $app->minion->guard('process_job_results_task', ONE_DAY);
+    # note: Waiting in this run keeps the cleanup lock held. A retry released it for the whole delay, so archiving
+    #       jobs that started in between took the process lock again and every freed slot was taken immediately.
+    my $process_job_results_guard = $app->minion->guard('process_job_results_task', ONE_DAY);
+    while (!$process_job_results_guard) {
+        log_info 'Waiting for archiving jobs to release the process lock';
+        Time::HiRes::sleep(ONE_MINUTE);
+        $process_job_results_guard = $app->minion->guard('process_job_results_task', ONE_DAY);
+    }
     return $job->finish('Previous limit_screenshots_task job is still active')
       unless my $limit_screenshots_guard = $app->minion->guard('limit_screenshots_task', ONE_DAY);
 
