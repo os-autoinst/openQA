@@ -152,8 +152,9 @@ subtest 'parent job chunking and scheduling' => sub {
       'prefixes of both trees chunked in ascending order';
     is $scheduled[2]{priority}, -100, 'prefix batch runs below the daily cleanup priority';
     is $scheduled[5]{args}[0]{phase}, 'summary', 'summary job phase';
-    is_deeply $scheduled[5]{parents}, [map { $_->{id} } @scheduled[0 .. 4]],
-      'summary job waits for all group and prefix batches';
+    is_deeply [sort { $a <=> $b } @{$scheduled[5]{parents}}],
+      [sort { $a <=> $b } ((map { $_->{id} } @scheduled[0 .. 4]), $parent_id)],
+      'summary job waits for all group and prefix batches and for the parent it notes into';
     is $scheduled[5]{priority}, -100, 'summary job runs below the daily cleanup priority';
     is $scheduled[5]{args}[0]{parent_job_id}, $parent_id, 'summary job refers to the parent job';
 };
@@ -190,16 +191,17 @@ subtest 'tier A counts reported per batch and aggregated into the parent note' =
     is_deeply \%counts,
       {
         checked_jobs => 8,
-        cleaned_with_dir => 4,
+        cleaned_with_dir => 1,
         results_without_dir => 2,
         groups_checked => 3,
         entries_scanned => 16,
         prefixes_checked => 3,
         orphan_dirs => 2,
+        prefix_cleaned_with_dir => 3,
         archived_with_dir => 1,
         archived_copy => 1
       },
-      'parent note aggregates the counts of all group and prefix batches';
+      'parent note aggregates the counts of all group and prefix batches without counting a directory twice';
     is_deeply [sort map { "$_" } @samples],
       [
         sort map { "$_" } (
@@ -230,7 +232,7 @@ subtest 'tier B prefix scan reports dirs without a job row and dirs in the wrong
         entries_scanned => 4,
         prefixes_checked => 1,
         orphan_dirs => 1,
-        cleaned_with_dir => 0,
+        prefix_cleaned_with_dir => 0,
         archived_with_dir => 0,
         archived_copy => 1
       },
@@ -245,7 +247,7 @@ subtest 'tier B prefix scan reports dirs without a job row and dirs in the wrong
         entries_scanned => 6,
         prefixes_checked => 1,
         orphan_dirs => 0,
-        cleaned_with_dir => 2,
+        prefix_cleaned_with_dir => 2,
         archived_with_dir => 0,
         archived_copy => 0
       },
@@ -261,7 +263,7 @@ subtest 'tier B prefix scan reports dirs without a job row and dirs in the wrong
         entries_scanned => 6,
         prefixes_checked => 1,
         orphan_dirs => 1,
-        cleaned_with_dir => 1,
+        prefix_cleaned_with_dir => 1,
         archived_with_dir => 1,
         archived_copy => 0
       },
@@ -269,6 +271,53 @@ subtest 'tier B prefix scan reports dirs without a job row and dirs in the wrong
     is_deeply [sort map { "$_" } @results_1_samples],
       [sort "$prefix_cleaned_dir", "$prefix_orphan_dir", "$archived_in_results"],
       'prefix 00001 sample paths';
+};
+
+subtest 'jobs with an archive job in flight are in transition, not mismatching' => sub {
+    my @archive_jobs = map { $app->minion->enqueue(archive_job_results => [$_]) } (1004, 1013);
+    my $archived = run_gru_job($app,
+        crosscheck_results_consistency =>
+          [{phase => 'prefixes', prefixes => [{base => resultdir(1), prefix => '00001'}]}]);
+    is $archived->{notes}{crosscheck}{archived_copy}, 0,
+      'archive copy of a job with an in-flight archive job is not reported';
+    my $results = run_gru_job($app,
+        crosscheck_results_consistency =>
+          [{phase => 'prefixes', prefixes => [{base => resultdir(), prefix => '00001'}]}]);
+    is $results->{notes}{crosscheck}{archived_with_dir}, 0,
+      'archived job with an in-flight archive job is not reported';
+    $app->minion->job($_)->remove for @archive_jobs;
+    my $again = run_gru_job($app,
+        crosscheck_results_consistency =>
+          [{phase => 'prefixes', prefixes => [{base => resultdir(1), prefix => '00001'}]}]);
+    is $again->{notes}{crosscheck}{archived_copy}, 1, 'the same copy is reported once the archive job is gone';
+};
+
+subtest 'job rows are read page by page' => sub {
+    $cache_file_path->spew(encode_json({last_group_id => $gamma->id}));
+    my $group = create_group('epsilon', 1);
+    create_job($group, 0, 'done', 'old') for 1 .. 5;
+    my $batch = run_gru_job($app,
+        crosscheck_results_consistency => [{phase => 'groups', group_ids => [$group->id], jobs_page_size => 2}]);
+    is $batch->{notes}{crosscheck}{checked_jobs}, 5, 'all pages are read';
+    is $batch->{notes}{crosscheck}{cleaned_with_dir}, 5, 'mismatches of every page are counted';
+    $group->delete;
+};
+
+subtest 'a directory that vanished is not stale' => sub {
+    ok !OpenQA::Task::Job::Crosscheck::_is_stale(path(resultdir(), 'vanished')), 'missing directory is not stale';
+};
+
+subtest 'summary counts batches without counts and survives a missing parent' => sub {
+    my $batch;
+    combined_like {
+        $batch = run_gru_job($app,
+            crosscheck_results_consistency =>
+              [{phase => 'summary', child_ids => [999999, 999998], parent_job_id => 999999}]);
+    }
+    qr/Unable to note the crosscheck summary, parent job 999999 is gone/, 'missing parent is reported';
+    is $batch->{state}, 'finished', 'summary job finished';
+    is $batch->{notes}{crosscheck_summary}{batches_without_counts}, 2, 'batches that noted no counts are counted';
+    is $batch->{notes}{crosscheck_summary}{checked_jobs}, undef, 'no counts are invented for the missing batches';
 };
 
 subtest 'round-robin resumes after the last processed group and prefix' => sub {

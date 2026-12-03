@@ -17,6 +17,7 @@ use Feature::Compat::Try;
 use constant DEFAULT_GROUPS_PER_BATCH => 20;
 use constant DEFAULT_PREFIXES_PER_BATCH => 20;
 use constant DEFAULT_INTERVAL_DAYS => 30;
+use constant DEFAULT_JOBS_PAGE_SIZE => 1000;
 use constant MAX_SAMPLES => 20;
 use constant MIN_DIR_AGE => ONE_DAY;
 use constant TASK_NAME => 'crosscheck_results_consistency';
@@ -24,6 +25,9 @@ use constant TASK_PRIORITY => -100;
 use constant TASK_TTL => 7 * ONE_DAY;
 use constant GUARD_NAME => 'crosscheck_results_task';
 use constant CLEANUP_TASK => 'limit_results_and_logs';
+use constant ARCHIVE_TASK => 'archive_job_results';
+# the archive guard allows five concurrent jobs, so this bound never truncates the lookup
+use constant IN_FLIGHT_JOBS_LIMIT => 1000;
 use constant STARTED_NOTE => 'crosschecked';
 
 sub register ($self, $app, @args) {
@@ -80,34 +84,56 @@ sub _write_cursor ($key, $value) {
     }
 }
 
-sub _is_stale ($dir) { Mojo::File->new($dir)->stat->mtime < time - MIN_DIR_AGE }
+# a directory that is gone between the check and the stat is not stale, it is missing
+sub _is_stale ($dir) {
+    return undef unless my $stat = Mojo::File->new($dir)->stat;
+    return $stat->mtime < time - MIN_DIR_AGE;
+}
 
 sub _add_sample ($samples, $path) { push @$samples, $path if @$samples < MAX_SAMPLES }
 
-# jobs whose results are recorded as cleaned must not have a directory anymore
-sub _count_cleaned_with_dir ($group, $counts, $samples) {
-    return undef unless my $jobs = $group->find_jobs_with_cleaned_results;
-    for my $openqa_job ($jobs->all) {
-        $counts->{checked_jobs} += 1;
-        my $dir = $openqa_job->result_dir;
-        next unless $dir && -d $dir && _is_stale($dir);
-        $counts->{cleaned_with_dir} += 1;
-        log_debug('job ' . $openqa_job->id . ' is recorded as cleaned, but ' . $dir . ' still exists');
-        _add_sample($samples, $dir);
+# a group can hold more jobs with expired results than fit into memory, so the rows are read page by page
+sub _each_result_job ($jobs, $page_size, $check) {
+    my $last_id = 0;
+    while (1) {
+        my @page = $jobs->search({id => {'>' => $last_id}}, {order_by => 'id', rows => $page_size})->all;
+        last unless @page;
+        $check->($_) for @page;
+        $last_id = $page[-1]->id;
     }
 }
 
+# jobs whose results are recorded as cleaned must not have a directory anymore
+sub _count_cleaned_with_dir ($group, $counts, $samples, $page_size) {
+    return undef unless my $jobs = $group->find_jobs_with_cleaned_results;
+    _each_result_job(
+        $jobs,
+        $page_size,
+        sub ($openqa_job) {
+            $counts->{checked_jobs} += 1;
+            return unless my $dir = $openqa_job->result_dir;
+            return unless -d $dir && _is_stale($dir);
+            $counts->{cleaned_with_dir} += 1;
+            log_debug('job ' . $openqa_job->id . ' is recorded as cleaned, but ' . $dir . ' still exists');
+            _add_sample($samples, $dir);
+        });
+}
+
 # jobs whose results are recorded as present must have a directory
-sub _count_results_without_dir ($group, $counts, $samples) {
+sub _count_results_without_dir ($group, $counts, $samples, $page_size) {
     return undef unless my $jobs = $group->find_jobs_with_present_results;
-    for my $openqa_job ($jobs->all) {
-        $counts->{checked_jobs} += 1;
-        my $dir = $openqa_job->result_dir;
-        next if $dir && -d $dir;
-        $counts->{results_without_dir} += 1;
-        log_debug('job ' . $openqa_job->id . ' has results recorded, but ' . ($dir // 'no result_dir') . ' is gone');
-        _add_sample($samples, $dir // ('job ' . $openqa_job->id));
-    }
+    _each_result_job(
+        $jobs,
+        $page_size,
+        sub ($openqa_job) {
+            $counts->{checked_jobs} += 1;
+            my $dir = $openqa_job->result_dir;
+            return if $dir && -d $dir;
+            $counts->{results_without_dir} += 1;
+            log_debug(
+                'job ' . $openqa_job->id . ' has results recorded, but ' . ($dir // 'no result_dir') . ' is gone');
+            _add_sample($samples, $dir // ('job ' . $openqa_job->id));
+        });
 }
 
 sub _groups ($job, $args) {
@@ -117,14 +143,16 @@ sub _groups ($job, $args) {
 
     my $group_ids = $args->{group_ids};
     my $groups = $job->app->schema->resultset('JobGroups');
+    my $page_size = $args->{jobs_page_size} // $job->app->config->{misc_limits}->{crosscheck_jobs_page_size}
+      // DEFAULT_JOBS_PAGE_SIZE;
     my %counts = (checked_jobs => 0, cleaned_with_dir => 0, results_without_dir => 0, groups_checked => 0);
     my @samples;
     for my $group_id (@$group_ids) {
         # a group can be deleted between the parent job and the batch
         next unless my $group = $groups->find($group_id);
         $counts{groups_checked} += 1;
-        _count_cleaned_with_dir($group, \%counts, \@samples);
-        _count_results_without_dir($group, \%counts, \@samples);
+        _count_cleaned_with_dir($group, \%counts, \@samples, $page_size);
+        _count_results_without_dir($group, \%counts, \@samples, $page_size);
     }
 
     $counts{samples} = \@samples;
@@ -139,11 +167,16 @@ sub _prefixes ($job, $args) {
     return $job->retry({delay => ONE_MINUTE})
       unless my $crosscheck_guard = $job->app->minion->guard(GUARD_NAME, ONE_DAY);
 
+    # archiving records a job as archived before it removes the source tree and creates the copy before it records
+    # the job, so a job with an archive job in flight is in transition and not a mismatch
+    my %archiving = map { ($_->{args}[0] // '') => 1 } @{
+        $job->app->minion->backend->list_jobs(0, IN_FLIGHT_JOBS_LIMIT,
+            {tasks => [ARCHIVE_TASK], states => [qw(inactive active)]})->{jobs}};
     my %counts = (
         entries_scanned => 0,
         prefixes_checked => 0,
         orphan_dirs => 0,
-        cleaned_with_dir => 0,
+        prefix_cleaned_with_dir => 0,
         archived_with_dir => 0,
         archived_copy => 0
     );
@@ -159,8 +192,9 @@ sub _prefixes ($job, $args) {
             {id => {-between => [$prefix * 1000, $prefix * 1000 + 999]}},
             {columns => [qw(id result_size archived state)], order_by => 'id'})->all;
         for my $entry (@entries) {
-            # a directory that is not a day old is an upload in progress, not a mismatch
-            next if $entry->stat->mtime > time - MIN_DIR_AGE;
+            # a directory that is gone or not a day old is an upload in progress, not a mismatch
+            next unless my $stat = $entry->stat;
+            next if $stat->mtime > time - MIN_DIR_AGE;
             my ($zero_padded_id) = $entry->basename =~ /^(\d+)/;
             my $id = 0 + $zero_padded_id;
             my $row = $rows{$id};
@@ -171,12 +205,15 @@ sub _prefixes ($job, $args) {
                 ($counter, $why) = (orphan_dirs => ' has no job row');
             }
             elsif (defined $row->result_size && !$row->result_size) {
-                ($counter, $why) = (cleaned_with_dir => ' is recorded as cleaned, but the directory still exists');
+                ($counter, $why)
+                  = (prefix_cleaned_with_dir => ' is recorded as cleaned, but the directory still exists');
             }
             elsif ($row->archived && !$in_archive) {
+                next if $archiving{$id};
                 ($counter, $why) = (archived_with_dir => ' is archived, but the directory is in the results tree');
             }
             elsif (!$row->archived && $in_archive) {
+                next if $archiving{$id};
                 ($counter, $why) = (archived_copy => ' has results in the results tree, but the directory is archived');
             }
             else {
@@ -201,9 +238,13 @@ sub _summary ($job, $args) {
     my %summary;
     my @samples;
     for my $child_id (@{$args->{child_ids}}) {
-        # a child can be removed by its ttl before the summary runs
-        next unless my $child = $minion->job($child_id);
-        my $counts = $child->info->{notes}{crosscheck} // {};
+        # a child can be removed by its ttl or fail before it notes its counts, so the run must not report clean
+        my $child = $minion->job($child_id);
+        my $counts = ($child ? $child->info->{notes}{crosscheck} : undef) // {};
+        unless (keys %$counts) {
+            $summary{batches_without_counts} += 1;
+            next;
+        }
         for my $key (keys %$counts) {
             next if $key eq 'samples';
             $summary{$key} += $counts->{$key} // 0;
@@ -217,7 +258,11 @@ sub _summary ($job, $args) {
     }
     $summary{samples} = \@samples;
     $job->note(crosscheck_summary => \%summary);
-    $minion->job($args->{parent_job_id})->note(crosscheck_summary => \%summary) if $args->{parent_job_id};
+    if (my $parent_job_id = $args->{parent_job_id}) {
+        # the parent can be removed by its ttl before the summary runs
+        if (my $parent = $minion->job($parent_job_id)) { $parent->note(crosscheck_summary => \%summary) }
+        else { log_warning("Unable to note the crosscheck summary, parent job $parent_job_id is gone") }
+    }
     log_info('Crosscheck summary: ' . join ' ', map { "$_=$summary{$_}" } grep { $_ ne 'samples' } sort keys %summary);
     return $job->finish(\%summary);
 }
@@ -287,11 +332,12 @@ sub _parent ($job, $args) {
         push @prefix_batches, {min_prefix => $batch[0], max_prefix => $batch[-1]};
     }
 
-    # the summary can only aggregate once every batch noted its counts
+    # the summary can only aggregate once every batch noted its counts, and the parent it notes into must be kept
+    # alive until then, so it is a parent of the summary as well
     my $summary = $gru->enqueue(
         TASK_NAME,
         {phase => 'summary', parent_job_id => $job->id, child_ids => \@child_ids},
-        {priority => TASK_PRIORITY, ttl => TASK_TTL, parents => \@child_ids});
+        {priority => TASK_PRIORITY, ttl => TASK_TTL, parents => [@child_ids, $job->id]});
 
     $job->note(
         crosscheck => {
@@ -328,8 +374,14 @@ L<OpenQA::Task::Job::Crosscheck> registers the C<crosscheck_results_consistency>
 chunks the job groups and the result prefix directories of the results and the archives into batches. A group
 batch reports jobs whose results are recorded as cleaned but that still have a directory, and jobs whose results
 are recorded as present but that have no directory. A prefix batch reports directories without a job row and
-directories that are not the place their job row records. A summary job aggregates the counts of all batches into
-the note of the parent job. It is a read-only integrity check: nothing is deleted or repaired.
+directories that are not the place their job row records. Each phase counts the leftovers it sees under its own
+name, C<prefix_cleaned_with_dir> for the prefix batch, so a directory that both phases see is not counted twice. A
+summary job aggregates the counts of all batches into the note of the parent job and counts a batch that failed or
+expired before noting its counts as C<batches_without_counts>. It is a read-only integrity check: nothing is
+deleted or repaired.
+
+The number of job groups and prefixes per batch is read from C<[misc_limits] crosscheck_groups_per_batch> and
+C<crosscheck_prefixes_per_batch>, the number of job rows read at once from C<crosscheck_jobs_page_size>.
 
 The function C<enqueue_if_due> is the entry point for the systemd timer: it enqueues a run unless the
 C<[cleanup] crosscheck> switch is off or a run that crosschecked started within
