@@ -8,6 +8,7 @@ use OpenQA::Jobs::Constants;
 use OpenQA::Log qw(log_debug log_info log_warning);
 use OpenQA::Utils qw(prjdir resultdir);
 use OpenQA::Task::SignalGuard;
+use Fcntl qw(:flock);
 use List::Util 'min';
 use Time::Seconds;
 use Mojo::JSON qw(decode_json encode_json);
@@ -79,9 +80,14 @@ sub _read_cursor () {
 sub _write_cursor ($key, $value) {
     my $path = _cursor_path();
     try {
-        my $cache_file = Mojo::File->new("$path.new");
-        $cache_file->dirname->make_path();
+        # the parent and every batch of a run write this file while openqa-gru handles several jobs at once, so the
+        # lock serializes read, merge and rename, and each writer renames its own temporary file
+        Mojo::File->new($path)->dirname->make_path();
+        open my $lock, '>', "$path.lock" or die "Unable to open lock file $path.lock: $!";
+        flock $lock, LOCK_EX or die "Unable to lock $path.lock: $!";
+        my $cache_file = Mojo::File->new("$path.new.$$");
         $cache_file->spew(encode_json({%{_read_cursor()}, $key => $value}))->move_to($path);
+        close $lock;
         log_debug("Saved crosscheck status: $key is $value");
     }
     catch ($e) {
