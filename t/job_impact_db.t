@@ -88,7 +88,7 @@ subtest 'job without t_started writes no impact record' => sub {
     is $job->discard_changes->impact, undef, 'no impact record stored when t_started is missing';
 };
 
-subtest 'assigned worker impact properties override base factors' => sub {
+subtest 'worker properties do not override factors' => sub {
     my $worker = $workers->first;
     $worker->set_property(JOB_IMPACT_SLOT_POWER_W => 88);
 
@@ -102,9 +102,7 @@ subtest 'assigned worker impact properties override base factors' => sub {
 
     my $impact = $job->discard_changes->impact;
     ok $impact, 'impact record created for job with assigned worker';
-    is $impact->power_w, 88, 'power_w uses worker slot_power_w property';
-    is $impact->factors->{slot_power_w}, 88, 'resolved factors store worker slot_power_w';
-    is $impact->factors->{sources}->{slot_power_w}, 'worker', 'source recorded as worker for overridden factor';
+    is $impact->factors->{sources}->{slot_power_w}, 'default', 'worker property is not a factor source';
 };
 
 subtest 'errors in compute_impact are logged and do not break done' => sub {

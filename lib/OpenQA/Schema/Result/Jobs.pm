@@ -2286,17 +2286,11 @@ sub compute_impact ($self) {
     my $seconds = int($finish_epoch - $start_epoch);
     $seconds = 0 if $seconds < 0;
 
-    my $worker_props = {};
-    if (my $worker = $self->assigned_worker) {
-        $worker_props = $worker->job_impact_factors;
-    }
-
     my $job_settings = $self->settings_hash;
     my $factors = OpenQA::JobImpact::resolve_factors(
         config => $cfg,
         by_class => $app->config->{job_impact_by_class} // {},
         worker_class => $job_settings->{WORKER_CLASS} // '',
-        worker_props => $worker_props,
         job_settings => $job_settings,
     );
 

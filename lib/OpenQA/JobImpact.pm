@@ -40,7 +40,6 @@ sub resolve_factors (%args) {
     my $config = $args{config} // {};
     my $by_class = $args{by_class} // {};
     my $worker_class = $args{worker_class} // '';
-    my $worker_props = $args{worker_props} // {};
     my $job_settings = $args{job_settings} // {};
 
     my %factors = %$defaults;
@@ -69,18 +68,6 @@ sub resolve_factors (%args) {
             $sources{$k} = "ini_class:$c";
         }
         last;
-    }
-
-    for my $raw_k (keys %$worker_props) {
-        my $v = $worker_props->{$raw_k};
-        next if !defined $v;
-        next if $v eq '' && lc($raw_k) !~ /slot_power_w/;
-        my $k = lc $raw_k;
-        $k =~ s/^job_impact_//;
-        next unless exists $defaults->{$k};
-        next unless _is_valid_factor_value($k, $v);
-        $factors{$k} = $v;
-        $sources{$k} = 'worker';
     }
 
     if ($factors{allow_job_setting_overrides}) {
