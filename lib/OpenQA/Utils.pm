@@ -6,6 +6,7 @@ use Mojo::Base -strict, -signatures;
 
 use Carp;
 use Cwd 'abs_path';
+use Digest::MD5 'md5_hex';
 use Filesys::Df qw(df);
 use IPC::Run();
 use Mojo::URL;
@@ -99,6 +100,9 @@ use constant DURATION_UNITS => {d => ONE_DAY, h => ONE_HOUR, m => ONE_MINUTE, s 
 # ~317 years, high enough for any real duration and low enough to stay within integer precision
 use constant MAX_DURATION_IN_SECONDS => 10_000_000_000;
 
+use constant MAX_FILE_NAME_LENGTH => 255;
+use constant CHUNK_FOLDER_SUFFIX => '.CHUNKS';
+
 our @EXPORT =    ## no critic (Modules::ProhibitAutomaticExportation)
   qw(
   UNCONSTRAINED_BUGREF_REGEX
@@ -171,6 +175,7 @@ our @EXPORT_OK = qw(
   archivedir
   resultdir
   assetdir
+  temp_chunk_folder_name
   imagesdir
   base_host
   determine_web_ui_web_socket_url
@@ -201,6 +206,21 @@ sub resultdir ($archived = 0) { ($archived ? archivedir() : prjdir()) . '/testre
 sub assetdir () { sharedir() . '/factory' }
 
 sub imagesdir () { prjdir() . '/images' }
+
+# Build the name of the temporary directory holding upload chunks. A file system limits
+# a name component to 255 bytes. Asset names are ASCII, so counting characters enforces
+# that limit; a non-ASCII long name could still exceed it. Names that fit keep the
+# unchanged "<name>.CHUNKS", longer ones are truncated and get a digest of the full name
+# so they stay unique.
+sub temp_chunk_folder_name ($file_name) {
+    my $suffix = CHUNK_FOLDER_SUFFIX;
+    my $name = $file_name . $suffix;
+    return $name if length $name <= MAX_FILE_NAME_LENGTH;
+    my $digest = substr md5_hex($file_name), 0, 8;
+    my $suffix_length = length $suffix;
+    my $digest_length = length $digest;
+    return substr($file_name, 0, MAX_FILE_NAME_LENGTH - $suffix_length - $digest_length) . "$digest$suffix";
+}
 
 # the desired new folder structure is
 # $testcasedir/<testrepository>

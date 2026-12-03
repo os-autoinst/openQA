@@ -28,7 +28,7 @@ use OpenQA::Jobs::Constants;
 use OpenQA::JobDependencies::Constants;
 use OpenQA::Log 'log_debug';
 use OpenQA::Script::CloneJob qw(clone_job_apply_settings);
-use OpenQA::Utils 'locate_asset';
+use OpenQA::Utils qw(locate_asset temp_chunk_folder_name);
 use Mojo::IOLoop;
 use Mojo::File qw(path tempfile tempdir);
 use Digest::MD5;
@@ -663,6 +663,25 @@ subtest 'Failed upload, private assets' => sub {
     ok +(!-e path($chunkdir, $first_chunk->index)), 'Chunk was removed';
 
     $t->get_ok('/api/v1/assets/hdd/00099963-hdd_image.qcow2')->status_is(404);
+};
+
+subtest 'upload asset with name exceeding the chunk directory limit' => sub {
+    my $asset_name = 'x' x 249 . '.img';
+    my $chunkdir = path("$tempdir/openqa/share/factory/tmp/public/00099963", temp_chunk_folder_name($asset_name));
+    $chunkdir->remove_tree;
+    my $pieces = OpenQA::File->new(file => Mojo::File->new($filename))->split($chunk_size);
+    my $first_chunk = $pieces->first;
+    $first_chunk->prepare;
+    my $chunk_asset = Mojo::Asset::Memory->new->add_chunk($first_chunk->serialize);
+    $t->post_ok('/api/v1/jobs/99963/artefact' => form =>
+          {file => {file => $chunk_asset, filename => $asset_name}, asset => 'public'});
+    $t->json_is('/status' => 'ok');
+    ok -d $chunkdir, 'chunk directory with shortened name exists';
+    is length($chunkdir->basename), 255, 'chunk directory name is truncated to the file system limit';
+
+    $t->post_ok(
+        '/api/v1/jobs/99963/upload_state' => form => {filename => $asset_name, scope => 'public', state => 'fail'});
+    ok !-d $chunkdir, 'shortened chunk directory removed on failed upload';
 };
 
 sub _asset_names ($job) {
