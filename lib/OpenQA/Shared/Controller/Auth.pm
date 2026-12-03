@@ -191,7 +191,7 @@ sub _token_auth ($self, $reason, $userinfo) {
 sub _signing_url ($self) {
     # Clients sign the query re-serialized by Mojo::Parameters (see OpenQA::UserAgent::_path_query), so the
     # verification must not depend on whether the received URL's query has been parsed elsewhere already.
-    my $url = $self->req->url->clone;
+    my $url = $self->stash('_original_url') // $self->req->url->clone;
     $url->query->pairs;
     return $url;
 }
