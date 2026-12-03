@@ -22,6 +22,10 @@ env:
   OPENQA_GROUP_ID: ${{ secrets.OPENQA_GROUP_ID || '1' }}
   PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
   HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
+  # The `env` context is not available in `jobs.<job_id>.env`, so these two read the
+  # event payload directly and live here instead of in the job.
+  OBS_PROJECT: devel:openQA:GitHub:os-autoinst:openQA:PR-${{ github.event.pull_request.number || inputs.pr_number }}
+  OPENQA_REPO_URL: https://download.opensuse.org/repositories/devel:/openQA:/GitHub:/os-autoinst:/openQA:/PR-${{ github.event.pull_request.number || inputs.pr_number }}/openSUSE_Tumbleweed/
 
 jobs:
   openqa-in-openqa-tests:
@@ -29,9 +33,6 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: registry.opensuse.org/devel/openqa/containers/tumbleweed:client
-    env:
-      OBS_PROJECT: devel:openQA:GitHub:os-autoinst:openQA:PR-${{ env.PR_NUMBER }}
-      OPENQA_REPO_URL: https://download.opensuse.org/repositories/devel:/openQA:/GitHub:/os-autoinst:/openQA:/PR-${{ env.PR_NUMBER }}/openSUSE_Tumbleweed/
     steps:
       - name: Validate environment
         run: |
