@@ -289,8 +289,6 @@ sub _parent ($job, $args) {
     # second as this one, so the crosscheck comes back later instead of giving up the day
     my $cleanup_jobs = $app->minion->jobs({tasks => [CLEANUP_TASK], states => [qw(inactive active)]})->total;
     return $job->retry({delay => CLEANUP_RETRY_DELAY}) if $cleanup_jobs;
-    # only a run that reaches this point counts for the interval, and the status file outlives the job
-    _write_cursor(last_run => time);
 
     my $groups_rs = $app->schema->resultset('JobGroups')->search(undef, {order_by => 'id', columns => 'id'});
     # jobs without a job group are checked through an in-memory group row, like the daily cleanup does it
@@ -352,6 +350,8 @@ sub _parent ($job, $args) {
         TASK_NAME,
         {phase => 'summary', parent_job_id => $job->id, child_ids => \@child_ids},
         {priority => TASK_PRIORITY, ttl => TASK_TTL, parents => [@child_ids, $job->id]});
+    # only a run whose batches are all enqueued counts for the interval, and the status file outlives the job
+    _write_cursor(last_run => time);
 
     $job->note(
         crosscheck => {
@@ -404,6 +404,7 @@ C<[cleanup] crosscheck> switch is off or a run that crosschecked started within
 C<[cleanup] crosscheck_interval_days> days. The start of the last run is kept as C<last_run> in the status file
 C<crosscheck-status.json> next to the cursors, because Minion removes a finished job after
 C<[misc_limits] minion_job_max_age> and a note on that job would shorten the interval to the retention. A run that
-finds the daily cleanup still running records no run time and retries the parent later the same day.
+finds the daily cleanup still running records no run time and retries the parent later the same day, and a parent
+that fails before it has enqueued all batches records no run time either.
 
 =cut

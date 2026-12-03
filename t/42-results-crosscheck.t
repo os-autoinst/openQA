@@ -19,6 +19,7 @@ use Mojo::Log;
 use DateTime;
 use Time::Seconds;
 use Test::Output qw(combined_like);
+use Test::MockModule;
 use Test::Mojo;
 use Test::Warnings ':report_warnings';
 
@@ -439,6 +440,24 @@ subtest 'unwritable cursor is reported with a warning' => sub {
     combined_like { run_parent; perform_minion_jobs($app->minion) }
     qr/Unable to write crosscheck status to \Q$cache_file_path\E:/s, 'warning logged on write failure';
     path($new_cache_file_path)->remove_tree;
+};
+
+subtest 'a parent that fails before enqueuing the batches does not start the interval' => sub {
+    perform_minion_jobs($app->minion);
+    $cache_file_path->spew(encode_json({}));
+    my $enqueue = \&OpenQA::Shared::Plugin::Gru::enqueue;
+    my $calls = 0;
+    my $gru = Test::MockModule->new('OpenQA::Shared::Plugin::Gru');
+    $gru->redefine(
+        enqueue => sub ($self, @args) {
+            die "the batches cannot be enqueued\n" if ++$calls > 1;
+            return $enqueue->($self, @args);
+        });
+    my $job;
+    combined_like { $job = run_parent } qr/the batches cannot be enqueued/, 'the enqueue failure is logged';
+    is $job->{state}, 'failed', 'the parent fails when a batch cannot be enqueued';
+    is decode_json($cache_file_path->slurp)->{last_run}, undef, 'the failed run records no run time';
+    $app->minion->job($job->{id})->remove;
 };
 
 subtest 'sample paths are capped' => sub {
