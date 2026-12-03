@@ -289,4 +289,18 @@ subtest 'handle REPO_URL and REPO_1_URL in schedule_iso' => sub {
     check_job_setting($t, $rsp, 'REPO', 'repo0', 'parameter REPO is correctly set from REPO_URL');
 };
 
+subtest 'URL credentials are redacted in the debug log' => sub {
+    my $app = $t->app;
+    my $level = $app->log->level;
+    my @logged;
+    $app->log->level('debug');
+    $app->log->on(message => sub { push @logged, join ' ', @_[2 .. $#_] });
+    my $url = 'http://user:s3cret@adamshost/nonexistent.iso';
+    schedule_iso($t, {%iso, ISO_URL => $url}, 403);
+    like join("\n", @logged), qr{ISO_URL - http://user:\*\*\*\@adamshost/nonexistent\.iso},
+      'the rejected URL is logged with the password redacted';
+    unlike join("\n", @logged), qr/s3cret/, 'the password is not logged';
+    $app->log->level($level);
+};
+
 done_testing();

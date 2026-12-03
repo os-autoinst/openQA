@@ -586,7 +586,7 @@ sub create_downloads_list ($job_settings) {
         next unless ($short);
         my $filename = $job_settings->{$short};
         unless ($filename) {
-            log_debug("No target filename set for $url. Ignoring $arg");
+            log_debug('No target filename set for ' . redact_url_credentials($url) . ". Ignoring $arg");
             next;
         }
         # We're only going to allow downloading of asset types. We also

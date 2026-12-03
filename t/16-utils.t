@@ -606,6 +606,18 @@ subtest 'create downloads list' => sub {
       'existing repo directory is scheduled for a re-sync';
 };
 
+subtest 'URL credentials are redacted in logged messages' => sub {
+    my @logged;
+    my $log_mock = Test::MockModule->new('OpenQA::Utils');
+    $log_mock->redefine(log_debug => sub { push @logged, @_ });
+    is_deeply create_downloads_list({REPO_URL => 'https://user:s3cret@example.com/repo'}), {},
+      'a URL without a target filename is ignored';
+    is scalar @logged, 1, 'the ignored setting is logged once';
+    like $logged[0], qr{No target filename set for https://user:\*\*\*\@example\.com/repo},
+      'the logged URL has the password redacted';
+    unlike $logged[0], qr/s3cret/, 'the password is not logged';
+};
+
 subtest 'credentials are redacted in logged commands' => sub {
     is redact_url_credentials('https://user:pass@example.com/repo'), 'https://user:***@example.com/repo',
       'password replaced';

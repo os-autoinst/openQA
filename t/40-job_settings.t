@@ -12,6 +12,7 @@ use lib "$FindBin::Bin/lib", "$FindBin::Bin/../external/os-autoinst-common/lib";
 use OpenQA::App;
 use OpenQA::JobSettings;
 use OpenQA::Test::TimeLimit '3';
+use Test::MockModule;
 
 my $settings = {
     BUILD_SDK => '%BUILD_HA%',
@@ -270,6 +271,17 @@ subtest 'generate_settings with global test settings' => sub {
     is_deeply $params->{settings}, $expected_settings,
 'generate_settings correctly applies lowest-precedence global test settings, respects +, and combines WORKER_CLASS';
     OpenQA::App->set_singleton($orig_app);
+};
+
+subtest 'URL credentials are redacted in logged messages' => sub {
+    my @logged;
+    my $log_mock = Test::MockModule->new('OpenQA::JobSettings');
+    $log_mock->redefine(log_debug => sub { push @logged, @_ });
+    OpenQA::JobSettings::parse_url_settings({ISO_URL => 'https://user:s3cret@example.com/'});
+    is scalar @logged, 1, 'the ignored setting is logged once';
+    like $logged[0], qr{Unable to get filename from https://user:\*\*\*\@example\.com/},
+      'the logged URL has the password redacted';
+    unlike $logged[0], qr/s3cret/, 'the password is not logged';
 };
 
 done_testing;

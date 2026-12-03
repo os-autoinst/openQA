@@ -473,6 +473,17 @@ subtest 'Repository download keeps dotfiles like .treeinfo' => sub {
     $cache_log = '';
 };
 
+subtest 'Download log has URL credentials redacted' => sub {
+    my $target = $tempdir->child('credentials.qcow');
+    my $from = 'https://user:s3cret@127.0.0.1:0/asset/credentials.rpm';
+    like $downloader->download($from, $target), qr/Connection refused/, 'download fails as expected';
+    like $cache_log,
+      qr{Downloading "credentials.qcow" from "https://user:\*\*\*\@127\.0\.0\.1:0/asset/credentials\.rpm"},
+      'the download is logged with the password redacted';
+    unlike $cache_log, qr/s3cret/, 'the password is not logged';
+    $cache_log = '';
+};
+
 stop_server;
 
 done_testing();
