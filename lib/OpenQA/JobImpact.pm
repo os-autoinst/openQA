@@ -55,6 +55,7 @@ sub resolve_factors (%args) {
         my $class_factors = $by_class->{$c};
         for my $k (keys %$class_factors) {
             my $v = $class_factors->{$k};
+            next unless exists $defaults->{$k};
             next if !defined $v;
             next if $v eq '' && $k ne 'slot_power_w';
             next unless _is_valid_factor_value($k, $v);
