@@ -53,6 +53,9 @@ sub enqueue_if_due ($app) {
 
 my %PHASES = (parent => \&_parent, groups => \&_groups, prefixes => \&_prefixes, summary => \&_summary);
 
+# a batch size below one would leave the batch loops below without progress, so only a positive value is used
+sub _batch_size ($value, $default) { ($value // 0) > 0 ? $value : $default }
+
 sub _crosscheck ($job, $args = undef) {
     return $job->fail({error => 'The specified crosscheck phase is invalid.'})
       unless my $phase = $PHASES{$args->{phase} // 'parent'};
@@ -311,10 +314,11 @@ sub _parent ($job, $args) {
         @prefix_keys = (@greater_than, @less_or_equal);
     }
 
-    my $groups_per_batch = $args->{groups_per_batch} // $app->config->{misc_limits}->{crosscheck_groups_per_batch}
-      // DEFAULT_GROUPS_PER_BATCH;
-    my $prefixes_per_batch = $args->{prefixes_per_batch}
-      // $app->config->{misc_limits}->{crosscheck_prefixes_per_batch} // DEFAULT_PREFIXES_PER_BATCH;
+    my $misc_limits = $app->config->{misc_limits};
+    my $groups_per_batch
+      = _batch_size($args->{groups_per_batch} // $misc_limits->{crosscheck_groups_per_batch}, DEFAULT_GROUPS_PER_BATCH);
+    my $prefixes_per_batch = _batch_size($args->{prefixes_per_batch} // $misc_limits->{crosscheck_prefixes_per_batch},
+        DEFAULT_PREFIXES_PER_BATCH);
     my $gru = $app->gru;
     # lowest priority: the daily cleanup runs with 5, archive and screenshot children with -20, and the
     # Minion backend dequeues the highest priority first
@@ -386,7 +390,8 @@ expired before noting its counts as C<batches_without_counts>. It is a read-only
 deleted or repaired.
 
 The number of job groups and prefixes per batch is read from C<[misc_limits] crosscheck_groups_per_batch> and
-C<crosscheck_prefixes_per_batch>, the number of job rows read at once from C<crosscheck_jobs_page_size>.
+C<crosscheck_prefixes_per_batch>, the number of job rows read at once from C<crosscheck_jobs_page_size>. A batch
+size below one is ignored in favour of the default, so the parent always makes progress.
 
 The function C<enqueue_if_due> is the entry point for the systemd timer: it enqueues a run unless the
 C<[cleanup] crosscheck> switch is off or a run that crosschecked started within
