@@ -132,6 +132,7 @@ our @EXPORT =    ## no critic (Modules::ProhibitAutomaticExportation)
   render_escaped_refs
   asset_type_from_setting
   check_download_url
+  redact_url_credentials
   check_download_passlist
   get_url_short
   create_downloads_list
@@ -347,11 +348,17 @@ sub get_ws_status_only_url ($job_id) { "liveviewhandler/tests/$job_id/developer/
 
 sub run_cmd_with_log ($cmd) { run_cmd_with_log_return_error($cmd)->{status} }
 
+# replaces the password of a URL with '***' so it can be logged
+sub redact_url_credentials ($url) {
+    return $url if !defined $url;
+    return $url =~ s{(://[^/?#@]*):[^/?#@]*@}{$1:***@}gr;
+}
+
 sub run_cmd_with_log_return_error ($cmd, %args) {
     my $stdout_level = $args{stdout} // 'debug';
     my $stderr_level = $args{stderr} // 'debug';
     my $output_file = $args{output_file};
-    log_info('Running cmd: ' . (join ' ', @$cmd));
+    log_info('Running cmd: ' . (join ' ', map { redact_url_credentials($_) } @$cmd));
     try {
         my ($stdin, $stdout, $stderr) = ('') x 3;
         my @out_args = defined $output_file ? ('>', $output_file, '2>', \$stderr) : (\$stdout, \$stderr);

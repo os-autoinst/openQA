@@ -14,6 +14,7 @@ use OpenQA::Downloader;
 use Mojo::Server::Daemon;
 use Mojo::Log;
 use POSIX '_exit';
+use Fcntl ':mode';
 use Mojo::IOLoop::ReadWriteProcess 'process';
 use Mojo::IOLoop::ReadWriteProcess::Session 'session';
 use OpenQA::Utils qw(make_listen_url make_access_url to_plain_service_port);
@@ -249,6 +250,45 @@ subtest 'Repository download with wget command execution' => sub {
       'wget command has long options';
     is $called_cmd->[3], '--directory-prefix', 'directory prefix option is long';
     is $called_cmd->[0], '--cut-dirs=3', 'cut-dirs calculated correctly';
+    $cache_log = '';
+};
+
+subtest 'Repository download keeps credentials out of the command line and the log' => sub {
+    my $repo_dir = $tempdir->child('repo', 'credentialrepo');
+    my $downloader_mock = Test::MockModule->new('OpenQA::Downloader');
+    $downloader_mock->redefine(which => sub ($cmd) { '/usr/bin/' . $cmd });
+    my ($called_cmd, $credentials_path, $credentials_content);
+    my $utils_mock = Test::MockModule->new('OpenQA::Utils');
+    $utils_mock->redefine(
+        run_cmd_with_log_return_error => sub ($cmd, %args) {
+            $called_cmd = [@$cmd];
+            if (my ($option) = grep { m{^--(?:netrc-file|password-file)=} } @$cmd) {
+                $credentials_path = $option =~ s/^--[a-z-]+=//r;
+                is S_IMODE((stat $credentials_path)[2]), 0600, 'credentials file is readable by its owner only';
+                $credentials_content = path($credentials_path)->slurp;
+            }
+            my $tmp_dest = $cmd->[0] eq 'rsync' ? $cmd->[-1] : $cmd->[-2];
+            path($tmp_dest, 'repodata')->make_path->child('repomd.xml')->spurt('<repomd/>');
+            return {status => 1, return_code => 0, exit_status => 0, stdout => '', stderr => ''};
+        });
+
+    $cache_log = '';
+    is $downloader->download('https://user:s3cret@example.com/repos/standard/', $repo_dir, {is_repo => 1}), undef,
+      'wget download with credentials succeeds';
+    is_deeply [grep { /s3cret/ } @$called_cmd], [], 'password is not part of the wget command line';
+    like $cache_log, qr{Downloading repository "credentialrepo" from "https://user:\*\*\*\@example\.com},
+      'password redacted in the log';
+    unlike $cache_log, qr/s3cret/, 'password not logged';
+    like $credentials_content, qr/machine example\.com login user password s3cret/, 'credentials passed via netrc file';
+    ok !-e $credentials_path, 'credentials file removed after the download';
+    undef $called_cmd;
+
+    is $downloader->download('rsync://user:s3cret@example.com/repos/standard', $repo_dir), undef,
+      'rsync download with credentials succeeds';
+    like $called_cmd->[3], qr{^--password-file=}, 'rsync reads the password from a file';
+    is $called_cmd->[4], 'rsync://user@example.com/repos/standard/', 'rsync URL keeps the user but not the password';
+    is $credentials_content, 's3cret', 'rsync password file contains the password only';
+    ok !-e $credentials_path, 'credentials file removed after the rsync download';
     $cache_log = '';
 };
 
