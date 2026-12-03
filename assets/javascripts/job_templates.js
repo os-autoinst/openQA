@@ -293,7 +293,8 @@ function submitProperties(form) {
     })
     .finally(() => {
       form.querySelector('.buttons').style.display = '';
-      form.querySelector('.progress-indication').style.display = 'none';
+      const progress = form.querySelector('.properties-progress-indication');
+      if (progress) progress.style.display = 'none';
     });
 
   return false;

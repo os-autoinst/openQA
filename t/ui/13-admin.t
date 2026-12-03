@@ -427,6 +427,9 @@ subtest 'job property editor' => sub() {
     };
 
     subtest 'edit some properties' => sub() {
+        $driver->execute_script('window.jsErrors = [];'
+              . 'window.addEventListener("error", e => window.jsErrors.push(e.message));'
+              . 'window.addEventListener("unhandledrejection", e => window.jsErrors.push(String(e.reason)));');
         # those keys will be appended
         $driver->find_element_by_id('editor-name')->send_keys(' has been edited!');
         my $ele = $driver->find_element_by_id('editor-size-limit');
@@ -451,6 +454,9 @@ subtest 'job property editor' => sub() {
         like $status, qr/Changes applied.*warnings/i, 'remark about warnings';
         like $badge, qr/automatically increased to match "Keep results for"/i, 'badge with warning shown';
         is element_prop('editor-keep-important-results-in-days'), '501', 'automatically changed value shown';
+        is_deeply $driver->execute_script('return window.jsErrors;'), [],
+          'no JavaScript error when saving group properties'
+          or diag explain $driver->execute_script('return window.jsErrors;');
         $driver->refresh();
         $driver->title_is('openQA: Job templates for Cool Group has been edited!', 'new name on title');
         $driver->find_element_by_id('toggle-group-properties')->click();
