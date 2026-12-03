@@ -69,6 +69,11 @@ subtest 'factor resolution and precedence levels' => sub {
     is $second_class_match->{slot_base_w}, 35, 'subsequent class in comma list matches when first is absent';
     is $second_class_match->{sources}->{slot_base_w}, 'ini_class:tap', 'source indicates matched class';
 
+    my $unknown_ini_key = resolve_factors(config => {cpu_w => 12, cpu_watts => 15});
+    is $unknown_ini_key->{cpu_w}, 12, 'known key of the job_impact section still overrides the default';
+    ok !exists $unknown_ini_key->{cpu_watts}, 'unknown job_impact key is dropped from the factors';
+    ok !exists $unknown_ini_key->{sources}->{cpu_watts}, 'unknown job_impact key is not recorded as a source';
+
     my $unknown_class_key = resolve_factors(
         by_class => {tap => {slot_base_w => 35, cpu_watts => 15}},
         worker_class => 'tap',
