@@ -87,11 +87,15 @@ sub _download_repo ($self, $url, $target, $options) {
     catch ($e) { return (undef, "Unable to create temporary directory $tmp_target: $e") }    # uncoverable statement
 
     # pass credentials in a file instead of the command line, which every local user can read via
-    # /proc/<pid>/cmdline and which is logged by run_cmd_with_log_return_error
+    # /proc/<pid>/cmdline and which is logged by run_cmd_with_log_return_error; wget reads them from
+    # $HOME/.netrc, so wget gets a temporary home directory to keep them per-host scoped
     my ($user, $password) = split /:/, ($url_obj->userinfo // ''), 2;
+    my $credentials_dir;
     my $credentials_file;
     if (defined $password && length $password) {
-        $credentials_file = path($self->tmpdir, ".credentials_${$}_" . int rand 1_000_000);
+        $credentials_dir = path($self->tmpdir, ".credentials_${$}_" . int rand 1_000_000);
+        $credentials_dir->make_path({mode => 0700});
+        $credentials_file = $credentials_dir->child($scheme eq 'rsync' ? 'password' : '.netrc');
         $credentials_file->spew(
               $scheme eq 'rsync'
             ? $password
@@ -117,15 +121,14 @@ sub _download_repo ($self, $url, $target, $options) {
         my $cut_dirs = scalar @{$url_obj->path->parts};
         my @cmd = (
             qw(wget --mirror --no-parent --no-host-directories),
-            ($credentials_file ? "--netrc-file=$credentials_file" : ()),
-            "--cut-dirs=$cut_dirs",
-            qw(--reject index.html* --directory-prefix),
-            $tmp_target->to_string,
-            $http_url
+            ($credentials_file ? '--netrc' : ()),
+            "--cut-dirs=$cut_dirs", qw(--reject index.html* --directory-prefix),
+            $tmp_target->to_string, $http_url
         );
+        local $ENV{HOME} = $credentials_dir->to_string if $credentials_dir;
         $res = OpenQA::Utils::run_cmd_with_log_return_error(\@cmd);
     }
-    unlink $credentials_file if $credentials_file;
+    $credentials_dir->remove_tree if $credentials_dir;
 
     if ($res->{status}) {
         # never replace an already-downloaded repo with an empty result (repo cleared on OBS);
