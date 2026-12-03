@@ -205,23 +205,36 @@ subtest 'personal access token' => sub {
         return $t;
     };
     my $t = Test::Mojo->new($t->app);
-    $t->delete_ok('/api/v1/assets/1')->status_is(403)
-      ->json_is({error => 'no api key'}, undef, 'access token is required');
-    $t->$userinfo('artie:ARTHURKEY01:EXCALIBUR')->delete_ok('/api/v1/assets/1')->status_is(404, 'valid access token');
-    $t->$userinfo('lance:LANCELOTKEY01:MANYPEOPLEKNOW')->post_ok('/api/v1/feature' => form => {version => 100})
-      ->status_is(200, 'valid access token (OpenID user)');
-    $t->$userinfo('invalid:invalid')->delete_ok('/api/v1/assets/1')->status_is(403)
-      ->json_is({error => 'invalid personal access token'}, undef, 'invalid access token denied');
-    $t->$userinfo('invalid:ARTHURKEY01:EXCALIBUR')->delete_ok('/api/v1/assets/1')->status_is(403)
-      ->json_is({error => 'invalid personal access token'}, undef, 'invalid username denied');
-    $t->$userinfo('artie:INVALID:EXCALIBUR')->delete_ok('/api/v1/assets/1')->status_is(403)
-      ->json_is({error => 'invalid personal access token'}, undef, 'invalid key denied');
-    $t->$userinfo('artie:ARTHURKEY01:INVALID')->delete_ok('/api/v1/assets/1')->status_is(403)
-      ->json_is({error => 'invalid personal access token'}, undef, 'invalid secret denied');
-    $t->$userinfo('lance:LANCELOTKEY01:INVALIDTOO')->post_ok('/api/v1/feature' => form => {version => 100})
-      ->status_is(403)->json_is({error => 'invalid personal access token'}, undef, 'invalid secret (OpenID) denied');
-    $t->$userinfo('artie:ARTHURKEY01:EXCALIBUR')->delete_ok('/api/v1/assets/1')
-      ->status_is(404, 'valid access token (again)');
+
+    subtest 'basic auth' => sub {
+        my $admin = 'artie:ARTHURKEY01:EXCALIBUR';
+        my $operator = 'perci:PERCIVALKEY01:PERCIVALSECRET01';
+        my $user = 'lance:LANCELOTKEY01:MANYPEOPLEKNOW';
+        $t->delete_ok('/api/v1/assets/1')->status_is(403)
+          ->json_is({error => 'no api key'}, undef, 'access token is required');
+        $t->$userinfo($admin)->delete_ok('/api/v1/assets/1')->status_is(404, 'valid access token');
+        $t->$userinfo($user)->post_ok('/api/v1/feature' => form => {version => 100})
+          ->status_is(200, 'valid access token (OpenID user)');
+        $t->$userinfo('invalid:invalid')->delete_ok('/api/v1/assets/1')->status_is(403)
+          ->json_is({error => 'invalid personal access token'}, undef, 'invalid access token denied');
+        $t->$userinfo('invalid:ARTHURKEY01:EXCALIBUR')->delete_ok('/api/v1/assets/1')->status_is(403)
+          ->json_is({error => 'invalid personal access token'}, undef, 'invalid username denied');
+        $t->$userinfo('artie:INVALID:EXCALIBUR')->delete_ok('/api/v1/assets/1')->status_is(403)
+          ->json_is({error => 'invalid personal access token'}, undef, 'invalid key denied');
+        $t->$userinfo('artie:ARTHURKEY01:INVALID')->delete_ok('/api/v1/assets/1')->status_is(403)
+          ->json_is({error => 'invalid personal access token'}, undef, 'invalid secret denied');
+        $t->$userinfo('lance:LANCELOTKEY01:INVALIDTOO')->post_ok('/api/v1/feature' => form => {version => 100})
+          ->status_is(403)
+          ->json_is({error => 'invalid personal access token'}, undef, 'invalid secret (OpenID) denied');
+        $t->$userinfo('artie:ARTHURKEY01:EXCALIBUR')->delete_ok('/api/v1/assets/1')
+          ->status_is(404, 'valid access token (again)');
+
+
+        $t->$userinfo($user)->get_ok('/api/v1/workers')->status_is(200);
+        $t->$userinfo($user)->post_ok('/api/v1/jobs/99928/prio', form => {prio => 35})->status_is(401)
+          ->json_is('/errors/2', {message => 'Operator level required', path => '/security/2/BasicAuth'});
+        $t->$userinfo($operator)->post_ok('/api/v1/jobs/99928/prio', form => {prio => 35})->status_is(200);
+    };
 
     subtest 'Bearer token' => sub {
         subtest 'Valid token' => sub {
