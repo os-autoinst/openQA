@@ -4,9 +4,10 @@
 
 openQA provides an estimated impact assessment for job executions, covering
 energy consumption (kWh), carbon footprint (g CO₂e), and financial cost (€).
-The primary goal is **FinOps-style showback**: making resource utilization and
-environmental cost visible to test reviewers and administrators to encourage
-mindful test reruns and early investigations instead of blind retriggering.
+The primary goal is **FinOps-style showback**: recording the resource utilization
+and environmental cost of each execution to encourage mindful test reruns and
+early investigations instead of blind retriggering. This branch only stores the
+estimate; no view displays it yet.
 
 ## Terminology and Standards
 
