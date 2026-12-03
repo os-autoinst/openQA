@@ -12,6 +12,7 @@ use lib "$RealBin/../lib";
 use OpenQA::Schema::Result::ApiKeys;
 use OpenQA::Schema;
 use OpenQA::Utils 'random_hex';
+use OpenQA::WebAPI::Auth::Local 'hash_password';
 use Getopt::Long::Descriptive;
 
 my ($opt, $usage) = describe_options(
@@ -19,13 +20,15 @@ my ($opt, $usage) = describe_options(
 $0 %o <user>
 
 Create the initial admin account. The mandatory <user> argument is the
-user ID (e.g. an OpenID URL).
+user ID (e.g. an OpenID URL). With --password the account is created for
+the Local authentication method instead.
 EOM
     ['email|e=s', 'Email address', {default => 'admin@example.com'}],
     ['nickname|n=s', 'Nickname', {default => 'admin'}],
     ['fullname|f=s', 'Full name', {default => 'Administrator'}],
     ['key|k=s', 'API key (will be randomly generated if not set)', {default => ''}],
     ['secret|s=s', 'API secret (will be randomly generated if not set)', {default => ''}],
+    ['password|p=s', 'Password of an account created for the Local authentication method', {default => ''}],
     ['help|h', 'Print usage message and exit', {shortcircuit => 1}],
 );
 
@@ -54,17 +57,23 @@ unless ($key) {
 }
 
 my $schema = OpenQA::Schema::connect_db(deploy => 0, silent => 1, from_script => 1);
-my @admins = $schema->resultset('Users')->search({is_admin => 1});
-if (scalar @admins != 0) {
-    warn "An admin user already exists! Use client or web UI to create further users.\n";
+my $users = $schema->resultset('Users');
+my $password = $opt->password;
+my $is_local = length $password;
+my $admins = $is_local ? $users->search({is_admin => 1, provider => 'Local'}) : $users->search({is_admin => 1});
+if ($admins->count) {
+    warn $is_local
+      ? "A local admin user already exists! Use the web UI to create further users.\n"
+      : "An admin user already exists! Use client or web UI to create further users.\n";
     exit 1;
 }
-my $account = $schema->resultset('Users')->create_user(
-    $user,
+my %attrs = (
     email => $opt->email,
     nickname => $opt->nickname,
     fullname => $opt->fullname,
-    is_admin => 1
+    is_admin => 1,
 );
+($attrs{provider}, $attrs{password}) = ('Local', hash_password($password)) if $is_local;
+my $account = $users->create_user($user, %attrs);
 
 $schema->resultset('ApiKeys')->create({user_id => $account->id, key => $key, secret => $secret});

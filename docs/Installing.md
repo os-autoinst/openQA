@@ -678,6 +678,12 @@ through the system `crypt()`, so no extra Perl module is needed; a libcrypt
 without bcrypt support logs a warning and falls back to SHA-512 crypt, and
 passwords should be served over HTTPS in production.
 
+The initial admin account is created with
+`script/create_admin <user> --password <password>`, which stores the account with
+the `Local` provider and an API key. An admin account of another provider cannot
+log in while `method = Local`, so an instance switching to `Local` needs such a
+Local admin; the script refuses to create a second one.
+
 #### Fake
 
 For development purposes only! This method is a "mock" authentication provider
