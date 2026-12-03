@@ -376,12 +376,13 @@ subtest 'invalid phase fails the job' => sub {
     is $job->{result}{error}, 'The specified crosscheck phase is invalid.', 'error reported';
 };
 
-subtest 'crosscheck skips while the daily cleanup is running' => sub {
+subtest 'crosscheck defers while the daily cleanup is running' => sub {
     my $cleanup_id = $app->minion->enqueue(limit_results_and_logs => []);
     my $job = run_parent;
-    is $job->{state}, 'finished', 'crosscheck job finished without doing work';
-    is $job->{result}, 'Skipping, there are still 1 inactive/active cleanup jobs', 'skipping reported';
+    is $job->{state}, 'inactive', 'crosscheck job deferred instead of finishing without work';
+    ok $job->{delayed} > time, 'the deferred job comes back later the same day';
     $app->minion->job($cleanup_id)->remove;
+    $app->minion->job($job->{id})->remove;
 };
 
 subtest 'no job groups and no results present' => sub {
@@ -457,7 +458,7 @@ subtest 'enqueue_if_due only enqueues an enabled run that is due' => sub {
     $app->minion->job($pending->{minion_id})->remove;
 };
 
-subtest 'a run that skips because of the daily cleanup does not start the interval' => sub {
+subtest 'a run that defers because of the daily cleanup does not start the interval' => sub {
     perform_minion_jobs($app->minion);
     $app->config->{cleanup}{crosscheck} = 1;
     $app->config->{cleanup}{crosscheck_interval_days} = 30;
@@ -468,12 +469,13 @@ subtest 'a run that skips because of the daily cleanup does not start the interv
 
     my $cleanup_id = $app->minion->enqueue(limit_results_and_logs => []);
     my $job = run_parent;
-    is $job->{result}, 'Skipping, there are still 1 inactive/active cleanup jobs', 'skipping reported';
-    ok !$job->{notes}{crosschecked}, 'the skipped run does not mark itself as a crosschecked run';
+    is $job->{state}, 'inactive', 'the run does not finish while the cleanup is running';
+    ok !$job->{notes}{crosschecked}, 'the deferred run does not mark itself as a crosschecked run';
     $app->minion->job($cleanup_id)->remove;
+    $app->minion->job($job->{id})->remove;
 
     ok my $next = OpenQA::Task::Job::Crosscheck::enqueue_if_due($app),
-      'only the skipped run is left, so the interval does not suppress the next enqueue';
+      'only the deferred run is left, so the interval does not suppress the next enqueue';
     $app->minion->job($next)->remove;
 };
 
