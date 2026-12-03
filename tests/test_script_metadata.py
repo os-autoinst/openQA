@@ -11,14 +11,14 @@ _label_script = _root / "script" / "openqa-label-all"
 
 
 def _inline_metadata(path: Path) -> dict:
-    lines = path.read_text().splitlines()
+    lines = path.read_text(encoding="utf-8").splitlines()
     start = lines.index("# /// script")
     end = lines.index("# ///", start + 1)
     return tomllib.loads("\n".join(line.removeprefix("# ") for line in lines[start + 1 : end]))
 
 
 def test_openqa_label_all_is_gated_at_its_runtime_python_version() -> None:
-    project = tomllib.loads((_root / "pyproject.toml").read_text())
+    project = tomllib.loads((_root / "pyproject.toml").read_text(encoding="utf-8"))
     script = _inline_metadata(_label_script)
 
     assert project["project"]["requires-python"] == ">=3.12"
