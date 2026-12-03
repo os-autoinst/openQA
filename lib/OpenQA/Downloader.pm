@@ -268,7 +268,7 @@ sub _get ($self, $url, $target, $options) {
 
     $target = path($target);
     my $file = $target->basename;
-    $log->info(qq{Downloading "$file" from "$url"});
+    $log->info(qq{Downloading "$file" from "} . redact_url_credentials($url) . '"');
     my $if_none_match = $options->{etag} && -e $target ? $options->{etag} : undef;
     if (my $err = $self->_check_free_space($url, $target, $if_none_match, $options)) {
         $log->info($err);
