@@ -67,8 +67,13 @@ subtest 'pause between chunks when the server asks for it' => sub {
     local $t->app->config->{uploads}{chunk_write_threshold} = 0.0001;
     local $t->app->config->{uploads}{chunk_pause_max} = $max_pause;
     record_chunk_write(1);
-    my @pauses;
-    my $pause_cb = $t->ua->upload->on('upload_chunk.pause' => sub { push @pauses, $_[1] });
+    my (@pauses, @events);
+    my $pause_cb = $t->ua->upload->on(
+        'upload_chunk.pause' => sub {
+            push @pauses, $_[1];
+            push @events, 'pause';
+        });
+    my $finish_cb = $t->ua->upload->on('upload_chunk.finish' => sub { push @events, 'finish' });
     my $started = steady_time();
     lives_ok {
         $t->ua->upload->asset(99963 => {chunk_size => $chunk_size, file => $filename, name => 'hdd_image4.qcow2'})
@@ -76,12 +81,15 @@ subtest 'pause between chunks when the server asks for it' => sub {
     'No upload errors' or BAIL_OUT "$@";
     my $elapsed = steady_time() - $started;
     $t->ua->upload->unsubscribe('upload_chunk.pause' => $pause_cb);
+    $t->ua->upload->unsubscribe('upload_chunk.finish' => $finish_cb);
 
     my $paused = 0;
     $paused += $_ for @pauses;
     is scalar @pauses, 2, 'paused before every chunk but the last';
     cmp_ok $_, '<=', $max_pause, 'pause never exceeds the configured maximum' for @pauses;
     cmp_ok $elapsed, '>=', $paused, 'upload waited at least the sum of the scheduled pauses';
+    is_deeply \@events, [qw(finish pause finish pause finish)],
+      'each pause is emitted after the chunk whose transfer it would otherwise inflate';
     is $sum, OpenQA::File->file_digest($rp), 'asset still uploaded completely';
 };
 
