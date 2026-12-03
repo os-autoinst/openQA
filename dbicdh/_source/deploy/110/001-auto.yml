@@ -1649,16 +1649,6 @@ schema:
           order: 9
           size:
             - 0
-        cost_human:
-          data_type: double precision
-          default_value: ~
-          is_nullable: 1
-          is_primary_key: 0
-          is_unique: 0
-          name: cost_human
-          order: 10
-          size:
-            - 0
         cost_total:
           data_type: double precision
           default_value: ~
@@ -1666,7 +1656,7 @@ schema:
           is_primary_key: 0
           is_unique: 0
           name: cost_total
-          order: 11
+          order: 10
           size:
             - 0
         currency:
@@ -1676,7 +1666,7 @@ schema:
           is_primary_key: 0
           is_unique: 0
           name: currency
-          order: 12
+          order: 11
           size:
             - 0
         energy_kwh:
@@ -1696,7 +1686,7 @@ schema:
           is_primary_key: 0
           is_unique: 0
           name: factors
-          order: 14
+          order: 13
           size:
             - 0
         job_id:
@@ -1716,7 +1706,7 @@ schema:
           is_primary_key: 0
           is_unique: 0
           name: model_version
-          order: 13
+          order: 12
           size:
             - 0
         power_w:
@@ -1756,7 +1746,7 @@ schema:
           is_primary_key: 0
           is_unique: 0
           name: t_created
-          order: 15
+          order: 14
           size:
             - 0
         vcpus:
