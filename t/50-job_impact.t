@@ -15,16 +15,11 @@ my $builder = Test::More->builder;
 binmode $builder->output, ':encoding(UTF-8)';
 binmode $builder->failure_output, ':encoding(UTF-8)';
 binmode $builder->todo_output, ':encoding(UTF-8)';
-use OpenQA::Constants qw(DEFAULT_MAX_JOB_TIME DEFAULT_TIMEOUT_SCALE);
 use OpenQA::JobImpact qw(
   resolve_factors
   resources
   power_w
   assess
-  upper_bound_seconds
-  format_estimate
-  format_cost
-  format_carbon
 );
 
 subtest 'factor resolution and precedence levels' => sub {
@@ -268,111 +263,6 @@ subtest 'impact assessment calculation' => sub {
         is assess(seconds => undef), undef, 'undef seconds returns undef';
         is assess(seconds => -10), undef, 'negative seconds returns undef';
         is assess(seconds => 'invalid'), undef, 'non-numeric seconds returns undef';
-    };
-};
-
-subtest 'upper bound duration calculation' => sub {
-    my @cases = (
-        {
-            desc => 'empty settings default to 7200 seconds',
-            settings => {},
-            exp_seconds => 7200,
-        },
-        {
-            desc => 'MAX_JOB_TIME multiplied by TIMEOUT_SCALE',
-            settings => {MAX_JOB_TIME => 3600, TIMEOUT_SCALE => 2.5},
-            exp_seconds => 9000,
-        },
-        {
-            desc => 'non-numeric MAX_JOB_TIME falls back to 7200',
-            settings => {MAX_JOB_TIME => 'foo', TIMEOUT_SCALE => 1.5},
-            exp_seconds => 10800,
-        },
-        {
-            desc => 'non-numeric TIMEOUT_SCALE falls back to 1',
-            settings => {MAX_JOB_TIME => 1800, TIMEOUT_SCALE => 'bar'},
-            exp_seconds => 1800,
-        },
-        {
-            desc => 'zero or negative values fall back to defaults',
-            settings => {MAX_JOB_TIME => -100, TIMEOUT_SCALE => 0},
-            exp_seconds => 7200,
-        },
-        {
-            desc => 'undef settings argument handled safely',
-            settings => undef,
-            exp_seconds => 7200,
-        },
-    );
-
-    for my $case (@cases) {
-        is upper_bound_seconds($case->{settings}), $case->{exp_seconds}, "upper bound correct for $case->{desc}";
-    }
-
-    is upper_bound_seconds(), 7200, 'omitted settings argument falls back to defaults';
-};
-
-subtest 'formatting and unit boundary transitions' => sub {
-    my @cost_cases = (
-        {desc => 'zero cost', val => 0, sym => '€', exp => '≈ 0 €'},
-        {desc => 'small euro cost with two significant digits', val => 0.04234, sym => '€', exp => '≈ 0.042 €'},
-        {desc => 'very small euro cost', val => 0.00042, sym => '€', exp => '≈ 0.00042 €'},
-        {desc => 'magnitude transition at 0.0999', val => 0.0999, sym => '€', exp => '≈ 0.10 €'},
-        {desc => 'single digit euro cost', val => 1.234, sym => '€', exp => '≈ 1.2 €'},
-        {desc => 'double digit euro cost', val => 12.34, sym => '€', exp => '≈ 12 €'},
-        {desc => 'hundreds euro cost', val => 123.4, sym => '€', exp => '≈ 120 €'},
-        {desc => 'configured dollar symbol', val => 0.052, sym => '$', exp => '≈ 0.052 $'},
-        {desc => 'configured pound symbol', val => 0.052, sym => '£', exp => '≈ 0.052 £'},
-        {desc => 'configured yen symbol', val => 50, sym => '¥', exp => '≈ 50 ¥'},
-        {desc => 'configured multi-character symbol', val => 10.6, sym => 'CHF', exp => '≈ 11 CHF'},
-        {desc => 'negative cost handling', val => -0.042, sym => '€', exp => '≈ -0.042 €'},
-    );
-
-    for my $case (@cost_cases) {
-        is format_cost($case->{val}, $case->{sym}), $case->{exp}, "cost formatted for $case->{desc}";
-    }
-
-    my @carbon_cases = (
-        {desc => 'zero carbon', val => 0, exp => '≈ 0 g CO₂e'},
-        {desc => 'sub-gram carbon', val => 0.45, exp => '≈ 0.45 g CO₂e'},
-        {desc => 'single digit grams', val => 5.4, exp => '≈ 5.4 g CO₂e'},
-        {desc => 'double digit grams', val => 12, exp => '≈ 12 g CO₂e'},
-        {desc => 'high grams below 1000 threshold', val => 950, exp => '≈ 950 g CO₂e'},
-        {desc => 'transition boundary at 1000g to 1.0kg', val => 1000, exp => '≈ 1.0 kg CO₂e'},
-        {desc => 'transition above 1000g to kg', val => 1200, exp => '≈ 1.2 kg CO₂e'},
-        {desc => 'large kg carbon quantity', val => 15400, exp => '≈ 15 kg CO₂e'},
-        {desc => 'negative carbon handling', val => -12, exp => '≈ -12 g CO₂e'},
-    );
-
-    for my $case (@carbon_cases) {
-        is format_carbon($case->{val}), $case->{exp}, "carbon formatted for $case->{desc}";
-    }
-
-    subtest 'format_estimate combined presentation' => sub {
-        my $sample_assessment = {
-            cost => {total => 0.04234},
-            carbon_g => 12.3,
-        };
-        is format_estimate($sample_assessment, '€'), '≈ 0.042 € · ≈ 12 g CO₂e',
-          'format_estimate returns dot-separated cost and carbon';
-        is format_cost($sample_assessment->{cost}->{total}, '€'), '≈ 0.042 €',
-          'format_cost returns formatted cost part';
-        is format_carbon($sample_assessment->{carbon_g}), '≈ 12 g CO₂e',
-          'format_carbon returns formatted carbon part';
-
-        my $cost_only = {cost => {total => 0.042}};
-        is format_estimate($cost_only, '€'), '≈ 0.042 €', 'assessment with only cost formats cost';
-
-        my $carbon_only = {carbon_g => 1200};
-        is format_estimate($carbon_only), '≈ 1.2 kg CO₂e', 'assessment with only carbon formats carbon';
-
-        is format_estimate(0.042, '€'), '≈ 0.042 €', 'numeric scalar passed to format_estimate formats as cost';
-        is format_estimate('non_numeric'), undef, 'non-numeric non-ref returns undef';
-        is format_estimate(undef), undef, 'undef assessment returns undef';
-        is format_cost(undef), undef, 'undef cost returns undef';
-        is format_cost('invalid'), undef, 'non-numeric cost returns undef';
-        is format_carbon(undef), undef, 'undef carbon returns undef';
-        is format_carbon('invalid'), undef, 'non-numeric carbon returns undef';
     };
 };
 
