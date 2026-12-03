@@ -300,6 +300,48 @@ subtest 'dry run accounts screenshots shared by several candidates once' => sub 
       'regular run deletes the screenshots the dry run reported';
 };
 
+subtest 'dry run accounts screenshots shared with a job deleted in the first pass' => sub {
+    local $ENV{OPENQA_BASEDIR} = tempdir;
+    path(resultdir)->make_path;
+    my $imagesdir = path(imagesdir);
+    my $thumbsdir = path($imagesdir, '.thumbs')->make_path;
+    my $group = $schema->resultset('JobGroups')
+      ->create({name => 'dry-run-first-pass-shared', keep_jobs_in_days => 14, keep_results_in_days => 1});
+    $group->discard_changes;
+    my $first_pass_job_id = $jobs->create(
+        {
+            TEST => 'dry-run-first-pass-expired',
+            BUILD => 'dry',
+            group_id => $group->id,
+            t_created => '2000-01-01 00:00:00',
+            result_size => 42,
+        })->id;
+    my $results_job_id = $jobs->create(
+        {
+            TEST => 'dry-run-results-expired',
+            BUILD => 'dry',
+            group_id => $group->id,
+            t_created => DateTime->now->subtract(days => 3)->strftime('%Y-%m-%d %H:%M:%S'),
+            result_size => 42,
+        })->id;
+    $screenshots->populate_images_to_job([qw(shared-with-first-pass)], $first_pass_job_id);
+    $screenshots->populate_images_to_job([qw(shared-with-first-pass exclusive-to-results)], $results_job_id);
+    for my $filename (qw(shared-with-first-pass exclusive-to-results)) {
+        path($imagesdir, $filename)->spew('--');
+        path($thumbsdir, $filename)->spew('---');
+    }
+
+    my $dry_stats = $group->limit_results_and_logs(undef, 1);
+    is $dry_stats->{jobs_deleted}, 1, 'only the first-pass job counted as deleted' or always_explain $dry_stats;
+    is $dry_stats->{screenshots_bytes}, 2 * 5,
+      'both screenshots counted although one is also linked by the first-pass job'
+      or always_explain $dry_stats;
+
+    my $stats = $group->limit_results_and_logs(undef, 0);
+    is $stats->{screenshots_bytes}, $dry_stats->{screenshots_bytes},
+      'regular run deletes the screenshots the dry run reported';
+};
+
 subtest 'unable to delete screenshot' => sub {
     # create a new screenshot and simply put a directory in its place (dirs can not be deleted via unlink)
     my $tempdir = tempdir;

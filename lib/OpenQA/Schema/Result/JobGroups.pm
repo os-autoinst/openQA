@@ -306,7 +306,8 @@ sub limit_results_and_logs ($self, $preserved_important_jobs_out = undef, $dry =
     my %results_cleaned;
     # note: delete_results deletes the screenshot links, so a regular run only accounts a shared screenshot to the last
     #       candidate linking it; a dry run keeps the links, so pass the already processed candidates to match that.
-    my @results_processed;
+    #       The first pass removes its jobs with their screenshot links via cascading deletion, hence start with those.
+    my @results_processed = keys %deleted_in_first_pass;
     for my $job (@{$self->find_jobs_with_expired_results($preserved)}) {
         next if $deleted_in_first_pass{$job->id};
         my ($results_bytes, $screenshots_bytes) = $job->delete_results($dry, \@results_processed);
