@@ -587,6 +587,19 @@ subtest 'upload asset: successful chunk upload' => sub {
     isnt $_->asset->size, undef, $_->asset->name . ' has known size' for $job->jobs_assets->all;
 };
 
+subtest 'single-chunk upload is measured' => sub {
+    reset_chunk_write_stats;
+    my $small = path($tempdir, 'single-chunk.qcow2')->spew('x' x 1000);
+    my $piece = OpenQA::File->new(file => $small)->split($chunk_size)->first;
+    ok $piece->is_last, 'the only chunk of the upload is the last one';
+    $piece->prepare;
+    my $chunk_asset = Mojo::Asset::Memory->new->add_chunk($piece->serialize);
+    $t->post_ok('/api/v1/jobs/99963/artefact' => form =>
+          {file => {file => $chunk_asset, filename => 'single_chunk.qcow2'}, asset => 'public'})->status_is(200);
+    $t->json_is({status => 'ok'});
+    is chunk_write_samples, 1, 'the only chunk of a single-chunk upload is measured as a chunk write';
+};
+
 subtest 'pause hint for slow chunk writes' => sub {
     local $t->app->config->{uploads}{chunk_write_threshold} = 0.0001;
     local $t->app->config->{uploads}{chunk_pause_max} = 0.5;
