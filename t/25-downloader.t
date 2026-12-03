@@ -257,12 +257,19 @@ subtest 'Repository download keeps credentials out of the command line and the l
     my $repo_dir = $tempdir->child('repo', 'credentialrepo');
     my $downloader_mock = Test::MockModule->new('OpenQA::Downloader');
     $downloader_mock->redefine(which => sub ($cmd) { '/usr/bin/' . $cmd });
-    my ($called_cmd, $credentials_path, $credentials_content);
+    my ($called_cmd, $credentials_dir, $credentials_path, $credentials_content);
     my $utils_mock = Test::MockModule->new('OpenQA::Utils');
     $utils_mock->redefine(
         run_cmd_with_log_return_error => sub ($cmd, %args) {
             $called_cmd = [@$cmd];
-            if (my ($option) = grep { m{^--(?:netrc-file|password-file)=} } @$cmd) {
+            if (grep { $_ eq '--netrc' } @$cmd) {
+                $credentials_dir = $ENV{HOME};
+                $credentials_path = path($credentials_dir, '.netrc')->to_string;
+                is S_IMODE((stat $credentials_dir)[2]), 0700, 'credentials directory is readable by its owner only';
+                is S_IMODE((stat $credentials_path)[2]), 0600, 'credentials file is readable by its owner only';
+                $credentials_content = path($credentials_path)->slurp;
+            }
+            elsif (my ($option) = grep { m{^--password-file=} } @$cmd) {
                 $credentials_path = $option =~ s/^--[a-z-]+=//r;
                 is S_IMODE((stat $credentials_path)[2]), 0600, 'credentials file is readable by its owner only';
                 $credentials_content = path($credentials_path)->slurp;
@@ -279,8 +286,9 @@ subtest 'Repository download keeps credentials out of the command line and the l
     like $cache_log, qr{Downloading repository "credentialrepo" from "https://user:\*\*\*\@example\.com},
       'password redacted in the log';
     unlike $cache_log, qr/s3cret/, 'password not logged';
-    like $credentials_content, qr/machine example\.com login user password s3cret/, 'credentials passed via netrc file';
-    ok !-e $credentials_path, 'credentials file removed after the download';
+    like $credentials_content, qr/machine example\.com login user password s3cret/,
+      'credentials passed via the netrc file in the temporary home directory';
+    ok !-e $credentials_dir, 'credentials directory removed after the wget download';
     undef $called_cmd;
 
     is $downloader->download('rsync://user:s3cret@example.com/repos/standard', $repo_dir), undef,
