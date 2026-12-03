@@ -1,6 +1,6 @@
 --
 -- Created by SQL::Translator::Producer::PostgreSQL
--- Created on Tue Dec  8 13:22:56 2026
+-- Created on Tue Dec  8 13:23:53 2026
 --
 ;
 --
@@ -596,7 +596,6 @@ CREATE TABLE job_impacts (
   carbon_g double precision NOT NULL,
   cost_energy double precision NOT NULL,
   cost_hardware double precision NOT NULL,
-  cost_human double precision,
   cost_total double precision NOT NULL,
   currency text NOT NULL,
   model_version integer NOT NULL,
