@@ -41,6 +41,7 @@ sub resolve_factors (%args) {
 
     for my $k (keys %$config) {
         my $v = $config->{$k};
+        next unless exists $defaults->{$k};
         next if !defined $v;
         next if $v eq '' && $k ne 'slot_power_w';
         next unless _is_valid_factor_value($k, $v);
