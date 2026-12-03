@@ -28,6 +28,8 @@ use constant CLEANUP_TASK => 'limit_results_and_logs';
 use constant ARCHIVE_TASK => 'archive_job_results';
 # the archive guard allows five concurrent jobs, so this bound never truncates the lookup
 use constant IN_FLIGHT_JOBS_LIMIT => 1000;
+# jobs without a job group are checked through an in-memory group row that the parent passes as this id
+use constant NO_GROUP_ID => 0;
 # the daily cleanup and the crosscheck both tick daily without a delay, so a colliding run comes back later
 use constant CLEANUP_RETRY_DELAY => 2 * ONE_HOUR;
 
@@ -148,8 +150,9 @@ sub _groups ($job, $args) {
     my %counts = (checked_jobs => 0, cleaned_with_dir => 0, results_without_dir => 0, groups_checked => 0);
     my @samples;
     for my $group_id (@$group_ids) {
-        # a group can be deleted between the parent job and the batch
-        next unless my $group = $groups->find($group_id);
+        # a group can be deleted between the parent job and the batch, and NO_GROUP_ID stands for the homeless jobs
+        my $group = $group_id ? $groups->find($group_id) : $groups->new({});
+        next unless $group;
         $counts{groups_checked} += 1;
         _count_cleaned_with_dir($group, \%counts, \@samples, $page_size);
         _count_results_without_dir($group, \%counts, \@samples, $page_size);
@@ -281,7 +284,8 @@ sub _parent ($job, $args) {
     _write_cursor(last_run => time);
 
     my $groups_rs = $app->schema->resultset('JobGroups')->search(undef, {order_by => 'id', columns => 'id'});
-    my @groups = map { $_->id } $groups_rs->all;
+    # jobs without a job group are checked through an in-memory group row, like the daily cleanup does it
+    my @groups = (NO_GROUP_ID, map { $_->id } $groups_rs->all);
 
     # the prefix directories of the results and archives are named after the thousand block of the job ID
     my %prefixes;
@@ -290,7 +294,6 @@ sub _parent ($job, $args) {
           for grep { -d && $_->basename =~ /^\d{5}$/ } @{Mojo::File->new($base)->list({dir => 1})};
     }
     my @prefix_keys = sort keys %prefixes;
-    return $job->finish('Done, no job groups and no results present') unless @groups || @prefix_keys;
 
     # round-robin over the groups and prefixes like the daily cleanup does, so a monthly run resumes where the last
     # run stopped
@@ -374,7 +377,8 @@ OpenQA::Task::Job::Crosscheck - Crosscheck the results in the database against t
 L<OpenQA::Task::Job::Crosscheck> registers the C<crosscheck_results_consistency> Minion task. Its parent job
 chunks the job groups and the result prefix directories of the results and the archives into batches. A group
 batch reports jobs whose results are recorded as cleaned but that still have a directory, and jobs whose results
-are recorded as present but that have no directory. A prefix batch reports directories without a job row and
+are recorded as present but that have no directory, and it checks the jobs without a job group through an
+in-memory group row like the daily cleanup does. A prefix batch reports directories without a job row and
 directories that are not the place their job row records. Each phase counts the leftovers it sees under its own
 name, C<prefix_cleaned_with_dir> for the prefix batch, so a directory that both phases see is not counted twice. A
 summary job aggregates the counts of all batches into the note of the parent job and counts a batch that failed or
