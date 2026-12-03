@@ -1223,10 +1223,10 @@ it is active.
 
 ### Job impact assessment configuration
 
-openQA can calculate and visualize the estimated environmental and economic
-impact of job runs. See the [Job Impact Assessment](JobImpact.md#jobimpact) guide for
+openQA can calculate and store the estimated environmental and economic impact
+of job runs. See the [Job Impact Assessment](JobImpact.md#jobimpact) guide for
 detailed calculation formulas, default values, and configuration options for
-`openqa.ini` and `workers.ini`.
+`openqa.ini`.
 
 ### Worker settings
 
