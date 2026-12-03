@@ -9,7 +9,7 @@ use Mojo::File 'path';
 use Mojo::URL;
 use OpenQA::Constants 'DOWNLOAD_PERMISSION';
 use OpenQA::UserAgent;
-use OpenQA::Utils qw(human_readable_size);
+use OpenQA::Utils qw(human_readable_size redact_url_credentials);
 use Time::HiRes 'sleep';
 use Feature::Compat::Try;
 use HTTP::Status qw(:constants);
@@ -67,7 +67,7 @@ sub _remove_tree ($self, $path) {
 sub _download_repo ($self, $url, $target, $options) {
     my $log = $self->log;
     my $name = path($target)->basename;
-    $log->info(qq{Downloading repository "$name" from "$url"});
+    $log->info(qq{Downloading repository "$name" from "} . redact_url_credentials($url) . '"');
 
     my $url_obj = Mojo::URL->new($url);
     my $scheme = $url_obj->scheme // '';
@@ -86,22 +86,46 @@ sub _download_repo ($self, $url, $target, $options) {
     try { $tmp_target->make_path }
     catch ($e) { return (undef, "Unable to create temporary directory $tmp_target: $e") }    # uncoverable statement
 
+    # pass credentials in a file instead of the command line, which every local user can read via
+    # /proc/<pid>/cmdline and which is logged by run_cmd_with_log_return_error
+    my ($user, $password) = split /:/, ($url_obj->userinfo // ''), 2;
+    my $credentials_file;
+    if (defined $password && length $password) {
+        $credentials_file = path($self->tmpdir, ".credentials_${$}_" . int rand 1_000_000);
+        $credentials_file->spew(
+              $scheme eq 'rsync'
+            ? $password
+            : 'machine ' . $url_obj->host . ' login ' . ($user // '') . " password $password\n"
+        );
+        chmod 0600, $credentials_file;
+    }
+
     my $res;
     if ($scheme eq 'rsync') {
-        my $rsync_url = $url =~ m{/$} ? $url : "$url/";
-        my @cmd = (qw(rsync -avH --delete), $rsync_url, $tmp_target->to_string . '/');
-        $res = OpenQA::Utils::run_cmd_with_log_return_error(\@cmd);
-    }
-    else {
-        my $http_url = $url =~ m{/$} ? $url : "$url/";
-        my $cut_dirs = scalar @{$url_obj->path->parts};
+        my $rsync_url = $url_obj->clone->userinfo($user)->to_unsafe_string;
+        $rsync_url =~ s{([^/])$}{$1/};
         my @cmd = (
-            qw(wget --mirror --no-parent --no-host-directories),
-            "--cut-dirs=$cut_dirs", qw(--reject index.html* --directory-prefix),
-            $tmp_target->to_string, $http_url
+            qw(rsync -avH --delete),
+            ($credentials_file ? "--password-file=$credentials_file" : ()),
+            $rsync_url, $tmp_target->to_string . '/'
         );
         $res = OpenQA::Utils::run_cmd_with_log_return_error(\@cmd);
     }
+    else {
+        my $http_url = $url_obj->clone->userinfo(undef)->to_string;
+        $http_url =~ s{([^/])$}{$1/};
+        my $cut_dirs = scalar @{$url_obj->path->parts};
+        my @cmd = (
+            qw(wget --mirror --no-parent --no-host-directories),
+            ($credentials_file ? "--netrc-file=$credentials_file" : ()),
+            "--cut-dirs=$cut_dirs",
+            qw(--reject index.html* --directory-prefix),
+            $tmp_target->to_string,
+            $http_url
+        );
+        $res = OpenQA::Utils::run_cmd_with_log_return_error(\@cmd);
+    }
+    unlink $credentials_file if $credentials_file;
 
     if ($res->{status}) {
         # never replace an already-downloaded repo with an empty result (repo cleared on OBS);

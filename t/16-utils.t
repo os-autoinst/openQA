@@ -573,6 +573,24 @@ subtest 'create downloads list' => sub {
     is_deeply create_downloads_list({REPO_URL => 'http://example.com/repo', REPO => 'repo'}),
       {'http://example.com/repo' => ['foo/bar', '0']},
       'valid download for REPO_URL';
+
+};
+
+subtest 'credentials are redacted in logged commands' => sub {
+    is redact_url_credentials('https://user:pass@example.com/repo'), 'https://user:***@example.com/repo',
+      'password replaced';
+    is redact_url_credentials('rsync://user@example.com/repo'), 'rsync://user@example.com/repo',
+      'user without a password kept';
+    is redact_url_credentials('https://example.com/repo'), 'https://example.com/repo', 'URL without credentials kept';
+    is redact_url_credentials(undef), undef, 'undefined URL kept';
+
+    my @logged;
+    my $log_mock = Test::MockModule->new('OpenQA::Utils');
+    $log_mock->redefine(log_info => sub { push @logged, @_ });
+    run_cmd_with_log_return_error([qw(true https://user:pass@example.com/repo/)]);
+    like join(' ', @logged), qr{Running cmd: true https://user:\*\*\*\@example\.com/repo/},
+      'logged command has the password redacted';
+    unlike join(' ', @logged), qr/pass/, 'password not logged';
 };
 
 subtest 'reserved ports' => sub {
