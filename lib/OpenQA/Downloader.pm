@@ -204,7 +204,7 @@ sub _get ($self, $url, $target, $options) {
 
     $target = path($target);
     my $file = $target->basename;
-    $log->info(qq{Downloading "$file" from "$url"});
+    $log->info(qq{Downloading "$file" from "} . redact_url_credentials($url) . '"');
 
     # Assets might be deleted by a sysadmin
     my $tx = $ua->build_tx(GET => $url);
