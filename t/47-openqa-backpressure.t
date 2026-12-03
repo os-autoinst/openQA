@@ -5,6 +5,7 @@
 use Test::Most;
 use Mojo::Base -signatures;
 use Test::Warnings ':report_warnings';
+use Time::HiRes qw(sleep);
 
 use FindBin;
 use lib "$FindBin::Bin/lib", "$FindBin::Bin/../external/os-autoinst-common/lib";
@@ -69,6 +70,28 @@ subtest 'pause covers the excess over the threshold, capped' => sub {
     is $capped, 5, 'pause capped at the maximum';
     is $rounded, 0.23, 'pause rounded to hundredths of a second';
     is $max_disabled, 0, 'a maximum of 0 disables pacing';
+};
+
+subtest 'a sample older than the maximum age is forgotten' => sub {
+    reset_chunk_write_stats;
+    record_chunk_write(3);
+    sleep 0.05;
+    my $fresh = chunk_write_average(5);
+    my $aged = chunk_write_average(0.01);
+    my $samples = chunk_write_samples;
+    is $fresh, 3, 'a sample within the maximum age is kept';
+    is $aged, undef, 'a sample older than the maximum age is dropped';
+    is $samples, 0, 'the dropped sample is forgotten';
+    my $unset = chunk_write_average;
+    is $unset, undef, 'a reader without a maximum age also sees nothing left';
+};
+
+subtest 'an old sample does not pace anything' => sub {
+    reset_chunk_write_stats;
+    record_chunk_write(30);
+    sleep 0.05;
+    my $pause = chunk_pause(chunk_write_average(0.01), 1, 5);
+    is $pause, 0, 'no pause is derived from load that the process no longer carries';
 };
 
 done_testing;

@@ -832,7 +832,7 @@ sub create_artefact ($self) {
         if (!$last) {
             my $upload_settings = $self->app->config->{uploads};
             $pause = chunk_pause(
-                chunk_write_average(),
+                chunk_write_average($upload_settings->{chunk_pause_max}),
                 $upload_settings->{chunk_write_threshold},
                 $upload_settings->{chunk_pause_max});
         }
