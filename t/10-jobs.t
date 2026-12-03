@@ -1589,7 +1589,6 @@ subtest 'job_impacts table and relationship' => sub {
             carbon_g => 0.5,
             cost_energy => 0.0003,
             cost_hardware => 0.0004,
-            cost_human => undef,
             cost_total => 0.0007,
             currency => 'EUR',
             model_version => 1,
@@ -1598,7 +1597,6 @@ subtest 'job_impacts table and relationship' => sub {
     ok $impact, 'created impact record for job';
     is $impact->job_id, $job->id, 'impact job_id matches job id';
     is $impact->seconds, 120, 'impact seconds stored correctly';
-    is $impact->cost_human, undef, 'cost_human is nullable';
     is_deeply $impact->factors, {pue => 1.5, sources => {pue => 'ini'}}, 'factors inflated to hash';
     ok $impact->t_created, 't_created populated automatically';
     is $job->discard_changes->impact->seconds, 120, 'might_have impact accessor retrieves record';

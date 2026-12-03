@@ -48,10 +48,6 @@ __PACKAGE__->add_columns(
         data_type => 'double precision',
         is_nullable => 0,
     },
-    cost_human => {
-        data_type => 'double precision',
-        is_nullable => 1,
-    },
     cost_total => {
         data_type => 'double precision',
         is_nullable => 0,

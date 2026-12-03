@@ -14,7 +14,6 @@ CREATE TABLE job_impacts (
   carbon_g double precision NOT NULL,
   cost_energy double precision NOT NULL,
   cost_hardware double precision NOT NULL,
-  cost_human double precision,
   cost_total double precision NOT NULL,
   currency text NOT NULL,
   model_version integer NOT NULL,
