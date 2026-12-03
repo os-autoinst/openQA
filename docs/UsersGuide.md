@@ -1853,14 +1853,17 @@ comments in `etc/openqa/openqa.ini` for the settings and their defaults):
 An archive is created on demand by a Minion job and kept for further downloads
 of the same job. The cache is rotated down to the limit times the watermark as
 soon as it exceeds the limit or the file system holding it has less than the
-configured minimum of free space. Because that check cannot see leftovers of
-interrupted creations, the same cleanup also runs at the start of the
-`limit_results_and_logs` Minion job, before that job returns early for
-sufficient free space via `result_cleanup_max_free_percentage`.
+configured minimum of free space. Leftovers of interrupted creations count
+towards that limit and are dropped by the same cleanup. Because that cleanup
+otherwise only runs inside `create_job_archive`, i.e. on a download, it also
+runs at the start of the `limit_results_and_logs` Minion job, before that job
+returns early for sufficient free space via
+`result_cleanup_max_free_percentage`.
 
-Leftovers are removed automatically: a temporary file (`job_<id>.zip.tmp.<hex>`)
-once it is older than a day and no creation holds its lock, and a lock file
-(`job_<id>.zip.lock`) once its archive and temporary file are gone.
+Leftovers are removed automatically once they are older than a day: a temporary
+file (`job_<id>.zip.tmp.<hex>`) as long as no creation holds its lock, and a
+lock file (`job_<id>.zip.lock`) as long as its archive and temporary file are
+gone and no creation holds it.
 
 ### Space-aware cleanup
 
