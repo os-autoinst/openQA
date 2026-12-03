@@ -51,25 +51,28 @@ sub _limit ($job, $args = undef) {
 
     return $job->finish('Previous limit_results_and_logs job is still active')
       unless my $limit_results_and_logs_guard = $app->minion->guard('limit_results_and_logs_task', ONE_DAY);
-    # note: Waiting in this run keeps the cleanup lock held. A retry released it for the whole delay, so archiving
-    #       jobs that started in between took the process lock again and every freed slot was taken immediately.
-    my $process_job_results_guard = $app->minion->guard('process_job_results_task', ONE_DAY);
-    while (!$process_job_results_guard) {
-        log_info 'Waiting for archiving jobs to release the process lock';
-        Time::HiRes::sleep(ONE_MINUTE);
-        $process_job_results_guard = $app->minion->guard('process_job_results_task', ONE_DAY);
-    }
     return $job->finish('Previous limit_screenshots_task job is still active')
       unless my $limit_screenshots_guard = $app->minion->guard('limit_screenshots_task', ONE_DAY);
 
     return undef unless my $limit_guard = acquire_limit_lock_or_retry($job);
 
+    # the storage check only reads 'df' output, so a run that is going to skip must not queue behind archiving jobs
     return undef
       if finish_job_if_storage_usage_below_percentage(
         job => $job,
         setting => 'result_cleanup_max_free_percentage',
         dir => resultdir,
       );
+
+    # note: Waiting in this run keeps the cleanup lock held, so an archiving job that starts in between takes a slot,
+    #       sees the cleanup lock and releases the slot again. A retry released the cleanup lock for the whole delay, so
+    #       those jobs kept archiving and every freed slot was taken before the retry saw the process lock free.
+    my $process_job_results_guard = $app->minion->guard('process_job_results_task', ONE_DAY);
+    while (!$process_job_results_guard) {
+        log_info 'Waiting for archiving jobs to release the process lock';
+        Time::HiRes::sleep(ONE_MINUTE);
+        $process_job_results_guard = $app->minion->guard('process_job_results_task', ONE_DAY);
+    }
 
     try {
         _archive_important_jobs_upfront(
