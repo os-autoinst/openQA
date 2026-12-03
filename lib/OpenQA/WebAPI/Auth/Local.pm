@@ -10,9 +10,22 @@ use Exporter 'import';
 use Mojo::Util qw(encode secure_compare);
 use OpenQA::Log 'log_warning';
 
-our @EXPORT_OK = qw(hash_password verify_password MAX_PASSWORD_BYTES);
+our @EXPORT_OK = qw(hash_password verify_password validate_password MAX_PASSWORD_BYTES);
 
 use constant MAX_PASSWORD_BYTES => 72;
+
+sub validate_password ($password, $username = undef) {
+    return 'Password must be at least 8 characters' if !defined $password || length $password < 8;
+
+    my $bytes = utf8::is_utf8($password) ? encode('UTF-8', $password) : $password;
+    return 'Password must be at most ' . MAX_PASSWORD_BYTES . ' bytes' if length $bytes > MAX_PASSWORD_BYTES;
+
+    return 'Password cannot be whitespace only' if $password =~ /^\s*$/;
+
+    return 'Password cannot match username' if defined $username && $username eq $password;
+
+    return undef;
+}
 
 sub hash_password ($pw) {
     croak 'Password is required' unless $pw;

@@ -6,8 +6,7 @@ use Mojo::Base 'Mojolicious::Controller', -signatures;
 
 use Carp 'croak';
 use Mojo::URL;
-use Mojo::Util 'encode';
-use OpenQA::WebAPI::Auth::Local qw(hash_password verify_password MAX_PASSWORD_BYTES);
+use OpenQA::WebAPI::Auth::Local qw(hash_password verify_password validate_password);
 
 sub _redirect_back ($self) {
     $self->redirect_to($self->url_for('login')->query(return_page => $self->req->url));
@@ -108,23 +107,6 @@ sub response ($self) {
 
 sub test ($self) { $self->render(text => 'You can see this because you are ' . $self->current_user->username) }
 
-sub _validate_password ($self, $password, $username) {
-    return 'Password must be at least 8 characters'
-      if !defined $password || length $password < 8;
-
-    my $bytes = utf8::is_utf8($password) ? encode('UTF-8', $password) : $password;
-    return 'Password must be at most ' . MAX_PASSWORD_BYTES . ' bytes'
-      if length $bytes > MAX_PASSWORD_BYTES;
-
-    return 'Password cannot be whitespace only'
-      if $password =~ /^\s*$/;
-
-    return 'Password cannot match username'
-      if defined $username && $username eq $password;
-
-    return undef;
-}
-
 sub register_form ($self) {
     return $self->_render_forbidden unless $self->_auth_method_is_local;
     return $self->render('main/register');
@@ -140,7 +122,7 @@ sub register ($self) {
     return $self->_render_forbidden('Invalid username')
       if !defined $username || $username !~ /^[A-Za-z0-9_.@+-]{3,64}$/;
 
-    if (my $err = $self->_validate_password($password, $username)) {
+    if (my $err = validate_password($password, $username)) {
         return $self->_render_forbidden($err);
     }
 
@@ -188,7 +170,7 @@ sub password_change ($self) {
     return $self->_render_forbidden('Incorrect current password')
       if !defined $old_password || !verify_password($old_password, $user->password);
 
-    if (my $err = $self->_validate_password($new_password, $user->username)) {
+    if (my $err = validate_password($new_password, $user->username)) {
         return $self->_render_forbidden($err);
     }
 

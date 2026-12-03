@@ -10,7 +10,7 @@ use Test::Warnings ':report_warnings';
 use FindBin;
 use lib "$FindBin::Bin/lib", "$FindBin::Bin/../external/os-autoinst-common/lib";
 use OpenQA::Test::TimeLimit '10';
-use OpenQA::WebAPI::Auth::Local qw(hash_password verify_password);
+use OpenQA::WebAPI::Auth::Local qw(hash_password verify_password validate_password);
 use Test::Output 'combined_like';
 
 my @test_passwords = (
@@ -106,6 +106,17 @@ subtest 'password length is bounded by the bcrypt input limit' => sub {
     throws_ok { hash_password('a' x 73) } qr/at most 72 bytes/, 'hash_password rejects a password beyond 72 bytes';
     throws_ok { hash_password("\x{263a}" x 25) } qr/at most 72 bytes/,
       'hash_password measures the limit in bytes, not characters';
+};
+
+subtest 'validate_password enforces the local password policy' => sub {
+    is validate_password('validpass'), undef, 'accepts a password of 8 characters';
+    is validate_password(undef), 'Password must be at least 8 characters', 'rejects a missing password';
+    is validate_password('short7'), 'Password must be at least 8 characters', 'rejects a password of 7 characters';
+    is validate_password('a' x 73), 'Password must be at most 72 bytes', 'rejects a password beyond 72 bytes';
+    is validate_password("\x{263a}" x 25), 'Password must be at most 72 bytes', 'measures the limit in bytes';
+    is validate_password('        '), 'Password cannot be whitespace only', 'rejects a whitespace-only password';
+    is validate_password('samepass', 'samepass'), 'Password cannot match username',
+      'rejects a password matching the username';
 };
 
 subtest 'unusable crypt output is never persisted as a verifier' => sub {
