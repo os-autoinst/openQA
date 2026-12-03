@@ -5,6 +5,7 @@ package OpenQA::WebAPI;
 use Mojo::Base 'Mojolicious', -signatures;
 
 use OpenQA::Assets;
+use OpenQA::Auth;
 use OpenQA::Schema;
 use OpenQA::Scheduler::DynamicLimit;
 use OpenQA::WebAPI::Plugin::Helpers;
@@ -547,9 +548,24 @@ sub startup ($self) {
     }
 
     OpenQA::Setup::setup_validator_checks($self);
+    my %security = (
+        apiKey => sub ($c, $definition, $scopes, $cb) {
+            return OpenQA::Auth->new->api_auth($c, $definition, $scopes, $cb);
+        },
+        BearerAuth => sub ($c, $definition, $scopes, $cb) {
+            return OpenQA::Auth->new->api_auth($c, $definition, $scopes, $cb);
+        },
+        BasicAuth => sub ($c, $definition, $scopes, $cb) {
+            return OpenQA::Auth->new->api_auth($c, $definition, $scopes, $cb);
+        },
+        CsrfAuth => sub ($c, $definition, $scopes, $cb) {
+            return OpenQA::Auth->new->api_auth($c, $definition, $scopes, $cb);
+        },
+    );
     $self->plugin(
         OpenAPI => {
             url => $self->home->rel_file('public/openapi.yaml'),
+            security => \%security,
         },
     );
 
