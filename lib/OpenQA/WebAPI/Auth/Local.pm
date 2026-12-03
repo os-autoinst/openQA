@@ -49,12 +49,16 @@ sub auth_login ($c) {
         return (manual => 1);
     }
 
+    return (error => 'Bad CSRF token!') unless $c->valid_csrf;
+
     my $username = $c->param('username');
     my $password = $c->param('password');
 
     if ($username && $password) {
         my $user = $c->schema->resultset('Users')->find({username => $username, provider => 'Local'});
-        if ($user && !$user->is_deleted && $user->password && verify_password($password, $user->password)) {
+        my $stored = $user && !$user->is_deleted ? $user->password : undef;
+        my $valid = verify_password($password, $stored // _dummy_hash());
+        if ($user && !$user->is_deleted && $stored && $valid) {
             $c->session->{user} = $user->username;
             return (error => 0);
         }
@@ -62,5 +66,9 @@ sub auth_login ($c) {
 
     return (error => 'Invalid username or password');
 }
+
+my $DUMMY_HASH;
+
+sub _dummy_hash () { $DUMMY_HASH //= hash_password(random_string(32)) }
 
 1;

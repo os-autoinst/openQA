@@ -45,6 +45,8 @@ sub forge_session_for ($username) {
     return $c->csrf_token;
 }
 
+sub csrf_from ($path) { $t->get_ok($path)->tx->res->dom->at('input[name="csrf_token"]')->attr('value') }
+
 subtest 'auth_setup initialization hook' => sub {
     is OpenQA::WebAPI::Auth::Local::auth_setup($t->app), undef,
       'auth_setup executes as a clean no-op hook returning undef';
@@ -75,10 +77,27 @@ subtest 'rejection of invalid credentials on POST request' => sub {
         {desc => 'local user without password hash', form => {username => 'nopasslocal', password => 'anypass'}},
     );
 
+    my $csrf_token = csrf_from('/login');
     for my $case (@invalid_login_cases) {
-        $t->post_ok('/login', form => $case->{form})->status_is(403, "status 403 returned for $case->{desc}")
+        $t->post_ok('/login', form => {%{$case->{form}}, csrf_token => $csrf_token})
+          ->status_is(403, "status 403 returned for $case->{desc}")
           ->content_is('Invalid username or password', "standard error message returned for $case->{desc}");
     }
+};
+
+subtest 'login and registration reject requests without a csrf token' => sub {
+    $t->post_ok('/login', form => {username => 'localuser', password => 'correctpassword'})
+      ->status_is(403, 'login without a csrf token returns status 403')
+      ->content_is('Bad CSRF token!', 'CSRF error message returned for login without a token');
+
+    my $actions
+      = OpenQA::Test::Case::trim_whitespace($t->get_ok('/tests')->tx->res->dom->at('#user-action')->all_text);
+    is $actions, 'Login', 'no session established by a login request without a csrf token';
+
+    $t->post_ok('/register', form => {username => 'csrfless', password => 'validpass123'})
+      ->status_is(403, 'registration without a csrf token returns status 403')
+      ->content_is('Bad CSRF token!', 'CSRF error message returned for registration without a token');
+    ok !$schema->resultset('Users')->find({username => 'csrfless'}), 'no user created without a csrf token';
 };
 
 subtest 'successful login with valid credentials and redirection' => sub {
@@ -106,8 +125,8 @@ subtest 'post-login redirect target is reduced to a same-origin path' => sub {
         form => {
             username => 'localuser',
             password => 'correctpassword',
-            return_page => 'http://evil.example/pwned'
-        }
+            return_page => 'http://evil.example/pwned',
+            csrf_token => csrf_from('/login')}
     )->status_is(302, 'login with external return_page returns redirect status')
       ->header_is(Location => '/pwned', 'external return_page is reduced to its path');
 
@@ -124,7 +143,8 @@ subtest 'session termination on logout' => sub {
           ->all_text);
     is $actions, 'Login', 'user interface shows unauthenticated login link after logout';
 
-    $t->post_ok('/login', form => {username => 'localuser', password => 'correctpassword'})
+    $t->post_ok('/login',
+        form => {username => 'localuser', password => 'correctpassword', csrf_token => csrf_from('/login')})
       ->status_is(302, 'login succeeds again before delete logout check')
       ->header_is(Location => '/', 'login without referer redirects to index page');
 
@@ -215,7 +235,7 @@ subtest 'rejection of invalid registration policy and duplicate username' => sub
     my $policy_username = 'matchinguser';
     for my $case (@invalid_password_policy_cases) {
         my $password = $case->{matches_username} ? $policy_username : $case->{password};
-        my %form = (username => $policy_username);
+        my %form = (username => $policy_username, csrf_token => csrf_from('/register'));
         $form{password} = $password if defined $password;
         $t->post_ok('/register', form => \%form)
           ->status_is(403, "status 403 returned for registration with $case->{desc}")
@@ -223,7 +243,8 @@ subtest 'rejection of invalid registration policy and duplicate username' => sub
     }
 
     for my $case (@invalid_registration_cases) {
-        $t->post_ok('/register', form => $case->{form})->status_is(403, "status 403 returned for $case->{desc}")
+        $t->post_ok('/register', form => {%{$case->{form}}, csrf_token => csrf_from('/register')})
+          ->status_is(403, "status 403 returned for $case->{desc}")
           ->content_like($case->{err}, "expected policy error message for $case->{desc}");
     }
 };
@@ -231,7 +252,8 @@ subtest 'rejection of invalid registration policy and duplicate username' => sub
 subtest 'successful registration of first user as admin and subsequent user as non-admin' => sub {
     $schema->resultset('Users')->search({is_admin => 1})->update({is_admin => 0});
 
-    $t->post_ok('/register', form => {username => 'firstadmin', password => 'secureadminpass'})
+    $t->post_ok('/register',
+        form => {username => 'firstadmin', password => 'secureadminpass', csrf_token => csrf_from('/register')})
       ->status_is(302, 'first user registration returns redirect status')
       ->header_is(Location => '/login', 'successful registration redirects to login');
 
@@ -242,7 +264,8 @@ subtest 'successful registration of first user as admin and subsequent user as n
     is $schema->resultset('AuditEvents')->search({user_id => $first_user->id, event => 'user_register'})->count, 1,
       'audit event user_register recorded for first user';
 
-    $t->post_ok('/register', form => {username => 'regularuser', password => 'regularpass123'})
+    $t->post_ok('/register',
+        form => {username => 'regularuser', password => 'regularpass123', csrf_token => csrf_from('/register')})
       ->status_is(302, 'subsequent user registration returns redirect status')
       ->header_is(Location => '/login', 'subsequent registration redirects to login');
 
@@ -255,7 +278,8 @@ subtest 'successful registration of first user as admin and subsequent user as n
 };
 
 subtest 'registered user authentication and interface state' => sub {
-    $t->post_ok('/login', form => {username => 'regularuser', password => 'regularpass123'})
+    $t->post_ok('/login',
+        form => {username => 'regularuser', password => 'regularpass123', csrf_token => csrf_from('/login')})
       ->status_is(302, 'login with newly registered credentials returns redirect status');
 
     my $actions
@@ -282,7 +306,8 @@ subtest 'password change access controls and form presentation' => sub {
       ->status_is(403, 'POST /password_change forbidden when auth method is not Local');
     $t->app->config->{auth}->{method} = 'Local';
 
-    $t->post_ok('/login', form => {username => 'localuser', password => 'correctpassword'})
+    $t->post_ok('/login',
+        form => {username => 'localuser', password => 'correctpassword', csrf_token => csrf_from('/login')})
       ->status_is(302, 'login as localuser succeeds');
 
     $t->get_ok('/tests')->status_is(200, 'tests page accessible when logged in')
@@ -375,11 +400,13 @@ subtest 'successful password change, credential transition, and audit logging' =
 
     $t->get_ok('/logout')->status_is(302, 'logout succeeds following password change');
 
-    $t->post_ok('/login', form => {username => 'localuser', password => 'correctpassword'})
+    $t->post_ok('/login',
+        form => {username => 'localuser', password => 'correctpassword', csrf_token => csrf_from('/login')})
       ->status_is(403, 'old password no longer accepted for login')
       ->content_is('Invalid username or password', 'standard invalid credentials message returned for old password');
 
-    $t->post_ok('/login', form => {username => 'localuser', password => 'newsecurepass1'})
+    $t->post_ok('/login',
+        form => {username => 'localuser', password => 'newsecurepass1', csrf_token => csrf_from('/login')})
       ->status_is(302, 'login with new password returns redirect status')
       ->header_is(Location => '/', 'login with new password redirects to home page');
 
@@ -414,7 +441,8 @@ subtest 'account deletion access controls and non-local account guard' => sub {
       ->status_is(403, 'POST /delete_account forbidden when auth method is not Local');
     $t->app->config->{auth}->{method} = 'Local';
 
-    $t->post_ok('/login', form => {username => 'localuser', password => 'newsecurepass1'})
+    $t->post_ok('/login',
+        form => {username => 'localuser', password => 'newsecurepass1', csrf_token => csrf_from('/login')})
       ->status_is(302, 'login as localuser succeeds before CSRF check');
 
     $t->post_ok('/delete_account')->status_is(403, 'POST /delete_account without CSRF token returns 403')
@@ -450,7 +478,8 @@ subtest 'successful self-deletion of local user account' => sub {
     );
     my $del_id = $user_to_delete->id;
 
-    $t->post_ok('/login', form => {username => 'selfdeleteuser', password => 'selfdelpass123'})
+    $t->post_ok('/login',
+        form => {username => 'selfdeleteuser', password => 'selfdelpass123', csrf_token => csrf_from('/login')})
       ->status_is(302, 'login as selfdeleteuser returns redirect status');
 
     my $csrf_token = $t->get_ok('/password_change')->status_is(200, 'password change page accessible')
@@ -478,11 +507,13 @@ subtest 'successful self-deletion of local user account' => sub {
           ->all_text);
     is $actions, 'Login', 'user interface confirms session was invalidated and user is unauthenticated';
 
-    $t->post_ok('/login', form => {username => 'selfdeleteuser', password => 'selfdelpass123'})
+    $t->post_ok('/login',
+        form => {username => 'selfdeleteuser', password => 'selfdelpass123', csrf_token => csrf_from('/login')})
       ->status_is(403, 'login with original username of deleted account is rejected')
       ->content_is('Invalid username or password', 'expected authentication failure error for original username');
 
-    $t->post_ok('/login', form => {username => "deleted-user-$del_id", password => 'selfdelpass123'})
+    $t->post_ok('/login',
+        form => {username => "deleted-user-$del_id", password => 'selfdelpass123', csrf_token => csrf_from('/login')})
       ->status_is(403, 'login with anonymized username is rejected')
       ->content_is('Invalid username or password', 'expected authentication failure error for anonymized username');
 };
@@ -502,7 +533,8 @@ subtest 'admin user deletion access controls and system user guard' => sub {
       ->status_is(302, 'unauthenticated admin delete request redirects to login')
       ->header_like(Location => qr{^/login\?return_page=}, 'redirect target points to login');
 
-    $t->post_ok('/login', form => {username => 'regularuser', password => 'regularpass123'})
+    $t->post_ok('/login',
+        form => {username => 'regularuser', password => 'regularpass123', csrf_token => csrf_from('/login')})
       ->status_is(302, 'login as regular non-admin user succeeds');
 
     my $reg_csrf = $t->get_ok('/password_change')->tx->res->dom->at('input[name="csrf_token"]')->attr('value');
@@ -511,7 +543,8 @@ subtest 'admin user deletion access controls and system user guard' => sub {
 
     $t->get_ok('/logout')->status_is(302, 'logout from regular user succeeds');
 
-    $t->post_ok('/login', form => {username => 'firstadmin', password => 'secureadminpass'})
+    $t->post_ok('/login',
+        form => {username => 'firstadmin', password => 'secureadminpass', csrf_token => csrf_from('/login')})
       ->status_is(302, 'login as admin succeeds');
 
     my $admin_csrf = $t->get_ok('/admin/users')->status_is(200, 'admin users page accessible')
@@ -584,11 +617,13 @@ subtest 'admin deleting another user account' => sub {
 
     $t->get_ok('/logout')->status_is(302, 'admin logout succeeds');
 
-    $t->post_ok('/login', form => {username => 'admintargetuser', password => 'targetsecret1'})
+    $t->post_ok('/login',
+        form => {username => 'admintargetuser', password => 'targetsecret1', csrf_token => csrf_from('/login')})
       ->status_is(403, 'login with deleted user username rejected')
       ->content_is('Invalid username or password', 'authentication failure message');
 
-    $t->post_ok('/login', form => {username => "deleted-user-$target_id", password => 'targetsecret1'})
+    $t->post_ok('/login',
+        form => {username => "deleted-user-$target_id", password => 'targetsecret1', csrf_token => csrf_from('/login')})
       ->status_is(403, 'login with anonymized username rejected')
       ->content_is('Invalid username or password', 'authentication failure message');
 };
@@ -602,7 +637,8 @@ subtest 'admin managing local user roles and permissions' => sub {
     );
     my $user_id = $manage_user->id;
 
-    $t->post_ok('/login', form => {username => 'regularuser', password => 'regularpass123'})
+    $t->post_ok('/login',
+        form => {username => 'regularuser', password => 'regularpass123', csrf_token => csrf_from('/login')})
       ->status_is(302, 'login as regular non-admin user succeeds');
 
     my $reg_csrf = $t->get_ok('/password_change')->tx->res->dom->at('input[name="csrf_token"]')->attr('value');
@@ -611,7 +647,8 @@ subtest 'admin managing local user roles and permissions' => sub {
 
     $t->get_ok('/logout')->status_is(302, 'logout from regular user succeeds');
 
-    $t->post_ok('/login', form => {username => 'firstadmin', password => 'secureadminpass'})
+    $t->post_ok('/login',
+        form => {username => 'firstadmin', password => 'secureadminpass', csrf_token => csrf_from('/login')})
       ->status_is(302, 'login as admin succeeds');
 
     my $admin_csrf = $t->get_ok('/admin/users')->status_is(200, 'admin users page accessible')

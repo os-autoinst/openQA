@@ -129,6 +129,7 @@ sub register_form ($self) {
 
 sub register ($self) {
     return $self->_render_forbidden unless $self->_auth_method_is_local;
+    return undef unless $self->_check_csrf_token;
 
     my $username = $self->param('username');
     my $password = $self->param('password');
