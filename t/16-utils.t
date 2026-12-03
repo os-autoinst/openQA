@@ -595,6 +595,15 @@ subtest 'create downloads list' => sub {
       {'http://example.com/repo' => ['foo/bar', '0']},
       'valid download for REPO_URL';
 
+    my $existing_tempdir = tempdir;
+    my $existing = $existing_tempdir->child('existing');
+    $existing->spurt('existing');
+    $utils_mocked->redefine(locate_asset => $existing->to_string);
+    is_deeply create_downloads_list({ISO_URL => 'test', ISO => 'test'}), {},
+      'existing ISO asset is not downloaded again';
+    is_deeply create_downloads_list({REPO_URL => 'http://example.com/repo', REPO => 'repo'}),
+      {'http://example.com/repo' => [$existing->to_string, '0']},
+      'existing repo directory is scheduled for a re-sync';
 };
 
 subtest 'credentials are redacted in logged commands' => sub {
