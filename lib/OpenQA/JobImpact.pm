@@ -5,9 +5,7 @@ package OpenQA::JobImpact;
 use Mojo::Base -strict, -signatures;
 
 use Exporter 'import';
-use POSIX qw(floor);
 use Scalar::Util 'looks_like_number';
-use OpenQA::Constants qw(DEFAULT_MAX_JOB_TIME DEFAULT_TIMEOUT_SCALE);
 use OpenQA::Setup;
 
 our @EXPORT_OK = qw(
@@ -15,10 +13,6 @@ our @EXPORT_OK = qw(
   resources
   power_w
   assess
-  upper_bound_seconds
-  format_estimate
-  format_cost
-  format_carbon
 );
 
 sub _is_valid_factor_value ($key, $val) {
@@ -158,72 +152,6 @@ sub assess (%args) {
         },
         model_version => $model_version + 0,
     };
-}
-
-sub upper_bound_seconds ($settings = {}) {
-    $settings //= {};
-    my $max_job_time = $settings->{MAX_JOB_TIME};
-    $max_job_time = DEFAULT_MAX_JOB_TIME
-      if !defined $max_job_time || !looks_like_number $max_job_time || $max_job_time <= 0;
-    my $scale = $settings->{TIMEOUT_SCALE};
-    $scale = DEFAULT_TIMEOUT_SCALE if !defined $scale || !looks_like_number $scale || $scale <= 0;
-    return $max_job_time * $scale;
-}
-
-sub _round_sig_digits ($val, $sig_digits = 2) {
-    return '0' if !defined $val || $val == 0;
-    my $sign = $val < 0 ? '-' : '';
-    $val = abs $val;
-
-    my $exp = floor(log($val) / log 10);
-    my $decimals = $sig_digits - 1 - $exp;
-    if ($decimals > 0) {
-        my $res = sprintf '%.*f', $decimals, $val;
-        if ($res >= 10**($exp + 1)) {
-            $decimals--;
-            $res = $decimals > 0 ? (sprintf '%.*f', $decimals, $val) : (sprintf '%.0f', $val);
-        }
-        return "$sign$res";
-    }
-    else {
-        my $scale = 10**(-$decimals);
-        my $scaled = sprintf '%.0f', $val / $scale;
-        my $res = sprintf '%.0f', $scaled * $scale;
-        return "$sign$res";
-    }
-}
-
-sub format_cost ($cost, $currency_symbol = '€') {
-    return undef if !defined $cost || !looks_like_number $cost;
-    $currency_symbol //= '€';
-    return '≈ ' . _round_sig_digits($cost, 2) . " $currency_symbol";
-}
-
-sub format_carbon ($carbon_g) {
-    return undef if !defined $carbon_g || !looks_like_number $carbon_g;
-    if ($carbon_g >= 1000) {
-        return '≈ ' . _round_sig_digits($carbon_g / 1000, 2) . ' kg CO₂e';
-    }
-    return '≈ ' . _round_sig_digits($carbon_g, 2) . ' g CO₂e';
-}
-
-sub format_estimate ($assessment, $currency_symbol = '€') {
-    return undef unless defined $assessment;
-    if (!ref $assessment) {
-        return format_cost($assessment, $currency_symbol) if looks_like_number $assessment;
-        return undef;
-    }
-    my $cost = $assessment->{cost};
-    my $cost_val = ref $cost eq 'HASH' ? $cost->{total} : $cost;
-    my $carbon_val = $assessment->{carbon_g};
-
-    my $formatted_cost = defined $cost_val ? format_cost($cost_val, $currency_symbol) : undef;
-    my $formatted_carbon = defined $carbon_val ? format_carbon($carbon_val) : undef;
-
-    if (defined $formatted_cost && defined $formatted_carbon) {
-        return "$formatted_cost · $formatted_carbon";
-    }
-    return $formatted_cost // $formatted_carbon;
 }
 
 1;
