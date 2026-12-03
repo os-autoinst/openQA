@@ -25,7 +25,7 @@ use Test::Warnings ':report_warnings';
 setup_fullstack_temp_dir('crosscheck');
 path(prjdir(), 'db')->make_path->child('db.lock')->spew('');
 my $cache_file_path = path(prjdir(), 'webui', 'cache', 'crosscheck-status.json');
-my $new_cache_file_path = "$cache_file_path.new";
+my $new_cache_file_path = "$cache_file_path.new.$$";
 
 my $schema = OpenQA::Test::Database->new->create();
 my $t = Test::Mojo->new('OpenQA::WebAPI');
