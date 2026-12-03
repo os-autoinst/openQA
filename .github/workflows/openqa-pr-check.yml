@@ -80,7 +80,7 @@ jobs:
             exit 1
           fi
           build=$(printf '%s' "$api_output" | jq -r '[ .build_results[] | select(.tag.description=="published") | .build ][0] // empty')
-          test -n "$build" || { echo "Error: no published build in job group $OPENQA_GROUP_ID"; exit 1; }
+          [[ -n "$build" ]] || { echo "Error: no published build in job group $OPENQA_GROUP_ID"; exit 1; }
           echo "build=$build" >> "$GITHUB_OUTPUT"
       - name: Link to test result overview page
         run: |
