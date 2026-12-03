@@ -386,6 +386,8 @@ subtest 'password change access controls and form presentation' => sub {
         'delete account form contains csrf token field')
       ->element_exists('form[action="/delete_account"] input[type="submit"][value="Delete account"]',
         'delete account submit button exists');
+    like $t->tx->res->dom->at('form[action="/delete_account"] input[type="submit"]')->attr('onclick'),
+      qr/confirm\(/, 'delete account button asks for confirmation before submitting';
 };
 
 subtest 'password change validation and CSRF enforcement' => sub {
