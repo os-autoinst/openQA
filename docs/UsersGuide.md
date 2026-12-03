@@ -1862,9 +1862,11 @@ slots. It only reports and never deletes anything. Enabling `crosscheck = 1` in
 the `[cleanup]` section of the web UI configuration makes
 `openqa-enqueue-result-crosscheck.timer` enqueue it. The timer ticks daily and
 enqueues a run only when the last run that crosschecked started more than
-`crosscheck_interval_days` days ago (default 30, zero means every tick). A run
-that finds the daily cleanup still running records no run time and retries the
-parent a few hours later the same day instead of skipping the day.
+`crosscheck_interval_days` days ago (default 30, zero means every tick). The
+start of that run is kept as `last_run` in `crosscheck-status.json` next to the
+cursors, so the interval does not shrink to Minion's job retention. A run that
+finds the daily cleanup still running records no run time and retries the parent
+a few hours later the same day instead of skipping the day.
 
 ### Automatic archiving of old jobs
 
