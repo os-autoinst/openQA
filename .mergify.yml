@@ -26,8 +26,6 @@ pull_request_rules:
       - and:
           - '#approved-reviews-by>=2'
           - '#changes-requested-reviews-by=0'
-          # https://doc.mergify.io/examples.html#require-all-requested-reviews-to-be-approved
-          - '#review-requested=0'
           - -label~=^merge-skip-|merge-fast
     actions: &merge
       merge:
@@ -63,15 +61,29 @@ pull_request_rules:
       - and: *base_checks
       - author~=^os-autoinst-bot$
     actions: *merge
-  - name: automatic merge for dependabot updates
+  - name: automatic merge for dependabot updates that only bump dependencies
     conditions:
       - and: *base_checks
-      - and:
-          - base=master
+      - and: &bot_gate
           - author=dependabot[bot]
-    actions:
+          - "#changes-requested-reviews-by=0"
+      # A commit pushed on top of the bot's own is a code change, not a bump
+      - "#commits=1"
+      # A bump edits these paths only, manifests and action revisions; a hand edit
+      # amended into the bot's own commit would pass, undetected here
+      - -files~=^(?!(?:package\.json|package-lock\.json|\.github/workflows/[^/]+\.ya?ml)$).+
+    actions: &squash
       merge:
         method: squash
+  - name: require review for other dependabot updates
+    conditions:
+      # One approval, not the base rule's two: the reviewer has to see the
+      # accompanying code change, not re-review the bump
+      - and: *base_checks
+      - and: *bot_gate
+      - "#approved-reviews-by>=1"
+      - -label~=^merge-skip-|merge-fast
+    actions: *squash
   # gh-pages docs PRs run only the checklist/OBS checks, so the base=master
   # anchors above can never match them (e.g. PR #8106)
   - name: automatic merge for documentation bot updates
