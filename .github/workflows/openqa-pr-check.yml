@@ -37,36 +37,21 @@ jobs:
       OPENQA_GROUP_ID: ${{ secrets.OPENQA_GROUP_ID || '1' }}
       BUILD: PR-${{ github.event.pull_request.number || inputs.pr_number }}
     steps:
+      - name: Check out the base branch scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          sparse-checkout: tools
+          persist-credentials: false
       - name: Validate environment
-        run: |
-          if ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
-            echo "Error: PR number must be numeric, got '$PR_NUMBER'"
-            exit 1
-          fi
-          if [[ -z "$OPENQA_API_KEY" || -z "$OPENQA_API_SECRET" ]]; then
-            echo "::error::OPENQA_API_KEY or OPENQA_API_SECRET not set in secrets."
-            exit 1
-          fi
+        run: tools/openqa_pr_check validate-env
       - name: Determine PR git source
         id: pr_source
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_CLONE_URL: ${{ github.event.pull_request.head.repo.clone_url }}
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
-        run: |
-          if [[ -n "$HEAD_CLONE_URL" ]]; then
-            git_url="$HEAD_CLONE_URL#$HEAD_REF"
-          else
-            pr_data=$(curl -sSfL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/${{ github.repository }}/pulls/${PR_NUMBER}")
-            clone_url=$(echo "$pr_data" | jq -r .head.repo.clone_url)
-            ref=$(echo "$pr_data" | jq -r .head.ref)
-            git_url="${clone_url}#${ref}"
-          fi
-          if [[ -z "$git_url" || "$git_url" == null#* || "$git_url" == *'#null' ]]; then
-            echo "Error: Could not determine git URL for PR $PR_NUMBER"
-            exit 1
-          fi
-          echo "git_url=$git_url" >> "$GITHUB_OUTPUT"
+        run: tools/openqa_pr_check git-url >> "$GITHUB_OUTPUT"
       - name: Fetch scenario definitions
         run: >-
           curl -sSfL
@@ -74,20 +59,9 @@ jobs:
           -o scenario-definitions.yaml
       - name: Get latest build
         id: latest_build
-        run: |
-          if ! api_output=$(openqa-cli api --host "$OPENQA_HOST" "job_groups/$OPENQA_GROUP_ID/build_results" only_tagged=1); then
-            echo "::error::Querying job group $OPENQA_GROUP_ID on $OPENQA_HOST failed"
-            exit 1
-          fi
-          build=$(printf '%s' "$api_output" | jq -r '[ .build_results[] | select(.tag.description=="published") | .build ][0] // empty')
-          [[ -n "$build" ]] || { echo "Error: no published build in job group $OPENQA_GROUP_ID"; exit 1; }
-          echo "build=$build" >> "$GITHUB_OUTPUT"
+        run: tools/openqa_pr_check latest-build >> "$GITHUB_OUTPUT"
       - name: Link to test result overview page
-        run: |
-          overview_url="$OPENQA_HOST/tests/overview?flavor=dev&build=$BUILD"
-          echo "Overview URL: $overview_url"
-          echo "### openQA-in-openQA Test Run" >> "$GITHUB_STEP_SUMMARY"
-          echo "[$BUILD Overview]($overview_url)" >> "$GITHUB_STEP_SUMMARY"
+        run: tools/openqa_pr_check summary >> "$GITHUB_STEP_SUMMARY"
       - name: Trigger and monitor openQA test
         env:
           OPENQA_GIT_URL: ${{ steps.pr_source.outputs.git_url }}
