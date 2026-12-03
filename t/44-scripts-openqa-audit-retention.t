@@ -79,6 +79,25 @@ my $group_with_forever_logs = $groups->create(
         keep_logs_in_days => 0,
         keep_important_logs_in_days => 30,
     });
+my $group_with_forever_results = $groups->create(
+    {
+        name => 'group keeping results forever with important result limit',
+        keep_logs_in_days => 10,
+        keep_results_in_days => 0,
+        keep_important_results_in_days => 180,
+        keep_jobs_in_days => 0,
+        keep_important_jobs_in_days => 0,
+    });
+my $group_with_forever_important_limits = $groups->create(
+    {
+        name => 'group keeping every important limit in a category that does not run',
+        keep_logs_in_days => 0,
+        keep_important_logs_in_days => 30,
+        keep_results_in_days => 0,
+        keep_important_results_in_days => 0,
+        keep_jobs_in_days => 0,
+        keep_important_jobs_in_days => 0,
+    });
 my $group_with_effective_limits = $groups->create(
     {
         name => 'group with all limits taking effect',
@@ -202,6 +221,12 @@ subtest 'a forever non-important limit disables the important limit of its categ
     is_deeply ineffective_of($records, 'group keeping logs forever with important log limit'),
       [qw(keep_important_logs_in_days keep_important_results_in_days keep_logs_in_days)],
       'the important log limit never applies when logs never expire';
+    is_deeply ineffective_of($records, 'group keeping results forever with important result limit'),
+      [qw(keep_important_results_in_days)],
+      'the important result limit never applies when results never expire';
+    is_deeply ineffective_of($records, 'group keeping every important limit in a category that does not run'),
+      [qw(keep_important_logs_in_days)],
+      'the important log limit never applies when logs never expire even without a bounded earlier deadline';
 };
 
 subtest 'every taking effect limit leaves the ineffective list empty' => sub {

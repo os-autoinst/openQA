@@ -42,16 +42,18 @@ or unset never expires and therefore governs only when no earlier step expires.
 A category whose non-important value never expires does not run at all, which
 C<OpenQA::Schema::Result::JobGroups::_find_expired_jobs> implements with an
 early return, so the important value of that category never applies either:
-C<keep_jobs_in_days=0> also disables C<keep_important_jobs_in_days>.
+C<keep_jobs_in_days=0> also disables C<keep_important_jobs_in_days>,
+C<keep_results_in_days=0> also disables C<keep_important_results_in_days> and
+C<keep_logs_in_days=0> also disables C<keep_important_logs_in_days>.
 
 Each group reports the settings that never take effect as C<ineffective> and a
-C<forever> list with the settings that never expire. Reported as ineffective
-are C<keep_important_jobs_in_days> when the jobs cleanup does not run at all,
-C<keep_results_in_days> when it is not shorter than C<keep_jobs_in_days>,
-C<keep_important_results_in_days> when it is not shorter than the important jobs
-deadline, C<keep_logs_in_days> when it is not shorter than both the result and
-the job deadline and C<keep_important_logs_in_days> when it is not shorter than
-both important deadlines before it.
+C<forever> list with the settings that never expire. Reported as ineffective is
+every C<keep_important_*> limit of a category whose cleanup does not run at all,
+and C<keep_important_results_in_days> when it is not shorter than the important
+jobs deadline, C<keep_important_logs_in_days> when it is not shorter than both
+important deadlines before it, C<keep_results_in_days> when it is not shorter
+than C<keep_jobs_in_days> and C<keep_logs_in_days> when it is not shorter than
+both the result and the job deadline.
 
 The script only reads from the database and issues no writes.
 
@@ -112,6 +114,7 @@ my @SETTINGS = qw(
 my @JOBS_SETTINGS = qw(keep_jobs_in_days keep_important_jobs_in_days);
 my @RESULTS_SETTINGS = qw(keep_results_in_days keep_important_results_in_days);
 my @LOGS_SETTINGS = qw(keep_logs_in_days keep_important_logs_in_days);
+my @IMPORTANT_SETTINGS = qw(keep_important_logs_in_days keep_important_results_in_days keep_important_jobs_in_days);
 my %CONFIG_SETTING = (
     keep_logs_in_days => 'log_storage_duration',
     keep_important_logs_in_days => 'important_log_storage_duration',
@@ -179,18 +182,17 @@ sub classify ($record) {
     my $deadline = deadlines($value);
     $record->{forever} = [grep { is_forever($value->{$_}) } @SETTINGS];
 
-    # important builds are only deleted by their own deadline, so keep_important_jobs_in_days
-    # applies as soon as the jobs cleanup runs at all
+    # an important limit applies only while its category runs, so it never applies when that
+    # category has no deadline at all
     my %ineffective;
-    $ineffective{keep_important_jobs_in_days}
-      = !defined $deadline->{keep_important_jobs_in_days} && !is_forever($value->{keep_important_jobs_in_days});
+    $ineffective{$_} = !defined $deadline->{$_} && !is_forever($value->{$_}) for @IMPORTANT_SETTINGS;
     $ineffective{keep_results_in_days}
       = !governs($deadline->{keep_results_in_days}, $deadline->{keep_jobs_in_days});
     $ineffective{keep_important_results_in_days}
-      = !governs($deadline->{keep_important_results_in_days}, $deadline->{keep_important_jobs_in_days});
+      ||= !governs($deadline->{keep_important_results_in_days}, $deadline->{keep_important_jobs_in_days});
     $ineffective{keep_logs_in_days}
       = !governs($deadline->{keep_logs_in_days}, $deadline->{keep_jobs_in_days}, $deadline->{keep_results_in_days});
-    $ineffective{keep_important_logs_in_days} = !governs(
+    $ineffective{keep_important_logs_in_days} ||= !governs(
         $deadline->{keep_important_logs_in_days},
         $deadline->{keep_important_jobs_in_days},
         $deadline->{keep_important_results_in_days});
