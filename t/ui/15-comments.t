@@ -318,8 +318,6 @@ subtest 'commenting in test results including labels' => sub {
                 state => DONE,
                 result => PARALLEL_FAILED,
                 TEST => 'parallel_job',
-                t_finished => '2020-01-01 00:00:00',
-                t_started => '2020-01-01 00:00:00',
             });
         my $urls = <<"EOM";
 Can you see status circles after the URLs?
