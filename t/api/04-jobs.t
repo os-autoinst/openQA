@@ -14,6 +14,7 @@ use Test::Mojo;
 use Test::Output;
 use Test::Warnings ':report_warnings';
 use Test::MockModule;
+use Time::HiRes qw(sleep);
 use OpenQA::Test::TimeLimit '30';
 use OpenQA::Test::Utils 'mock_io_loop';
 use OpenQA::App;
@@ -618,6 +619,23 @@ subtest 'pause hint for slow chunk writes' => sub {
             $_->content(\undef);
         });
     ok -s "$tempdir/openqa/share/factory/hdd/paused.qcow2", 'asset uploaded completely';
+};
+
+subtest 'samples of an earlier upload do not pace a new one' => sub {
+    local $t->app->config->{uploads}{chunk_write_threshold} = 0.0001;
+    local $t->app->config->{uploads}{chunk_pause_max} = 0.5;
+    local $t->app->config->{uploads}{chunk_write_max_age} = 0.05;
+    reset_chunk_write_stats;
+    record_chunk_write(1);
+    sleep 0.2;
+    my $piece = OpenQA::File->new(file => Mojo::File->new($filename))->split($chunk_size)->first;
+    $piece->prepare;
+    my $chunk_asset = Mojo::Asset::Memory->new->add_chunk($piece->serialize);
+    $t->post_ok('/api/v1/jobs/99963/artefact' => form =>
+          {file => {file => $chunk_asset, filename => 'aged.qcow2'}, asset => 'public'})->status_is(200);
+    my $pause = $t->tx->res->json->{pause};
+    ok !$pause, 'no pause hinted from a sample older than the configured age';
+    is chunk_write_samples, 1, 'the aged sample is dropped before the new one is recorded';
 };
 
 subtest 'Test failure - if chunks are broken' => sub {

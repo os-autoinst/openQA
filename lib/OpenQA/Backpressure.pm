@@ -49,7 +49,8 @@ different prefork children, so one upload sees a varying hint.
 
 The average has no meaning once the process has been idle long enough for a
 previous upload to be unrelated, so a reader that passes a maximum age gets
-undef and forgets the samples instead of pacing on stale load.
+undef and forgets the samples instead of pacing on stale load. A caller that
+records right after reading must read first, or the new sample hides the age.
 
 Recording is always on and cheap; the value is only consumed once a threshold is
 configured, so this measures first and paces later.

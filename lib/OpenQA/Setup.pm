@@ -190,6 +190,7 @@ sub default_config () {
         uploads => {
             chunk_write_threshold => 0,
             chunk_pause_max => 5,
+            chunk_write_max_age => 300,
         },
         logging => {
             level => undef,

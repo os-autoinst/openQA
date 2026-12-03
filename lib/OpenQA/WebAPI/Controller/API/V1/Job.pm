@@ -770,7 +770,9 @@ C<{status =E<gt> 'ok'}> and, when the process average chunk write time exceeds
 C<[uploads] chunk_write_threshold>, an additional C<pause> in seconds that the
 worker is expected to wait before its next chunk. The average only covers the
 receipt and write of one chunk, so the digest and move that the last chunk
-additionally triggers do not distort it.
+additionally triggers do not distort it. Durations older than
+C<[uploads] chunk_write_max_age> are dropped before the new one is folded in, so a
+process that has been idle does not pace a new upload on an earlier one.
 
 =back
 
@@ -825,17 +827,16 @@ sub create_artefact ($self) {
             $self->app->log->debug($error);
             return $self->render(json => {error => "Failed receiving asset: $error"}, status => 500);
         }
+        my $upload_settings = $self->app->config->{uploads};
+        # read before recording: folding the new sample in first would reset the age to
+        # microseconds, so an idle process would never drop the samples of an earlier upload
+        my $average = chunk_write_average($upload_settings->{chunk_write_max_age});
         record_chunk_write($write_seconds) if defined $write_seconds;
         my $assets = $schema->resultset('Assets');
         $assets->register($type, $fname, {scope => $scope, created_by => $job, refresh_size => 1}) if $last;
         my $pause = 0;
-        if (!$last) {
-            my $upload_settings = $self->app->config->{uploads};
-            $pause = chunk_pause(
-                chunk_write_average($upload_settings->{chunk_pause_max}),
-                $upload_settings->{chunk_write_threshold},
-                $upload_settings->{chunk_pause_max});
-        }
+        $pause = chunk_pause($average, $upload_settings->{chunk_write_threshold}, $upload_settings->{chunk_pause_max})
+          unless $last;
         return $self->render(json => {status => 'ok', ($pause ? (pause => $pause) : ())});
     }
     $job->create_artefact($validation->param('file'), $self->param('ulog'));

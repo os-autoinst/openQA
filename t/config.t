@@ -46,6 +46,7 @@ subtest 'Test configuration default modes' => sub {
     is length($config->{_openid_secret}), 16, 'config has openid_secret';
     is $config->{uploads}->{chunk_write_threshold}, 0, 'chunk upload pacing is disabled by default';
     is $config->{uploads}->{chunk_pause_max}, 5, 'chunk upload pause is capped by default';
+    is $config->{uploads}->{chunk_write_max_age}, 300, 'chunk write samples age out by default';
     my $test_config = dclone(OpenQA::Setup::default_config());
     my $scheduler_config = $test_config->{scheduler};
     # apply transformations done in read_config
