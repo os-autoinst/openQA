@@ -27,8 +27,8 @@ use constant TASK_TTL => 7 * ONE_DAY;
 use constant GUARD_NAME => 'crosscheck_results_task';
 use constant CLEANUP_TASK => 'limit_results_and_logs';
 use constant ARCHIVE_TASK => 'archive_job_results';
-# the archive guard allows five concurrent jobs, so this bound never truncates the lookup
-use constant IN_FLIGHT_JOBS_LIMIT => 1000;
+# the archive guard caps how many jobs run at once, not how many queue up, so the in-flight jobs are paged
+use constant IN_FLIGHT_JOBS_PAGE_SIZE => 1000;
 # jobs without a job group are checked through an in-memory group row that the parent passes as this id
 use constant NO_GROUP_ID => 0;
 # the daily cleanup and the crosscheck both tick daily without a delay, so a colliding run comes back later
@@ -174,16 +174,31 @@ sub _groups ($job, $args) {
     return $job->finish(\%counts);
 }
 
+# archiving records a job as archived before it removes the source tree and creates the copy before it records the
+# job, so a job with an archive job in flight is in transition and not a mismatch. The daily cleanup enqueues one
+# archive job per preserved job without a bound, so the listing is read page by page like the job rows.
+sub _archiving_jobs ($minion, $page_size) {
+    my %archiving;
+    my $before;
+    while (1) {
+        my $jobs = $minion->backend->list_jobs(0, $page_size,
+            {tasks => [ARCHIVE_TASK], states => [qw(inactive active)], before => $before})->{jobs};
+        last unless @$jobs;
+        $archiving{$_->{args}[0] // ''} = 1 for @$jobs;
+        $before = $jobs->[-1]{id};
+        last if @$jobs < $page_size;
+    }
+    return \%archiving;
+}
+
 sub _prefixes ($job, $args) {
     my $ensure_task_retry_on_termination_signal_guard = OpenQA::Task::SignalGuard->new($job);
     return $job->retry({delay => ONE_MINUTE})
       unless my $crosscheck_guard = $job->app->minion->guard(GUARD_NAME, ONE_DAY);
 
-    # archiving records a job as archived before it removes the source tree and creates the copy before it records
-    # the job, so a job with an archive job in flight is in transition and not a mismatch
-    my %archiving = map { ($_->{args}[0] // '') => 1 } @{
-        $job->app->minion->backend->list_jobs(0, IN_FLIGHT_JOBS_LIMIT,
-            {tasks => [ARCHIVE_TASK], states => [qw(inactive active)]})->{jobs}};
+    my $page_size = $args->{jobs_page_size} // $job->app->config->{misc_limits}->{crosscheck_jobs_page_size}
+      // DEFAULT_JOBS_PAGE_SIZE;
+    my $archiving = _archiving_jobs($job->app->minion, $page_size);
     my %counts = (
         entries_scanned => 0,
         prefixes_checked => 0,
@@ -221,11 +236,11 @@ sub _prefixes ($job, $args) {
                   = (prefix_cleaned_with_dir => ' is recorded as cleaned, but the directory still exists');
             }
             elsif ($row->archived && !$in_archive) {
-                next if $archiving{$id};
+                next if $archiving->{$id};
                 ($counter, $why) = (archived_with_dir => ' is archived, but the directory is in the results tree');
             }
             elsif (!$row->archived && $in_archive) {
-                next if $archiving{$id};
+                next if $archiving->{$id};
                 ($counter, $why) = (archived_copy => ' has results in the results tree, but the directory is archived');
             }
             else {
@@ -396,7 +411,8 @@ expired before noting its counts as C<batches_without_counts>. It is a read-only
 deleted or repaired.
 
 The number of job groups and prefixes per batch is read from C<[misc_limits] crosscheck_groups_per_batch> and
-C<crosscheck_prefixes_per_batch>, the number of job rows read at once from C<crosscheck_jobs_page_size>. A batch
+C<crosscheck_prefixes_per_batch>, the number of job rows and of in-flight archive jobs read at once from
+C<crosscheck_jobs_page_size>. A batch
 size below one is ignored in favour of the default, so the parent always makes progress.
 
 The function C<enqueue_if_due> is the entry point for the systemd timer: it enqueues a run unless the
