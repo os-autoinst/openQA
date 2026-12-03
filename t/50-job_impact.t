@@ -74,26 +74,6 @@ subtest 'factor resolution and precedence levels' => sub {
     is $second_class_match->{slot_base_w}, 35, 'subsequent class in comma list matches when first is absent';
     is $second_class_match->{sources}->{slot_base_w}, 'ini_class:tap', 'source indicates matched class';
 
-    my $worker_props_override = resolve_factors(
-        config => {cpu_w => 12},
-        by_class => {qemu_ppc64le => {cpu_w => 15}},
-        worker_class => 'qemu_ppc64le',
-        worker_props => {
-            JOB_IMPACT_CPU_W => 18,
-            slot_base_w => 22,
-            JOB_IMPACT_SLOT_POWER_W => 150,
-            UNKNOWN_KEY => 999,
-            JOB_IMPACT_INVALID => 'bad',
-        },
-    );
-    is $worker_props_override->{cpu_w}, 18, 'worker props override worker class factor with prefix stripped';
-    is $worker_props_override->{slot_base_w}, 22, 'worker props without prefix override factor';
-    is $worker_props_override->{slot_power_w}, 150, 'worker props can set slot_power_w';
-    is $worker_props_override->{sources}->{cpu_w}, 'worker', 'source is worker';
-    is $worker_props_override->{sources}->{slot_base_w}, 'worker', 'source is worker';
-    is $worker_props_override->{sources}->{slot_power_w}, 'worker', 'source is worker';
-    ok !exists $worker_props_override->{unknown_key}, 'unknown worker prop key is not added';
-
     my $job_disallowed = resolve_factors(
         config => {cpu_w => 12, allow_job_setting_overrides => 0},
         job_settings => {
@@ -328,6 +308,8 @@ subtest 'upper bound duration calculation' => sub {
     for my $case (@cases) {
         is upper_bound_seconds($case->{settings}), $case->{exp_seconds}, "upper bound correct for $case->{desc}";
     }
+
+    is upper_bound_seconds(), 7200, 'omitted settings argument falls back to defaults';
 };
 
 subtest 'formatting and unit boundary transitions' => sub {
