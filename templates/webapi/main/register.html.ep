@@ -7,7 +7,6 @@
             <div class="card-header">Register</div>
             <div class="card-body">
                 %= form_for 'register' => (method => 'post') => begin
-                    %= csrf_field
                     % if (my $return_page = param('return_page')) {
                         <input type="hidden" name="return_page" value="<%= $return_page %>">
                     % }

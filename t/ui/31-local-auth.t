@@ -61,6 +61,21 @@ subtest 'login form presentation on GET request' => sub {
       ->element_exists('input[type="submit"], button[type="submit"]', 'submit button exists');
 };
 
+subtest 'forms render exactly one csrf token field' => sub {
+    for my $path (qw(/login /register)) {
+        is $t->get_ok($path)->tx->res->dom->find('form input[name="csrf_token"]')->size, 1,
+          "the form on $path contains exactly one csrf token field";
+    }
+
+    forge_session_for('localuser');
+    $t->get_ok('/password_change')->status_is(200, 'password change page accessible with a forged session');
+    for my $action (qw(/password_change /delete_account)) {
+        is $t->tx->res->dom->find(qq{form[action="$action"] input[name="csrf_token"]})->size, 1,
+          "the form posting to $action contains exactly one csrf token field";
+    }
+    $t->get_ok('/logout')->status_is(302, 'logout after checking the csrf token fields succeeds');
+};
+
 subtest 'rejection of invalid credentials on POST request' => sub {
     my @invalid_login_cases = (
         {desc => 'non-existent local user', form => {username => 'nosuchuser', password => 'somepass'}},
