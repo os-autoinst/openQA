@@ -1863,8 +1863,8 @@ the `[cleanup]` section of the web UI configuration makes
 `openqa-enqueue-result-crosscheck.timer` enqueue it. The timer ticks daily and
 enqueues a run only when the last run that crosschecked started more than
 `crosscheck_interval_days` days ago (default 30, zero means every tick). A run
-that finishes without crosschecking, because the daily cleanup was still
-running, does not start the interval, so the check is retried on the next tick.
+that finds the daily cleanup still running records no run time and retries the
+parent a few hours later the same day instead of skipping the day.
 
 ### Automatic archiving of old jobs
 
