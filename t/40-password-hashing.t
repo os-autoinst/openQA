@@ -112,12 +112,13 @@ subtest 'unusable crypt output is never persisted as a verifier' => sub {
     my $mock_local = Test::MockModule->new('OpenQA::WebAPI::Auth::Local');
     $mock_local->redefine(_crypt => sub ($pw, $setting) { '*1' });
 
-    my $err;
+    my ($ok, $err);
     combined_like {
-        eval { hash_password('secret123') };
+        $ok = eval { hash_password('secret123') };
         $err = $@;
     }
     qr/SHA-512 instead/, 'hash_password reports the missing bcrypt support before giving up';
+    ok !$ok, 'hash_password returns nothing when the crypt output is unusable';
     like $err, qr/neither bcrypt nor SHA-512/, 'hash_password croaks instead of persisting a crypt failure marker';
 
     for my $stored ('*0', '*1', '*', 'not_a_hash') {
