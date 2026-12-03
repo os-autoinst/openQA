@@ -1,6 +1,6 @@
 --
 -- Created by SQL::Translator::Producer::PostgreSQL
--- Created on Wed Nov 11 15:28:39 2026
+-- Created on Thu Dec  3 13:53:39 2026
 --
 ;
 --
@@ -304,6 +304,8 @@ CREATE TABLE api_keys (
   user_id bigint NOT NULL,
   t_expiration timestamp,
   comment text DEFAULT '' NOT NULL,
+  is_operator integer DEFAULT 1 NOT NULL,
+  is_admin integer DEFAULT 1 NOT NULL,
   t_created timestamp NOT NULL,
   t_updated timestamp NOT NULL,
   PRIMARY KEY (id),
@@ -506,7 +508,6 @@ CREATE TABLE jobs (
   externally_skipped_module_count integer DEFAULT 0 NOT NULL,
   scheduled_product_id bigint,
   result_size bigint,
-  restart_origin text,
   t_created timestamp NOT NULL,
   t_updated timestamp NOT NULL,
   PRIMARY KEY (id)

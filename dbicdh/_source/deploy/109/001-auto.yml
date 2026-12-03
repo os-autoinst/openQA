@@ -63,6 +63,26 @@ schema:
           order: 1
           size:
             - 0
+        is_admin:
+          data_type: integer
+          default_value: 1
+          is_nullable: 0
+          is_primary_key: 0
+          is_unique: 0
+          name: is_admin
+          order: 8
+          size:
+            - 0
+        is_operator:
+          data_type: integer
+          default_value: 1
+          is_nullable: 0
+          is_primary_key: 0
+          is_unique: 0
+          name: is_operator
+          order: 7
+          size:
+            - 0
         key:
           data_type: text
           default_value: ~
@@ -90,7 +110,7 @@ schema:
           is_primary_key: 0
           is_unique: 0
           name: t_created
-          order: 7
+          order: 9
           size:
             - 0
         t_expiration:
@@ -110,7 +130,7 @@ schema:
           is_primary_key: 0
           is_unique: 0
           name: t_updated
-          order: 8
+          order: 10
           size:
             - 0
         user_id:
@@ -2787,16 +2807,6 @@ schema:
           order: 7
           size:
             - 0
-        restart_origin:
-          data_type: text
-          default_value: ~
-          is_nullable: 1
-          is_primary_key: 0
-          is_unique: 0
-          name: restart_origin
-          order: 29
-          size:
-            - 0
         result:
           data_type: varchar
           default_value: none
@@ -2874,7 +2884,7 @@ schema:
           is_primary_key: 0
           is_unique: 0
           name: t_created
-          order: 30
+          order: 29
           size:
             - 0
         t_finished:
@@ -2904,7 +2914,7 @@ schema:
           is_primary_key: 0
           is_unique: 0
           name: t_updated
-          order: 31
+          order: 30
           size:
             - 0
       indices:
