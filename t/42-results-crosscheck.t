@@ -519,4 +519,15 @@ subtest 'the interval is read from the status file, not from the finished jobs' 
     $app->minion->job($due)->remove;
 };
 
+subtest 'a non-positive batch size falls back to the default' => sub {
+    perform_minion_jobs($app->minion);
+    $cache_file_path->spew(encode_json({}));
+    my $job = run_gru_job($app, crosscheck_results_consistency => [{groups_per_batch => 0, prefixes_per_batch => 0}]);
+    is $job->{state}, 'finished', 'the parent job makes progress instead of looping without advancing';
+    is $job->{result}{batches}, 1, 'a group batch size of zero falls back to the default, so all groups fit one batch';
+    is $job->{result}{prefix_batches}, 1, 'a prefix batch size of zero falls back to the default as well';
+    my @scheduled = minion_jobs('crosscheck_results_consistency', ['inactive']);
+    is scalar @{$scheduled[0]{args}[0]{group_ids}}, 4, 'the single group batch carries all groups';
+};
+
 done_testing();
