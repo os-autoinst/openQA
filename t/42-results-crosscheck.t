@@ -10,6 +10,7 @@ use lib "$FindBin::Bin/lib", "$FindBin::Bin/../external/os-autoinst-common/lib";
 use OpenQA::Test::TimeLimit '10';
 require OpenQA::Test::Database;
 use OpenQA::Task::Job::Crosscheck;
+use OpenQA::Setup;
 use OpenQA::Test::Utils qw(run_gru_job perform_minion_jobs setup_fullstack_temp_dir);
 use OpenQA::Utils qw(prjdir resultdir);
 use Mojo::JSON qw(decode_json encode_json);
@@ -318,6 +319,13 @@ subtest 'summary counts batches without counts and survives a missing parent' =>
     is $batch->{state}, 'finished', 'summary job finished';
     is $batch->{notes}{crosscheck_summary}{batches_without_counts}, 2, 'batches that noted no counts are counted';
     is $batch->{notes}{crosscheck_summary}{checked_jobs}, undef, 'no counts are invented for the missing batches';
+};
+
+subtest 'batch sizes are declared in the default config so openqa.ini values take effect' => sub {
+    my $misc_limits = OpenQA::Setup::default_config()->{misc_limits};
+    is $misc_limits->{crosscheck_groups_per_batch}, 20, 'group batch size declared';
+    is $misc_limits->{crosscheck_prefixes_per_batch}, 20, 'prefix batch size declared';
+    is $misc_limits->{crosscheck_jobs_page_size}, 1000, 'job page size declared';
 };
 
 subtest 'round-robin resumes after the last processed group and prefix' => sub {
