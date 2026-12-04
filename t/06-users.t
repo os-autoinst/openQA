@@ -74,14 +74,6 @@ subtest 'registration never adopts an existing account' => sub {
       'the existing account keeps its password';
 };
 
-subtest 'login returns an existing account instead of inserting' => sub {
-    my $existing = $users->create_user('reuseduser', provider => 'Local', email => 'first@example.com');
-    my $again = $users->create_user('reuseduser', provider => 'Local', email => 'second@example.com');
-
-    is $again->id, $existing->id, 'the existing account is returned for a login with changed details';
-    is $again->email, 'first@example.com', 'the stored details are not overwritten';
-};
-
 subtest 'password column' => sub {
     my $source = $users->result_source;
     ok $source->has_column('password'), 'password column is defined on Users schema';

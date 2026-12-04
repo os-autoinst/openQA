@@ -13,11 +13,14 @@ sub create_user ($self, $id, %attrs) {
     return undef unless $id;
 
     my $user_attrs = _user_attrs($id, \%attrs);
-    return $self->_existing_user($user_attrs) || $self->_insert_user($user_attrs);
+    my $existing_user = $self->_existing_user($user_attrs);
+    return $existing_user->update($user_attrs) if $existing_user;
+    return $self->_insert_user($user_attrs);
 }
 
-# Registration must not adopt an existing account: a row inserted after the caller's duplicate check
-# has to surface as the unique constraint violation, so the first registrant keeps their account.
+# Registration must not adopt an existing account: looking one up by the new account's attributes
+# matches the existing row through the (username, provider) unique constraint, so a second
+# registration would rewrite the first account. Inserting leaves the decision to that constraint.
 sub register_user ($self, $id, %attrs) {
     return undef unless $id;
 
