@@ -6,6 +6,7 @@ use Mojo::Base 'Mojolicious::Controller', -signatures;
 use DateTime::Format::Pg;
 use Feature::Compat::Try;
 use List::Util qw(min);
+use Scalar::Util qw(blessed);
 use OpenQA::App;
 use OpenQA::Constants 'API_KEY_COMMENT_MAX_LENGTH';
 
@@ -141,7 +142,25 @@ sub create_api_key ($self) {
     my $expiration;
     my $validation = $self->validation;
     my $json = $self->req->json;
-    $validation->input($json) if ref $json eq 'HASH';
+    my $content_type = $self->req->headers->content_type // '';
+    if ($content_type =~ m{^application/json} && !defined $json) {
+        return $self->render(json => {error => 'Request body is not valid JSON'}, status => 400);
+    }
+    if (ref $json eq 'HASH') {
+        my %input;
+        for my $name (keys %$json) {
+            my $value = $json->{$name};
+            if (blessed $value) { $value = $value ? 1 : 0 }    # JSON booleans
+            elsif (ref $value) {
+                return $self->render(
+                    json => {error => "JSON payload value '$name' must be a string or number"},
+                    status => 400
+                );
+            }
+            $input{$name} = $value;
+        }
+        $validation->input(\%input);
+    }
     $validation->optional('expiration', 'seconds_optional')->datetime;
     $validation->optional('comment')->size(0, API_KEY_COMMENT_MAX_LENGTH);
     $validation->optional('is_operator')->in('0', '1');
