@@ -138,7 +138,11 @@ sub create_api_key ($self) {
     my $expiration;
     my $validation = $self->validation;
     my $json = $self->req->json;
-    $validation->input($json) if ref $json eq 'HASH';
+    if (ref $json eq 'HASH') {
+        return $self->render(json => {error => 'JSON payload values must be scalars'}, status => 400)
+          if grep { ref } values %$json;
+        $validation->input($json);
+    }
     $validation->optional('expiration', 'seconds_optional')->datetime;
     $validation->optional('comment')->size(0, API_KEY_COMMENT_MAX_LENGTH);
     return $self->render(

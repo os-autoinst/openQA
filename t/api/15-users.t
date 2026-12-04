@@ -155,6 +155,14 @@ subtest 'create_api_key with invalid expiration' => sub {
       ->status_is(400, 'invalid expiration in JSON payload rejected');
 };
 
+subtest 'create_api_key with non-scalar JSON values' => sub {
+    $t->post_ok('/api/v1/users/me/api_keys' => json => {comment => {nested => 1}})
+      ->status_is(400, 'non-scalar comment in JSON payload rejected');
+
+    $t->post_ok('/api/v1/users/me/api_keys' => json => {expiration => [time + ONE_YEAR]})
+      ->status_is(400, 'non-scalar expiration in JSON payload rejected');
+};
+
 subtest 'create_api_key comment handling' => sub {
     $res = $t->post_ok('/api/v1/users/me/api_keys' => form => {comment => '   '})
       ->status_is(200, 'create api key with whitespace-only comment succeeds')->tx->res->json;
