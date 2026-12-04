@@ -64,6 +64,24 @@ subtest 'auth provider mismatch' => sub {
     lives_ok { $users->create_user('collision_user', provider => '') } 'works if provider matches existing one';
 };
 
+subtest 'registration never adopts an existing account' => sub {
+    $users->create_user('takenuser', provider => 'Local', password => 'first-password-hash');
+
+    throws_ok { $users->register_user('takenuser', provider => 'Local', password => 'second-password-hash') }
+    qr/duplicate key value violates unique constraint "users_username_provider"/,
+      'registering a taken username raises the unique constraint';
+    is $users->find({username => 'takenuser'})->password, 'first-password-hash',
+      'the existing account keeps its password';
+};
+
+subtest 'login returns an existing account instead of inserting' => sub {
+    my $existing = $users->create_user('reuseduser', provider => 'Local', email => 'first@example.com');
+    my $again = $users->create_user('reuseduser', provider => 'Local', email => 'second@example.com');
+
+    is $again->id, $existing->id, 'the existing account is returned for a login with changed details';
+    is $again->email, 'first@example.com', 'the stored details are not overwritten';
+};
+
 subtest 'password column' => sub {
     my $source = $users->result_source;
     ok $source->has_column('password'), 'password column is defined on Users schema';

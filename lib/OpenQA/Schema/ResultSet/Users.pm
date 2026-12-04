@@ -12,18 +12,37 @@ use constant SYSTEM_USER_ERROR =>
 sub create_user ($self, $id, %attrs) {
     return undef unless $id;
 
-    $attrs{username} = $id;
-    $attrs{provider} //= '';
+    my $user_attrs = _user_attrs($id, \%attrs);
+    return $self->_existing_user($user_attrs) || $self->_insert_user($user_attrs);
+}
 
-    my $existing_user = $self->find({username => $id});
-    if ($existing_user && $existing_user->provider ne $attrs{provider}) {
-        die "Auth provider mismatch: Account '$id' is registered via '"
-          . ($existing_user->provider || 'default')
-          . "', but login attempted via '$attrs{provider}'. Admin migration required.\n";
-    }
+# Registration must not adopt an existing account: a row inserted after the caller's duplicate check
+# has to surface as the unique constraint violation, so the first registrant keeps their account.
+sub register_user ($self, $id, %attrs) {
+    return undef unless $id;
 
-    my $user = $self->update_or_new(\%attrs);
-    return $user if $user->in_storage;
+    my $user_attrs = _user_attrs($id, \%attrs);
+    $self->_existing_user($user_attrs);
+    return $self->_insert_user($user_attrs);
+}
+
+sub _user_attrs ($id, $attrs) {
+    my %user_attrs = (provider => '', %$attrs, username => $id);
+    $user_attrs{provider} //= '';
+    return \%user_attrs;
+}
+
+sub _existing_user ($self, $attrs) {
+    my $existing_user = $self->find({username => $attrs->{username}}) or return undef;
+    die "Auth provider mismatch: Account '$attrs->{username}' is registered via '"
+      . ($existing_user->provider || 'default')
+      . "', but login attempted via '$attrs->{provider}'. Admin migration required.\n"
+      if $existing_user->provider ne $attrs->{provider};
+    return $existing_user;
+}
+
+sub _insert_user ($self, $attrs) {
+    my $user = $self->new_result($attrs);
     if (!$self->find({is_admin => 1}, {rows => 1})) {
         $user->is_admin(1);
         $user->is_operator(1);

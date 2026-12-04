@@ -283,9 +283,9 @@ subtest 'registration racing a concurrent insert answers with a validation error
     my $race_username = 'racinguser';
 
     $users_mock->redefine(
-        create_user => sub ($rs, $id, %attrs) {
+        register_user => sub ($rs, $id, %attrs) {
             $rs->create({username => $id, provider => $attrs{provider}, password => $attrs{password}});
-            die qq{duplicate key value violates unique constraint "users_username_provider_key"\n};
+            die qq{duplicate key value violates unique constraint "users_username_provider"\n};
         });
     $t->post_ok('/register',
         form => {username => $race_username, password => 'validpass123', csrf_token => csrf_from('/register')})
@@ -293,7 +293,7 @@ subtest 'registration racing a concurrent insert answers with a validation error
       ->content_is('Username already taken', 'racing duplicate registration answered with the regular error');
     is $users->search({username => $race_username})->count, 1, 'the racing insert left exactly one row';
 
-    $users_mock->redefine(create_user => sub { die "simulated storage failure\n" });
+    $users_mock->redefine(register_user => sub { die "simulated storage failure\n" });
     $t->post_ok('/register',
         form => {username => 'failinguser', password => 'validpass123', csrf_token => csrf_from('/register')})
       ->status_is(500, 'an unrelated storage failure is not reported as a duplicate username');

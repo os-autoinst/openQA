@@ -131,7 +131,7 @@ sub register ($self) {
 
     # A concurrent registration can insert the username between the check above and the insert, so
     # the unique constraint on (username, provider) decides and leaves a row to find here.
-    my $user = eval { $users->create_user($username, provider => 'Local', password => hash_password($password)) };
+    my $user = eval { $users->register_user($username, provider => 'Local', password => hash_password($password)) };
     unless ($user) {
         my $error = $@;
         return $self->_render_forbidden('Username already taken') if $users->find({username => $username});
