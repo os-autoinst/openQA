@@ -3,9 +3,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 use Test::Most;
+use Mojo::Base -signatures;
 use Test::Mojo;
 use Test::Warnings ':report_warnings';
 use Date::Format 'time2str';
+use DateTime;
 use Time::Seconds;
 use FindBin;
 use lib "$FindBin::Bin/../lib", "$FindBin::Bin/../../external/os-autoinst-common/lib";
@@ -229,6 +231,33 @@ subtest 'anonymize audit event data' => sub {
     is $user->is_admin, 0, 'admin role remains 0 on direct anonymize';
     is $audit_event->event_data, 'User deleted-user performed an action', 'event_data anonymized';
     is $audit_event->user_id, 99903, 'audit event association preserved';
+};
+
+sub _personal_value ($column_info) {
+    my $type = $column_info->{data_type} // '';
+    return DateTime->now if $type =~ /date|time/;
+    return 1 if $type =~ /int|numeric|float|bool/;
+    return 'pii-sentinel';
+}
+
+subtest 'anonymize clears every personal column' => sub {
+    my $users = $app->schema->resultset('Users');
+    my $user = $users->create_user('piiuser', email => 'pii@example.com');
+    my %never_personal
+      = map { $_ => 1 } qw(id username provider is_admin is_operator feature_version deleted_at t_created t_updated);
+    my $result_source = $user->result_source;
+    my @personal_columns = grep { !$never_personal{$_} } $result_source->columns;
+    $user->set_column($_, _personal_value($result_source->column_info($_))) for @personal_columns;
+    $user->update;
+    $user->discard_changes;
+    is_deeply [grep { defined $user->get_column($_) } @personal_columns], \@personal_columns,
+      'every personal column carries data before anonymization';
+    $user->anonymize;
+    $user->discard_changes;
+    my @columns_with_data = grep { defined $user->get_column($_) } @personal_columns;
+    is_deeply \@columns_with_data, [], 'anonymize leaves no data in any personal column'
+      or diag "columns still set: @columns_with_data";
+    is $user->username, 'deleted-user-' . $user->id, 'username replaced by the placeholder';
 };
 
 done_testing();
