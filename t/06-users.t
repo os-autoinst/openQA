@@ -74,6 +74,29 @@ subtest 'registration never adopts an existing account' => sub {
       'the existing account keeps its password';
 };
 
+subtest 'create_user refreshes the details of a known account' => sub {
+    my $user = $users->create_user(
+        'refreshed_user',
+        provider => 'openid',
+        email => 'old@example.com',
+        fullname => 'Old Name',
+        nickname => 'old-nick',
+    );
+    my $user_id = $user->id;
+    my $refreshed = $users->create_user(
+        'refreshed_user',
+        provider => 'openid',
+        email => 'new@example.com',
+        fullname => 'New Name',
+        nickname => 'new-nick',
+    );
+    is $refreshed->id, $user_id, 'the same account is returned';
+    is $refreshed->email, 'new@example.com', 'the e-mail address is refreshed';
+    is $refreshed->fullname, 'New Name', 'the full name is refreshed';
+    is $refreshed->nickname, 'new-nick', 'the nickname is refreshed';
+    is $users->search({username => 'refreshed_user'})->count, 1, 'no additional account is created';
+};
+
 subtest 'password column' => sub {
     my $source = $users->result_source;
     ok $source->has_column('password'), 'password column is defined on Users schema';
