@@ -664,6 +664,12 @@ subtest 'admin deleting another user account' => sub {
     is $schema->resultset('AuditEvents')->search({user_id => $target_id, event => 'user_delete_account'})->count, 1,
       'user_delete_account audit event recorded for target user';
 
+    $t->post_ok("/admin/users/$target_id/delete", form => {csrf_token => $admin_csrf})
+      ->status_is(400, 'repeated admin delete of an already deleted user is rejected')
+      ->content_is('User already deleted', 'repeated admin delete reports the user as already deleted');
+    is $schema->resultset('AuditEvents')->search({user_id => $target_id, event => 'user_delete_account'})->count, 1,
+      'the repeated admin delete records no second user_delete_account audit event';
+
     my $actions
       = OpenQA::Test::Case::trim_whitespace(
         $t->get_ok('/tests')->status_is(200, 'tests page accessible')->tx->res->dom->at('#user-action')->all_text);

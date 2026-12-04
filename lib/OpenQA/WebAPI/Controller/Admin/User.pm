@@ -56,6 +56,8 @@ sub delete ($self) {
     return $self->render(text => 'Cannot delete system user', status => HTTP_FORBIDDEN)
       if ($user->provider // '') eq '' && $user->username eq 'system';
 
+    return $self->render(text => 'User already deleted', status => HTTP_BAD_REQUEST) if $user->is_deleted;
+
     $self->schema->resultset('AuditEvents')->create(
         {
             user_id => $user->id,
