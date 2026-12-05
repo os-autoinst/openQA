@@ -593,7 +593,7 @@ sub startup ($self) {
         my $fallback_origin = delete $allowed_origins{'*'} ? '*' : undef;
         $app->hook(
             after_render => sub ($c, $output, $format) {
-                return unless ($c->stash('namespace') // '') eq 'OpenQA::WebAPI::Controller::API::V1';
+                return unless (ref $c) =~ m/^OpenQA::WebAPI::Controller::API::V1\b/;
                 return unless my $req_origin = $c->req->url->base;
                 return unless my $res_origin = exists $allowed_origins{$req_origin} ? $req_origin : $fallback_origin;
                 my $headers = $c->res->headers;
