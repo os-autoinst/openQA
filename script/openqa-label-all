@@ -1,13 +1,19 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.6"
+# dependencies = ["requests"]
+# ///
 
 # Copyright SUSE LLC
 # SPDX-License-Identifier: MIT
+# The block above keeps `ty` on the interpreter that runs the packaged script, 3.6.15 on
+# Leap 15.6 and SLE 15, instead of the project's 3.12; `ty` clamps it to 3.7, its oldest target.
 """Script to label openQA jobs."""
 
 import argparse
 import json
 import logging
-import subprocess  # ruff:ignore[suspicious-subprocess-import]
+import subprocess
 import sys
 from urllib.parse import urljoin
 
@@ -15,8 +21,8 @@ import requests
 
 logging.basicConfig()
 log = logging.getLogger(sys.argv[0] if __name__ == "__main__" else __name__)
-openqa_cmd = ""
-args = ""
+openqa_cmd: "list[str]" = []
+args: "argparse.Namespace" = argparse.Namespace()
 
 
 class CustomFormatter(argparse.ArgumentDefaultsHelpFormatter, argparse.RawDescriptionHelpFormatter):
@@ -74,7 +80,7 @@ def _parse_args() -> argparse.Namespace:
 
 def _call(cmds: list, args: argparse.Namespace) -> int:
     log.debug("call: %s", cmds)
-    return subprocess.run((["echo", "Simulating: "] if args.dry_run else []) + cmds, check=True).returncode  # ruff:ignore[subprocess-without-shell-equals-true]
+    return subprocess.run((["echo", "Simulating: "] if args.dry_run else []) + cmds, check=True).returncode
 
 
 def _openqa_call(cmds: list) -> int:
@@ -83,7 +89,7 @@ def _openqa_call(cmds: list) -> int:
 
 def _comments(job: dict) -> list:
     log.debug("Retrieving comments on job %s", job["id"])
-    completed_process = subprocess.run([*openqa_cmd, f"jobs/{job['id']}/comments"], capture_output=True, check=True)  # ruff:ignore[subprocess-without-shell-equals-true]
+    completed_process = subprocess.run([*openqa_cmd, f"jobs/{job['id']}/comments"], capture_output=True, check=True)
     job_comments = completed_process.stdout
     comments = " ".join([i["text"] for i in json.loads(job_comments)])
     log.debug("Comments: %s", comments)
@@ -97,7 +103,7 @@ def _needs_label(label: str, job: dict) -> bool:
 
 
 def _main() -> int:
-    global args, openqa_cmd  # ruff:ignore[global-statement]
+    global args, openqa_cmd
     args = _parse_args()
     request_params = {"result": args.result, "latest": 1, "scope": "relevant"}
 
