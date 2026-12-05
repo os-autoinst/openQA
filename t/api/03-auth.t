@@ -65,6 +65,8 @@ subtest 'key+secret from env variables' => sub {
 subtest 'access limiting for non authenticated users' => sub {
     $t->get_ok('/api/v1/jobs')->status_is(200);
     is $t->tx->res->headers->access_control_allow_origin, '*', 'CORS header set for non authenticated routes';
+    $t->get_ok('/api/v1/workers')->status_is(200);
+    is $t->tx->res->headers->access_control_allow_origin, '*', 'CORS header set for non authenticated routes (OpenAPI)';
     $t->get_ok('/api/v1/products')->status_is(200);
     $t->delete_ok('/api/v1/assets/1')->status_is(403, 'delete forbidden');
     is_deeply
@@ -116,6 +118,8 @@ subtest 'access granted for admins' => sub {
     $t->post_ok('/api/v1/jobs/99927/set_done')->status_is(200, 'accessible (operator and admin only)');
     $t->delete_ok('/api/v1/assets/1')->status_is(200, 'accessible (admin only)');
     is $t->tx->res->headers->access_control_allow_origin, '*', 'CORS header set for authenticated routes';
+    $t->get_ok('/api/v1/workers')->status_is(200);
+    is $t->tx->res->headers->access_control_allow_origin, '*', 'CORS header set for non authenticated routes (OpenAPI)';
     is $mock_asset_remove_callcount, 1, 'asset deletion function was called';
     # reset the call count
     $mock_asset_remove_callcount = 0;
