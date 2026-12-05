@@ -23,7 +23,7 @@ use File::Temp qw(tempdir);
 use Mojo::File qw(path);
 use Mojo::JSON qw(encode_json);
 use Time::Seconds;
-use Test::Output 'combined_like';
+use Test::Output qw(combined_like combined_unlike);
 use Test::Mojo;
 use Test::MockObject;
 use Test::MockModule;
@@ -183,6 +183,24 @@ subtest 'handling relative paths in update_needle' => sub {
         qr/Needle file test-does-not-exist\.json not found within $needledir_fedora/, 'error logged';
         is $needle, undef, 'no needle created';
     };
+    subtest 'ignore needle result without file path' => sub {
+        my $mock_needles = Test::MockModule->new('OpenQA::Schema::Result::Needles');
+        my $log = '';
+        $mock_needles->redefine(log_debug => sub { $log .= "$_[0]\n" });
+        for my $file (undef, '') {
+            my $needle;
+            combined_unlike {
+                $needle = OpenQA::Schema::Result::Needles::update_needle($file, $module, 0);
+            }
+            qr/Needle file/, 'no missing-needle error logged';
+            is $needle, undef, 'no needle created';
+        }
+        my $count = () = $log =~ /\n/g;
+        is $count, 2, 'debug message logged once per ignored needle result';
+        like $log,
+          qr/Ignoring needle result without file path for job ${\$job->id}, module ${\$module->name}/,
+          'debug message names job and module';
+    };
 };
 
 my %needle = (area => [{xpos => 0, ypos => 0, width => 1, height => 1, type => ''}], tags => ['tag']);
@@ -216,49 +234,49 @@ subtest 'error cases when saving needles' => sub {
     $save_needle_args{needlename} = 'foo';
     $save_needle_args{needle_json} = '}';
     OpenQA::Task::Needle::Save::_save_needle($t->app, $fake_job, \%save_needle_args);
-    like + (($fake_job->call_args(1))[1])->{error}, qr/failed to validate foo.*malformed json/i,
+    like +(($fake_job->call_args(1))[1])->{error}, qr/failed to validate foo.*malformed json/i,
       'error about malformed JSON returned';
 
     $save_needle_args{needle_json} = '{}';
     OpenQA::Task::Needle::Save::_save_needle($t->app, $fake_job, \%save_needle_args);
-    like + (($fake_job->call_args(2))[1])->{error}, qr/no area defined/i, 'error about missing area';
+    like +(($fake_job->call_args(2))[1])->{error}, qr/no area defined/i, 'error about missing area';
 
     $save_needle_args{needle_json} = '{"area": [{}]}';
     OpenQA::Task::Needle::Save::_save_needle($t->app, $fake_job, \%save_needle_args);
-    like + (($fake_job->call_args(3))[1])->{error}, qr/no tag defined/i, 'error about missing tag';
+    like +(($fake_job->call_args(3))[1])->{error}, qr/no tag defined/i, 'error about missing tag';
 
     $save_needle_args{needle_json} = '{"area": [{}], "tags":["foo"]}';
     OpenQA::Task::Needle::Save::_save_needle($t->app, $fake_job, \%save_needle_args);
-    like + (($fake_job->call_args(4))[1])->{error}, qr/area without xpos/i, 'error about invalid area';
+    like +(($fake_job->call_args(4))[1])->{error}, qr/area without xpos/i, 'error about invalid area';
 
     $save_needle_args{needle_json} = '[]';
     OpenQA::Task::Needle::Save::_save_needle($t->app, $fake_job, \%save_needle_args);
-    like + (($fake_job->call_args(5))[1])->{error}, qr/needle JSON is no object/i, 'error about wrong type';
+    like +(($fake_job->call_args(5))[1])->{error}, qr/needle JSON is no object/i, 'error about wrong type';
 
     $save_needle_args{needle_json} = $needle_json;
     $save_needle_args{imagedir} = '';
     $save_needle_args{imagedistri} = 'imagedistri';
     $save_needle_args{imageversion} = 'imageversion';
     OpenQA::Task::Needle::Save::_save_needle($t->app, $fake_job, \%save_needle_args);
-    like + (($fake_job->call_args(6))[1])->{error}, qr/image.*could not be found!/i, 'error about missing imaage';
+    like +(($fake_job->call_args(6))[1])->{error}, qr/image.*could not be found!/i, 'error about missing imaage';
 
     $save_needle_args{imagedir} = $image_dir;
     $save_needle_args{needledir} = 'does/not/exist';
     OpenQA::Task::Needle::Save::_save_needle($t->app, $fake_job, \%save_needle_args);
-    like + (($fake_job->call_args(7))[1])->{error}, qr/no needle directory/i, 'error about missing needle dir';
+    like +(($fake_job->call_args(7))[1])->{error}, qr/no needle directory/i, 'error about missing needle dir';
 
     my $copy_mock = Test::MockModule->new('OpenQA::Task::Needle::Save');
     $copy_mock->redefine(copy => sub ($from, $to) { $! = EACCES; 0; });    # fake copy failing with "Permission denied"
     $save_needle_args{needledir} = $needle_dir;
     $save_needle_args{overwrite} = 1;
     OpenQA::Task::Needle::Save::_save_needle($t->app, $fake_job, \%save_needle_args);
-    like + (($fake_job->call_args(8))[1])->{error}, qr/Error.*Permission denied/i, 'error about failing copy';
+    like +(($fake_job->call_args(8))[1])->{error}, qr/Error.*Permission denied/i, 'error about failing copy';
 
     my $file_mock = Test::MockModule->new('Mojo::File');
     $file_mock->redefine(spew => sub ($file, $data) { die "unable to write $file" });
     undef $copy_mock;
     OpenQA::Task::Needle::Save::_save_needle($t->app, $fake_job, \%save_needle_args);
-    like + (($fake_job->call_args(9))[1])->{error}, qr/unable to write.*foo\.json/i, 'error when writing JSON handled';
+    like +(($fake_job->call_args(9))[1])->{error}, qr/unable to write.*foo\.json/i, 'error when writing JSON handled';
 };
 
 subtest 'handling developer session when saving needles' => sub {
