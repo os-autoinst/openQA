@@ -14,12 +14,14 @@ use Test::Mojo;
 use Test::Output;
 use Test::Warnings ':report_warnings';
 use Test::MockModule;
+use Time::HiRes qw(sleep);
 use OpenQA::Test::TimeLimit '30';
 use OpenQA::Test::Utils 'mock_io_loop';
 use OpenQA::App;
 use OpenQA::Constants qw(WORKER_COMMAND_CANCEL DEFAULT_MAX_JOB_TIME);
 use OpenQA::Events;
 use OpenQA::File;
+use OpenQA::Backpressure qw(chunk_write_samples record_chunk_write reset_chunk_write_stats);
 use OpenQA::Parser 'parser';
 use OpenQA::Test::Case 'find_most_recent_event';
 use OpenQA::Test::Client 'client';
@@ -516,9 +518,11 @@ syswrite $fh, 'X';
 close $fh;
 
 subtest 'upload video' => sub {
+    reset_chunk_write_stats;
     $rp = "$tempdir/openqa/testresults/00099/00099963-opensuse-13.1-DVD-x86_64-Build0091-kde/video.ogv";
     $t->post_ok('/api/v1/jobs/99963/artefact' => form => {file => {file => $filename, filename => 'video.ogv'}})
       ->status_is(200);
+    is chunk_write_samples, 0, 'whole-file artefact upload not measured as a chunk write';
 
     ok -e $rp, 'video exist after'
       and is $jobs->find(99963)->result_size, $expected_result_size += -s $rp, 'video size taken into account';
@@ -562,6 +566,7 @@ my $chunkdir = path("$tempdir/openqa/share/factory/tmp/public/00099963/hdd_image
 $chunkdir->remove_tree;
 
 subtest 'upload asset: successful chunk upload' => sub {
+    reset_chunk_write_stats;
     my $pieces = OpenQA::File->new(file => Mojo::File->new($filename))->split($chunk_size);
     $pieces->each(
         sub {
@@ -570,15 +575,67 @@ subtest 'upload asset: successful chunk upload' => sub {
             $t->post_ok('/api/v1/jobs/99963/artefact' => form =>
                   {file => {file => $chunk_asset, filename => 'hdd_image.qcow2'}, asset => 'public'})->status_is(200);
             $t->json_is({status => 'ok'});
+            ok !exists $t->tx->res->json->{pause}, 'no pause hint while pacing is disabled' unless $_->is_last;
             ok -d $chunkdir, 'Chunk directory exists' unless $_->is_last;
             $_->content(\undef);
         });
+    cmp_ok chunk_write_samples, '>', 1, 'every asset chunk recorded as a chunk write';
     my $job = $jobs->find(99963);
     ok !-d $chunkdir, 'Chunk directory should not exist anymore';
     ok -e $rp, 'Asset exists after upload'
       and is $job->result_size, $expected_result_size, 'asset size not taken into account';
     $t->get_ok('/api/v1/assets/hdd/hdd_image.qcow2')->status_is(200)->json_is('/name' => 'hdd_image.qcow2');
     isnt $_->asset->size, undef, $_->asset->name . ' has known size' for $job->jobs_assets->all;
+};
+
+subtest 'single-chunk upload is measured' => sub {
+    reset_chunk_write_stats;
+    my $small = path($tempdir, 'single-chunk.qcow2')->spew('x' x 1000);
+    my $piece = OpenQA::File->new(file => $small)->split($chunk_size)->first;
+    ok $piece->is_last, 'the only chunk of the upload is the last one';
+    $piece->prepare;
+    my $chunk_asset = Mojo::Asset::Memory->new->add_chunk($piece->serialize);
+    $t->post_ok('/api/v1/jobs/99963/artefact' => form =>
+          {file => {file => $chunk_asset, filename => 'single_chunk.qcow2'}, asset => 'public'})->status_is(200);
+    $t->json_is({status => 'ok'});
+    is chunk_write_samples, 1, 'the only chunk of a single-chunk upload is measured as a chunk write';
+};
+
+subtest 'pause hint for slow chunk writes' => sub {
+    local $t->app->config->{uploads}{chunk_write_threshold} = 0.0001;
+    local $t->app->config->{uploads}{chunk_pause_max} = 0.5;
+    reset_chunk_write_stats;
+    record_chunk_write(1);
+    my $pieces = OpenQA::File->new(file => Mojo::File->new($filename))->split($chunk_size);
+    $pieces->each(
+        sub {
+            $_->prepare;
+            my $chunk_asset = Mojo::Asset::Memory->new->add_chunk($_->serialize);
+            $t->post_ok('/api/v1/jobs/99963/artefact' => form =>
+                  {file => {file => $chunk_asset, filename => 'paused.qcow2'}, asset => 'public'})->status_is(200);
+            my $pause = $t->tx->res->json->{pause};
+            if ($_->is_last) { ok !$pause, 'no pause hinted for the last chunk' }
+            else { ok $pause, 'pause hinted when the chunk write exceeds the threshold' }
+            $_->content(\undef);
+        });
+    ok -s "$tempdir/openqa/share/factory/hdd/paused.qcow2", 'asset uploaded completely';
+};
+
+subtest 'samples of an earlier upload do not pace a new one' => sub {
+    local $t->app->config->{uploads}{chunk_write_threshold} = 0.0001;
+    local $t->app->config->{uploads}{chunk_pause_max} = 0.5;
+    local $t->app->config->{uploads}{chunk_write_max_age} = 0.05;
+    reset_chunk_write_stats;
+    record_chunk_write(1);
+    sleep 0.2;
+    my $piece = OpenQA::File->new(file => Mojo::File->new($filename))->split($chunk_size)->first;
+    $piece->prepare;
+    my $chunk_asset = Mojo::Asset::Memory->new->add_chunk($piece->serialize);
+    $t->post_ok('/api/v1/jobs/99963/artefact' => form =>
+          {file => {file => $chunk_asset, filename => 'aged.qcow2'}, asset => 'public'})->status_is(200);
+    my $pause = $t->tx->res->json->{pause};
+    ok !$pause, 'no pause hinted from a sample older than the configured age';
+    is chunk_write_samples, 1, 'the aged sample is dropped before the new one is recorded';
 };
 
 subtest 'Test failure - if chunks are broken' => sub {
@@ -707,6 +764,7 @@ subtest 'Chunks uploaded correctly, private asset registered and associated with
             $t->post_ok('/api/v1/jobs/99963/artefact' => form =>
                   {file => {file => $chunk_asset, filename => 'hdd_image.qcow2'}, asset => 'private'})->status_is(200);
             $t->json_is({status => 'ok'});
+            ok !exists $t->tx->res->json->{pause}, 'no pause hint while pacing is disabled' unless $_->is_last;
             ok -d $chunkdir, 'Chunk directory exists' unless $_->is_last;
         });
 

@@ -11,9 +11,10 @@ use Test::Mojo;
 use Mojo::File qw(tempfile path tempdir);
 use OpenQA::Events;
 use OpenQA::Test::Case;
+use OpenQA::Backpressure qw(chunk_write_samples record_chunk_write);
 use OpenQA::Test::Client 'client';
 use OpenQA::Test::TimeLimit '80';
-use Mojo::Util qw(scope_guard);
+use Mojo::Util qw(scope_guard steady_time);
 
 plan skip_all => 'set HEAVY=1 to execute (takes longer)' unless $ENV{HEAVY};
 
@@ -60,9 +61,42 @@ subtest 'upload public assets' => sub {
     $t->json_is('/name' => 'hdd_image2.qcow2', 'name is expected for public asset');
 };
 
+subtest 'pause between chunks when the server asks for it' => sub {
+    my $rp = 't/data/openqa/share/factory/hdd/hdd_image4.qcow2';
+    my $max_pause = 0.05;
+    local $t->app->config->{uploads}{chunk_write_threshold} = 0.0001;
+    local $t->app->config->{uploads}{chunk_pause_max} = $max_pause;
+    record_chunk_write(1);
+    my (@pauses, @events);
+    my $pause_cb = $t->ua->upload->on(
+        'upload_chunk.pause' => sub {
+            push @pauses, $_[1];
+            push @events, 'pause';
+        });
+    my $finish_cb = $t->ua->upload->on('upload_chunk.finish' => sub { push @events, 'finish' });
+    my $started = steady_time();
+    lives_ok {
+        $t->ua->upload->asset(99963 => {chunk_size => $chunk_size, file => $filename, name => 'hdd_image4.qcow2'})
+    }
+    'No upload errors' or BAIL_OUT "$@";
+    my $elapsed = steady_time() - $started;
+    $t->ua->upload->unsubscribe('upload_chunk.pause' => $pause_cb);
+    $t->ua->upload->unsubscribe('upload_chunk.finish' => $finish_cb);
+
+    my $paused = 0;
+    $paused += $_ for @pauses;
+    is scalar @pauses, 2, 'paused before every chunk but the last';
+    cmp_ok $_, '<=', $max_pause, 'pause never exceeds the configured maximum' for @pauses;
+    cmp_ok $elapsed, '>=', $paused, 'upload waited at least the sum of the scheduled pauses';
+    is_deeply \@events, [qw(finish pause finish pause finish)],
+      'each pause is emitted after the chunk whose transfer it would otherwise inflate';
+    is $sum, OpenQA::File->file_digest($rp), 'asset still uploaded completely';
+};
+
 subtest 'upload public assets (local)' => sub {
     my $chunkdir = 't/data/openqa/share/factory/tmp/public/hdd_image5.qcow2.CHUNKS/';
     my $rp = 't/data/openqa/share/factory/hdd/hdd_image5.qcow2';
+    my $samples = chunk_write_samples;
 
     lives_ok {
         $t->ua->upload->asset(
@@ -73,6 +107,7 @@ subtest 'upload public assets (local)' => sub {
     ok !-d $chunkdir, 'Chunk directory should not exist anymore';
     ok -e $rp, 'Asset exists after upload';
     is $sum, OpenQA::File->file_digest($rp), 'checksum matches for public asset';
+    is chunk_write_samples, $samples, 'same-host copy not measured as a chunk write';
     $t->get_ok('/api/v1/assets/hdd/hdd_image5.qcow2')->status_is(200);
     $t->json_is('/name' => 'hdd_image5.qcow2', 'name is expected for public asset');
 };

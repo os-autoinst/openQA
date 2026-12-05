@@ -1150,6 +1150,16 @@ sub _upload_asset ($self, $upload_parameter) {
     my $t_start;
     $ua->upload->on('upload_chunk.start' => sub { $t_start = time });
     $ua->upload->on(
+        'upload_chunk.pause' => sub ($upload, $seconds) {
+            my $formatted = sprintf '%.2f', $seconds;
+            log_info(
+                "$filename: pausing ${formatted}s before the next chunk",
+                channels => \@channels_worker_only,
+                default => 1
+            );
+            $subprocess->progress('pause') if $subprocess;
+        });
+    $ua->upload->on(
         'upload_chunk.finish' => sub ($upload, $piece) {
             my $index = $piece->index;
             my $total = $piece->total;
@@ -1214,7 +1224,7 @@ sub _upload_asset ($self, $upload_parameter) {
     }
     $ua->upload->unsubscribe($_)
       for qw(upload_local.prepare upload_local.response upload_chunk.request_err upload_chunk.error upload_chunk.fail),
-      qw( upload_chunk.response upload_chunk.start upload_chunk.finish upload_chunk.prepare);
+      qw( upload_chunk.response upload_chunk.start upload_chunk.finish upload_chunk.prepare upload_chunk.pause);
 
     return 0 if $error;
     return 1;
