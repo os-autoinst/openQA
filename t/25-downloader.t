@@ -14,12 +14,13 @@ use OpenQA::Downloader;
 use Mojo::Server::Daemon;
 use Mojo::Log;
 use POSIX '_exit';
+use Fcntl ':mode';
 use Mojo::IOLoop::ReadWriteProcess 'process';
 use Mojo::IOLoop::ReadWriteProcess::Session 'session';
 use OpenQA::Utils qw(make_listen_url make_access_url to_plain_service_port);
 use OpenQA::Test::Utils qw(fake_asset_server wait_for_or_bail_out);
 use OpenQA::Test::TimeLimit '10';
-use Mojo::File qw(tempdir);
+use Mojo::File qw(path tempdir);
 use Test::MockModule;
 
 # Capture logs
@@ -194,6 +195,300 @@ subtest 'Error when decompressing archive' => sub {
     like $cache_log, qr/Extracting ".*fake-archive\.tar\.xz" to ".*fake-archive"/, 'Extracting download';
     like $cache_log, qr/Extracting ".*fake-archive\.tar\.xz" failed:.*Unrecognized archive format.*/,
       'Extracting failed';
+    $cache_log = '';
+};
+
+subtest 'Repository download with unsupported scheme' => sub {
+    my $repo_dir = $tempdir->child('repo', 'myrepo');
+    my $from = 'unsupported://example.com/myrepo';
+    like $downloader->download($from, $repo_dir, {is_repo => 1}),
+      qr/Unsupported URL scheme "unsupported" for repository download/, 'Unsupported scheme fails';
+    ok !-e $repo_dir, 'Target repo not created';
+    unlike $cache_log, qr/waiting .* seconds for next try/, 'Configuration error is not retried';
+    $cache_log = '';
+};
+
+subtest 'Repository download with rsync command execution' => sub {
+    my $repo_dir = $tempdir->child('repo', 'rsyncrepo');
+    my $from = 'rsync://example.com/repos/standard';
+    my $called_cmd;
+    my $utils_mock = Test::MockModule->new('OpenQA::Utils');
+    $utils_mock->redefine(
+        run_cmd_with_log_return_error => sub ($cmd, %args) {
+            $called_cmd = $cmd;
+            my $tmp_dest = $cmd->[-1];
+            path($tmp_dest, 'repodata')->make_path->child('repomd.xml')->spurt('<repomd/>');
+            return {status => 1, return_code => 0, exit_status => 0, stdout => '', stderr => ''};
+        });
+    is $downloader->download($from, $repo_dir), undef, 'rsync download succeeds';
+    ok -d $repo_dir, 'Repository directory created';
+    ok -e $repo_dir->child('repodata', 'repomd.xml'), 'Repomd file exists in repo directory';
+    is_deeply [splice @$called_cmd, 0, 3], [qw(rsync -avH --delete)], 'rsync command invoked correctly';
+    is $downloader->download($from, $repo_dir, {type => 'other'}), undef,
+      'rsync download succeeds even with non-repo type';
+    $cache_log = '';
+};
+
+subtest 'Repository download with wget command execution' => sub {
+    my $repo_dir = $tempdir->child('repo', 'httprepo');
+    my $from = 'http://example.com/repos/openSUSE/standard/';
+    my $called_cmd;
+    my $downloader_mock = Test::MockModule->new('OpenQA::Downloader');
+    $downloader_mock->redefine(which => sub ($cmd) { '/usr/bin/' . $cmd });
+    my $utils_mock = Test::MockModule->new('OpenQA::Utils');
+    $utils_mock->redefine(
+        run_cmd_with_log_return_error => sub ($cmd, %args) {
+            $called_cmd = $cmd;
+            my $tmp_dest = $cmd->[-2];
+            path($tmp_dest, 'repodata')->make_path->child('repomd.xml')->spurt('<repomd/>');
+            return {status => 1, return_code => 0, exit_status => 0, stdout => '', stderr => ''};
+        });
+    is $downloader->download($from, $repo_dir, {is_repo => 1}), undef, 'wget download succeeds';
+    ok -d $repo_dir, 'Repository directory created';
+    ok -e $repo_dir->child('repodata', 'repomd.xml'), 'Repomd file exists in repo directory';
+    is_deeply [splice @$called_cmd, 0, 4], [qw(wget --mirror --no-parent --no-host-directories)],
+      'wget command has long options';
+    is $called_cmd->[3], '--directory-prefix', 'directory prefix option is long';
+    is $called_cmd->[0], '--cut-dirs=3', 'cut-dirs calculated correctly';
+    $cache_log = '';
+};
+
+subtest 'Repository download keeps credentials out of the command line and the log' => sub {
+    my $repo_dir = $tempdir->child('repo', 'credentialrepo');
+    my $downloader_mock = Test::MockModule->new('OpenQA::Downloader');
+    $downloader_mock->redefine(which => sub ($cmd) { '/usr/bin/' . $cmd });
+    my ($called_cmd, $credentials_dir, $credentials_path, $credentials_content);
+    my $utils_mock = Test::MockModule->new('OpenQA::Utils');
+    $utils_mock->redefine(
+        run_cmd_with_log_return_error => sub ($cmd, %args) {
+            $called_cmd = [@$cmd];
+            if (grep { $_ eq '--netrc' } @$cmd) {
+                $credentials_dir = $ENV{HOME};
+                $credentials_path = path($credentials_dir, '.netrc')->to_string;
+                is S_IMODE((stat $credentials_dir)[2]), 0700, 'credentials directory is readable by its owner only';
+                is S_IMODE((stat $credentials_path)[2]), 0600, 'credentials file is readable by its owner only';
+                $credentials_content = path($credentials_path)->slurp;
+            }
+            elsif (my ($option) = grep { m{^--password-file=} } @$cmd) {
+                $credentials_path = $option =~ s/^--[a-z-]+=//r;
+                is S_IMODE((stat $credentials_path)[2]), 0600, 'credentials file is readable by its owner only';
+                $credentials_content = path($credentials_path)->slurp;
+            }
+            my $tmp_dest = $cmd->[0] eq 'rsync' ? $cmd->[-1] : $cmd->[-2];
+            path($tmp_dest, 'repodata')->make_path->child('repomd.xml')->spurt('<repomd/>');
+            return {status => 1, return_code => 0, exit_status => 0, stdout => '', stderr => ''};
+        });
+
+    $cache_log = '';
+    is $downloader->download('https://user:s3cret@example.com/repos/standard/', $repo_dir, {is_repo => 1}), undef,
+      'wget download with credentials succeeds';
+    is_deeply [grep { /s3cret/ } @$called_cmd], [], 'password is not part of the wget command line';
+    like $cache_log, qr{Downloading repository "credentialrepo" from "https://user:\*\*\*\@example\.com},
+      'password redacted in the log';
+    unlike $cache_log, qr/s3cret/, 'password not logged';
+    like $credentials_content, qr/machine example\.com login user password s3cret/,
+      'credentials passed via the netrc file in the temporary home directory';
+    ok !-e $credentials_dir, 'credentials directory removed after the wget download';
+    undef $called_cmd;
+
+    is $downloader->download('rsync://user:s3cret@example.com/repos/standard', $repo_dir), undef,
+      'rsync download with credentials succeeds';
+    like $called_cmd->[3], qr{^--password-file=}, 'rsync reads the password from a file';
+    is $called_cmd->[4], 'rsync://user@example.com/repos/standard/', 'rsync URL keeps the user but not the password';
+    is $credentials_content, 's3cret', 'rsync password file contains the password only';
+    ok !-e $credentials_path, 'credentials file removed after the rsync download';
+    $cache_log = '';
+};
+
+subtest 'Repository download with path traversal' => sub {
+    my $repo_dir = $tempdir->child('repo', 'path/../traversal');
+    my $from = 'http://example.com/repos/standard/';
+    like $downloader->download($from, $repo_dir, {is_repo => 1}), qr/Path traversal attempt detected/,
+      'Blocked path traversal';
+};
+
+subtest 'Repository download when wget is missing' => sub {
+    my $repo_dir = $tempdir->child('repo', 'missingwget');
+    my $from = 'http://example.com/repos/standard/';
+    my $downloader_mock = Test::MockModule->new('OpenQA::Downloader');
+    $downloader_mock->redefine(which => sub ($cmd) { return $cmd eq 'wget' ? undef : '/usr/bin/' . $cmd });
+
+    like $downloader->download($from, $repo_dir, {is_repo => 1}), qr/External command "wget" is not available/,
+      'Reported missing wget error gracefully';
+    unlike $cache_log, qr/waiting .* seconds for next try/, 'Missing wget is not retried';
+    $cache_log = '';
+};
+
+subtest 'Repository download re-syncs existing repo directory' => sub {
+    my $repo_dir = $tempdir->child('repo', 'resyncrepo');
+    $repo_dir->make_path->child('stale-file')->spurt('outdated');
+    my $from = 'http://example.com/repos/resync/';
+    my $downloader_mock = Test::MockModule->new('OpenQA::Downloader');
+    $downloader_mock->redefine(which => sub ($cmd) { '/usr/bin/' . $cmd });
+    my $utils_mock = Test::MockModule->new('OpenQA::Utils');
+    $utils_mock->redefine(
+        run_cmd_with_log_return_error => sub ($cmd, %args) {
+            my $tmp_dest = $cmd->[-2];
+            path($tmp_dest, 'repodata')->make_path->child('repomd.xml')->spurt('<repomd/>');
+            return {status => 1, return_code => 0, exit_status => 0, stdout => '', stderr => ''};
+        });
+    is $downloader->download($from, $repo_dir, {is_repo => 1}), undef, 'Re-download of existing repo succeeds';
+    ok !-e $repo_dir->child('stale-file'), 'Stale content removed from re-synced repo';
+    ok -e $repo_dir->child('repodata', 'repomd.xml'), 'Fresh content present in re-synced repo';
+    $cache_log = '';
+};
+
+subtest 'Repository download leaves no staging or backup directories behind' => sub {
+    my $repo_base = $tempdir->child('cleanrepo');
+    my $repo_dir = $repo_base->child('current');
+    $repo_dir->make_path->child('stale-file')->spurt('outdated');
+    my $from = 'http://example.com/repos/clean/';
+    my $downloader_mock = Test::MockModule->new('OpenQA::Downloader');
+    $downloader_mock->redefine(which => sub ($cmd) { '/usr/bin/' . $cmd });
+    my $utils_mock = Test::MockModule->new('OpenQA::Utils');
+    $utils_mock->redefine(
+        run_cmd_with_log_return_error => sub ($cmd, %args) {
+            my $tmp_dest = $cmd->[-2];
+            path($tmp_dest, 'repodata')->make_path->child('repomd.xml')->spurt('<repomd/>');
+            return {status => 1, return_code => 0, exit_status => 0, stdout => '', stderr => ''};
+        });
+    is $downloader->download($from, $repo_dir, {is_repo => 1}), undef, 'Re-sync succeeds';
+    is_deeply $repo_base->list({dir => 1, hidden => 1})->map('basename')->sort->to_array, ['current'],
+      'Only the repository itself is left behind';
+    $cache_log = '';
+};
+
+subtest 'Repository download restores the previous repository when the swap fails' => sub {
+    my $repo_base = $tempdir->child('swapfail');
+    my $repo_dir = $repo_base->child('current');
+    $repo_dir->make_path->child('stale-file')->spurt('outdated');
+    my $from = 'http://example.com/repos/swapfail/';
+    my $downloader_mock = Test::MockModule->new('OpenQA::Downloader');
+    $downloader_mock->redefine(which => sub ($cmd) { '/usr/bin/' . $cmd });
+    my $utils_mock = Test::MockModule->new('OpenQA::Utils');
+    $utils_mock->redefine(
+        run_cmd_with_log_return_error => sub ($cmd, %args) {
+            my $tmp_dest = $cmd->[-2];
+            path($tmp_dest, 'repodata')->make_path->child('repomd.xml')->spurt('<repomd/>');
+            return {status => 1, return_code => 0, exit_status => 0, stdout => '', stderr => ''};
+        });
+    my $move_to = \&Mojo::File::move_to;
+    my $file_mock = Test::MockModule->new('Mojo::File');
+    $file_mock->redefine(
+        move_to => sub ($self, $to) {
+            die 'fake swap failure' if $self->basename =~ /^\.tmp_/ && $to eq $repo_dir->to_string;
+            return $move_to->($self, $to);
+        });
+    like $downloader->download($from, $repo_dir, {is_repo => 1}), qr/Failed to move repository to destination/,
+      'Swap failure reported';
+    ok -e $repo_dir->child('stale-file'), 'Previous repository restored';
+    is_deeply $repo_base->list({dir => 1, hidden => 1})->map('basename')->sort->to_array, ['current'],
+      'No staging or backup directory left behind';
+    $cache_log = '';
+};
+
+subtest 'Repository download keeps existing repo when remote is empty' => sub {
+    my $repo_dir = $tempdir->child('repo', 'clearedrepo');
+    $repo_dir->make_path->child('stale-file')->spurt('outdated');
+    my $from = 'http://example.com/repos/cleared/';
+    my $downloader_mock = Test::MockModule->new('OpenQA::Downloader');
+    $downloader_mock->redefine(which => sub ($cmd) { '/usr/bin/' . $cmd });
+    my $utils_mock = Test::MockModule->new('OpenQA::Utils');
+    $utils_mock->redefine(
+        run_cmd_with_log_return_error => sub ($cmd, %args) {
+            return {status => 1, return_code => 0, exit_status => 0, stdout => '', stderr => ''};
+        });
+    is $downloader->download($from, $repo_dir, {is_repo => 1}), undef, 'Empty remote keeps existing repo';
+    ok -e $repo_dir->child('stale-file'), 'Previously downloaded content kept';
+    like $cache_log, qr/empty remotely; keeping previously downloaded copy/, 'Keep-existing logged';
+    $cache_log = '';
+};
+
+subtest 'Repository download fails when remote is empty and no local copy exists' => sub {
+    my $repo_dir = $tempdir->child('repo', 'emptyrepo');
+    my $from = 'http://example.com/repos/empty/';
+    my $downloader_mock = Test::MockModule->new('OpenQA::Downloader');
+    $downloader_mock->redefine(which => sub ($cmd) { '/usr/bin/' . $cmd });
+    my $utils_mock = Test::MockModule->new('OpenQA::Utils');
+    $utils_mock->redefine(
+        run_cmd_with_log_return_error => sub ($cmd, %args) {
+            return {status => 1, return_code => 0, exit_status => 0, stdout => '', stderr => ''};
+        });
+    like $downloader->download($from, $repo_dir, {is_repo => 1}), qr/produced an empty result/,
+      'Empty remote with no local copy fails';
+    ok !-e $repo_dir, 'Target not created';
+    $cache_log = '';
+};
+
+subtest 'Repository download failure and cleanup' => sub {
+    my $repo_dir = $tempdir->child('repo', 'failedrepo');
+    my $from = 'http://example.com/repos/failed/';
+    my $downloader_mock = Test::MockModule->new('OpenQA::Downloader');
+    $downloader_mock->redefine(which => sub ($cmd) { '/usr/bin/' . $cmd });
+    my $utils_mock = Test::MockModule->new('OpenQA::Utils');
+    $utils_mock->redefine(
+        run_cmd_with_log_return_error => sub ($cmd, %args) {
+            return {
+                status => 0,
+                return_code => 8,
+                exit_status => 8,
+                stdout => '',
+                stderr => 'ERROR 404: File not found.'
+            };
+        });
+    like $downloader->download($from, $repo_dir, {is_repo => 1}), qr/ERROR 404: File not found/,
+      'Failed repo download reported';
+    ok !-e $repo_dir, 'Failed repo target not created';
+    $cache_log = '';
+};
+
+subtest 'Repository download server error 500 and retries' => sub {
+    my $repo_dir = $tempdir->child('repo', 'retryrepo');
+    my $from = 'http://example.com/repos/retry/';
+    my $downloader_mock = Test::MockModule->new('OpenQA::Downloader');
+    $downloader_mock->redefine(which => sub ($cmd) { '/usr/bin/' . $cmd });
+    my $utils_mock = Test::MockModule->new('OpenQA::Utils');
+    $utils_mock->redefine(
+        run_cmd_with_log_return_error => sub ($cmd, %args) {
+            return {
+                status => 0,
+                return_code => 8,
+                exit_status => 8,
+                stdout => '',
+                stderr => 'ERROR 500: Internal Server Error'
+            };
+        });
+    like $downloader->download($from, $repo_dir, {is_repo => 1}), qr/ERROR 500: Internal Server Error/,
+      'Failed repo download reported';
+    like $cache_log, qr/Download error 500, waiting .* seconds for next try \(2 remaining\)/, '2 tries remaining';
+    $cache_log = '';
+};
+
+subtest 'Repository download keeps dotfiles like .treeinfo' => sub {
+    my $repo_dir = $tempdir->child('repo', 'dotfilesrepo');
+    my $from = 'http://example.com/repos/dotfiles/';
+    my $downloader_mock = Test::MockModule->new('OpenQA::Downloader');
+    $downloader_mock->redefine(which => sub ($cmd) { '/usr/bin/' . $cmd });
+    my $utils_mock = Test::MockModule->new('OpenQA::Utils');
+    $utils_mock->redefine(
+        run_cmd_with_log_return_error => sub ($cmd, %args) {
+            my $tmp_dest = $cmd->[-2];
+            path($tmp_dest)->make_path->child('.treeinfo')->spurt("[general]\nname=Repo\n");
+            return {status => 1, return_code => 0, exit_status => 0, stdout => '', stderr => ''};
+        });
+    is $downloader->download($from, $repo_dir, {is_repo => 1}), undef, 'Download with only dotfiles succeeds';
+    ok -e $repo_dir->child('.treeinfo'), 'Dotfile preserved in repo directory';
+    $cache_log = '';
+};
+
+subtest 'Download log has URL credentials redacted' => sub {
+    my $target = $tempdir->child('credentials.qcow');
+    my $from = 'https://user:s3cret@127.0.0.1:0/asset/credentials.rpm';
+    like $downloader->download($from, $target), qr/Connection refused/, 'download fails as expected';
+    like $cache_log,
+      qr{Downloading "credentials.qcow" from "https://user:\*\*\*\@127\.0\.0\.1:0/asset/credentials\.rpm"},
+      'the download is logged with the password redacted';
+    unlike $cache_log, qr/s3cret/, 'the password is not logged';
     $cache_log = '';
 };
 
