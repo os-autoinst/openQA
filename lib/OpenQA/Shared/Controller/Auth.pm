@@ -7,13 +7,13 @@ use Mojo::Base 'Mojolicious::Controller', -signatures;
 use OpenQA::Schema;
 use OpenQA::Log qw(log_trace);
 use OpenQA::Constants 'DEFAULT_ADMIN';
+use OpenQA::Auth;
 use Mojo::Util qw(hmac_sha1_sum secure_compare);
 use Mojo::URL;
 use Time::Seconds;
 
-sub _auth_method_is_none ($self) { ($self->app->config->{auth}->{method} // '') eq 'None' }
-
 sub check ($self) {
+    my $auth = OpenQA::Auth->new;
     my $config = $self->app->config;
     return 1 if $config->{no_localhost_auth} && $self->is_local_request;
     return 0 if $self->via_domain($config->{global}->{file_domain});
@@ -29,12 +29,12 @@ sub check ($self) {
     my $schema = OpenQA::Schema->singleton;
     my $api_key = $schema->resultset('ApiKeys')->find({key => $key});
     if ($api_key) {
-        if (($self->_is_timestamp_valid(time, $remote_timestamp))[0]) {
+        if (($auth->_is_timestamp_valid($self, time, $remote_timestamp))[0]) {
             my $exp = $api_key->t_expiration;
             # It has no expiration date or it's in the future
             if (!$exp || $exp->epoch > time) {
                 if (my $secret = $api_key->secret) {
-                    my $sum = hmac_sha1_sum($self->_signing_url . $remote_timestamp, $secret);
+                    my $sum = hmac_sha1_sum($auth->_signing_url($self) . $remote_timestamp, $secret);
                     $user = $api_key->user if secure_compare($hash, $sum);
                     log_trace(sprintf 'API auth by user: %s, operator: %d', $user->username, $user->is_operator)
                       if $user;
@@ -42,7 +42,7 @@ sub check ($self) {
             }
         }
     }
-    elsif ($self->_auth_method_is_none()) {
+    elsif ($auth->_auth_method_is_none($self)) {
         $user = $schema->resultset('Users')->find({username => DEFAULT_ADMIN});
     }
     return 1 if ($user && $user->is_operator);
@@ -63,6 +63,7 @@ sub auth_maybe ($self) {
 }
 
 sub _auth ($self) {
+    my $auth = OpenQA::Auth->new;
     my $log = $self->app->log;
 
     # Prevent authentication via file domain (where potentially untrusted HTML is served)
@@ -86,17 +87,17 @@ sub _auth ($self) {
     if (!$user) {
         # Personal access token
         if (($self->req->headers->authorization // '') =~ /^Bearer\s+(.+)$/) {
-            ($user, $reason) = $self->_token_auth($reason, $1);
+            ($user, $reason) = $auth->_token_auth($self, $reason, $1);
         }
         elsif (my $userinfo = $self->req->url->to_abs->userinfo) {
-            ($user, $reason) = $self->_token_auth($reason, $userinfo);
+            ($user, $reason) = $auth->_token_auth($self, $reason, $userinfo);
         }
 
         # API key
         elsif (my $key = $self->req->headers->header('X-API-Key')) {
-            ($user, $reason) = $self->_key_auth($reason, $key);
+            ($user, $reason) = $auth->_key_auth($self, $reason, $key);
         }
-        elsif ($self->_auth_method_is_none()) {
+        elsif ($auth->_auth_method_is_none($self)) {
             $user = $self->schema->resultset('Users')->find({username => DEFAULT_ADMIN});
             $reason = undef;
         }
@@ -130,120 +131,6 @@ sub auth_admin ($self) {
 
     $self->render(json => {error => 'Administrator level required'}, status => 403);
     return 0;
-}
-
-sub _is_timestamp_valid ($self, $our_timestamp, $remote_timestamp) {
-    my $log = $self->app->log;
-    my $tolerance = $self->config->{api_hmac_time_tolerance}
-      // ONE_MINUTE * 5;    # make extra sure this value is never empty to avoid security issues
-
-    return (1, undef) if (abs($our_timestamp - $remote_timestamp) <= $tolerance);
-    $log->debug(
-qq{Timestamp mismatch over ${tolerance}s; our_timestamp: $our_timestamp, X-API-Microtime (from worker): $remote_timestamp}
-    );
-    my $tolerance_str = defined $tolerance ? "${tolerance}s" : 'unknown';
-    my $client_ip = $self->tx ? $self->tx->remote_address : 'unknown';
-    my $reason = 'timestamp mismatch - check whether clocks on the local host and the web UI host are in sync'
-      . " (local host IP: $client_ip, server time: $our_timestamp, client time: $remote_timestamp, tolerance: $tolerance_str)";
-    return (0, $reason);
-}
-
-sub _is_expired ($api_key) {
-    my $exp = $api_key->t_expiration;
-
-    # It has no expiration date or it's in the future
-    return 0 if (!$exp || $exp->epoch > time);
-    return 1;
-}
-
-sub _token_auth ($self, $reason, $userinfo) {
-    my $log = $self->app->log;
-
-    $reason = 'invalid personal access token';
-    if ($userinfo =~ /^([^:]+):([^:]+):([^:]+)$/) {
-        my ($username, $key, $secret) = ($1, $2, $3);
-        $log->trace(qq{Personal access token for user "$username"});
-        if ($self->is_local_request || $self->req->is_secure) {
-            my $ip = $self->tx->remote_address;
-            my $reject_msg = qq{Rejecting personal access token for user "$username" with ip "$ip"};
-            if (my $api_key = $self->schema->resultset('ApiKeys')->find({key => $key})) {
-                my $user = $api_key->user;
-                my $name = $user->name;
-                $self->stash(webhook_validation_secret => join ':', $name, $key, $secret);
-                if ($user && secure_compare($username, $name)) {
-                    return ($user, undef) if secure_compare($secret, $api_key->secret);
-                    $log->debug("$reject_msg, wrong secret");
-                }
-                else { $log->debug(qq{$reject_msg, wrong username, expected "$name"}) }
-            }
-            else { $log->debug("$reject_msg, wrong key") }
-        }
-        else {
-            $log->debug('Personal access token can only be used via HTTPS or from localhost');
-            $reason = 'personal access token can only be used via HTTPS or from localhost';
-        }
-    }
-    else { $log->debug('Invalid personal access token from client') }
-
-    return (undef, $reason);
-}
-
-sub _signing_url ($self) {
-    # Clients sign the query re-serialized by Mojo::Parameters (see OpenQA::UserAgent::_path_query), so the
-    # verification must not depend on whether the received URL's query has been parsed elsewhere already.
-    my $url = $self->stash('_original_url') // $self->req->url->clone;
-    $url->query->pairs;
-    return $url;
-}
-
-sub _key_auth ($self, $reason, $key) {
-    my $log = $self->app->log;
-
-    $log->trace("API key from client: *$key*");
-    if (my $api_key = $self->schema->resultset('ApiKeys')->find({key => $key})) {
-        $log->trace(sprintf 'Key is for user "%s"', $api_key->user->username);
-
-        my $headers = $self->req->headers;
-        my $url = $self->req->url;
-        my $msg = $url->path eq '/api/v1/auth' ? ($headers->header('X-Original-URI') // $url) : $self->_signing_url;
-        my $hash = $headers->header('X-API-Hash');
-        my $remote_timestamp = $headers->header('X-API-Microtime');
-        my $our_timestamp = time;
-        my $username = $api_key->user->username;
-
-        return ($api_key->user, $reason)
-          if $self->_valid_hmac($hash, $msg, $our_timestamp, $remote_timestamp, $api_key);
-
-        my $reject_msg
-          = sprintf 'Rejecting authentication for user "%s" with ip "%s", valid key "%s", secret "%s"',
-          $username, $self->tx->remote_address, $api_key->key, $api_key->secret;
-        my ($timestamp_valid, $timestamp_reason) = $self->_is_timestamp_valid($our_timestamp, $remote_timestamp);
-        if (!$timestamp_valid) {
-            $reason = $timestamp_reason;
-        }
-        elsif (_is_expired($api_key)) {
-            $reason = 'api key expired';
-        }
-        else {
-            $reason = 'unknown error (wrong secret?)';
-        }
-        $log->debug("$reject_msg, $reason");
-    }
-    elsif ($key) { $log->debug(qq{API key "$key" not found}) }
-
-    return (undef, $reason);
-}
-
-sub _valid_hmac ($self, $hash, $request, $our_timestamp, $remote_timestamp, $api_key) {
-    return 0 unless defined $hash;
-    return 0 unless ($self->_is_timestamp_valid($our_timestamp, $remote_timestamp))[0];
-    return 0 if _is_expired($api_key);
-    return 0 unless $api_key->secret;
-
-    my $base_url = $self->app->config->{global}->{base_url};
-    my $base_path = $base_url ? Mojo::URL->new($base_url)->path->leading_slash(0) : '';
-    my $sum = hmac_sha1_sum($base_path . $request . $remote_timestamp, $api_key->secret);
-    return secure_compare($hash, $sum);
 }
 
 1;

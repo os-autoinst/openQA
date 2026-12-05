@@ -31,45 +31,25 @@ Implements API methods relating to OpenQA Workers.
 
 =head1 METHODS
 
-=over 4
-
-=item list()
-
-Returns a list of workers with useful information for each including its ID, the host
-where the worker is located, the worker instance, the worker status and the worker's
-websocket status.
-
-Supports the optional parameters C<limit>, C<offset> and C<reserved>. The parameters C<unused_days>
-(only workers which are not busy and have not finished a job within the given number of days) and
-C<include_activity> (adds C<last_job_finished> to each worker) require authentication.
-
-=back
-
 =cut
 
 sub list ($self) {
-    my $validation = $self->validation;
-    $validation->optional('limit')->num;
-    $validation->optional('offset')->num;
-    $validation->optional('reserved')->num(0, 1);
-    $validation->optional('unused_days')->num(1, undef);
-    $validation->optional('include_activity')->num(0, 1);
-    return $self->reply->validation_error({format => 'json'}) if $validation->has_error;
+    $self->reply->openapi_validate or return;
 
-    my $unused_days = $validation->param('unused_days');
-    my $include_activity = $validation->param('include_activity');
+    my $unused_days = $self->param('unused_days');
+    my $include_activity = $self->param('include_activity');
     return $self->render(json => {error => 'Authentication required'}, status => 403)
       if (defined $unused_days || $include_activity) && !$self->current_user;
 
     my $limits = OpenQA::App->singleton->config->{misc_limits};
     my $limit
-      = min($limits->{admin_table_max_limit}, $validation->param('limit') // $limits->{admin_table_default_limit});
-    my $offset = $validation->param('offset') // 0;
+      = min($limits->{admin_table_max_limit}, $self->param('limit') // $limits->{admin_table_default_limit});
+    my $offset = $self->param('offset') // 0;
 
     my $workers = $self->schema->resultset('Workers');
     $workers = $workers->find_unused_workers(threshold_days => $unused_days, online_only => 0)
       if defined $unused_days;
-    my $reserved_param = $validation->param('reserved');
+    my $reserved_param = $self->param('reserved');
     my $condition
       = defined $reserved_param
       ? {id => {($reserved_param ? '-in' : '-not_in') => [keys %{$workers->active_reservations}]}}

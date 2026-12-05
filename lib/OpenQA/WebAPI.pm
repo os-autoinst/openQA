@@ -61,7 +61,8 @@ sub startup ($self) {
     OpenQA::Schema->singleton;
 
     # Some controllers are shared between openQA micro services
-    my $r = $self->routes->namespaces(['OpenQA::Shared::Controller', 'OpenQA::WebAPI::Controller', 'OpenQA::WebAPI']);
+    my $r = $self->routes->namespaces(
+        [qw(OpenQA::Shared::Controller OpenQA::WebAPI::Controller OpenQA::WebAPI OpenQA::WebAPI::Controller::API::V1)]);
 
     # register basic routes
     my $logged_in = $r->under('/')->to('session#ensure_user');
@@ -351,14 +352,14 @@ sub startup ($self) {
 
     my $job_r = $api_ro->any('/jobs/<jobid:num>');
     push @api_routes, $job_r;
-    $api_maybe_auth_r->any('/jobs/<jobid:num>')->name('apiv1_job')->to('job#show');
+    # $api_maybe_auth_r->any('/jobs/<jobid:num>')->name('apiv1_job')->to('job#show');
     $api_maybe_auth_r->get('/jobs/<jobid:num>/history')->name('apiv1_job_history')->to('job#history');
     $api_public_r->get('/experimental/jobs/<jobid:num>/status')->name('apiv1_get_status')->to('job#get_status');
-    $api_maybe_auth_r->any('/jobs/<jobid:num>/details')->name('apiv1_job')->to('job#show', details => 1);
+    # $api_maybe_auth_r->any('/jobs/<jobid:num>/details')->name('apiv1_job')->to('job#show', details => 1);
 
     $job_r->put('/')->name('apiv1_put_job')->to('job#update');
     $job_r->delete('/')->name('apiv1_delete_job')->to('job#destroy');
-    $job_r->post('/prio')->name('apiv1_job_prio')->to('job#prio');
+    # $job_r->post('/prio')->name('apiv1_job_prio')->to('job#prio');
     $job_r->post('/set_done')->name('apiv1_set_done')->to('job#done');
     $job_r->post('/status')->name('apiv1_update_status')->to('job#update_status');
     $job_r->post('/artefact')->name('apiv1_create_artefact')->to('job#create_artefact');
@@ -380,7 +381,7 @@ sub startup ($self) {
     $bug_ro->delete('/')->name('apiv1_delete_bug')->to('bug#destroy');
 
     # api/v1/workers
-    $api_maybe_auth_r->get('/workers')->name('apiv1_workers')->to('worker#list');
+    # $api_maybe_auth_r->get('/workers')->name('apiv1_workers')->to('worker#list');
     $api_ru->get('/worker_hosts')->name('apiv1_worker_hosts')->to('worker#list_hosts');
     $api_description{apiv1_worker}
       = 'Each entry contains the "hostname", the boolean flag "connected" which can be 0 or 1 depending on the connection to the websockets server and the field "status" which can be "dead", "idle", "running". A worker can be considered "up" when "connected=1" and "status!=dead"';
@@ -532,6 +533,27 @@ sub startup ($self) {
     }
 
     OpenQA::Setup::setup_validator_checks($self);
+    use OpenQA::Auth;
+    my %security = (
+        apiKey => sub ($c, $definition, $scopes, $cb) {
+            return OpenQA::Auth->new->api_auth($c, $definition, $scopes, $cb);
+        },
+        BearerAuth => sub ($c, $definition, $scopes, $cb) {
+            return OpenQA::Auth->new->api_auth($c, $definition, $scopes, $cb);
+        },
+        BasicAuth => sub ($c, $definition, $scopes, $cb) {
+            return OpenQA::Auth->new->api_auth($c, $definition, $scopes, $cb);
+        },
+        CsrfAuth => sub ($c, $definition, $scopes, $cb) {
+            return OpenQA::Auth->new->api_auth($c, $definition, $scopes, $cb);
+        },
+    );
+    $self->plugin(
+        OpenAPI => {
+            url => $self->home->rel_file('public/openapi.yaml'),
+            security => \%security,
+        },
+    );
 
     $self->plugin('OpenQA::WebAPI::Plugin::MemoryLimit');
 
@@ -565,7 +587,7 @@ sub startup ($self) {
         my $fallback_origin = delete $allowed_origins{'*'} ? '*' : undef;
         $app->hook(
             after_render => sub ($c, $output, $format) {
-                return unless ($c->stash('namespace') // '') eq 'OpenQA::WebAPI::Controller::API::V1';
+                return unless (ref $c) =~ m/^OpenQA::WebAPI::Controller::API::V1\b/;
                 return unless my $req_origin = $c->req->url->base;
                 return unless my $res_origin = exists $allowed_origins{$req_origin} ? $req_origin : $fallback_origin;
                 my $headers = $c->res->headers;
