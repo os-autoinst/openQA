@@ -757,6 +757,50 @@ subtest 'waiting gru job' => sub {
 # prevent writing to a log file to enable use of combined_like in the following tests
 $t->app->log(Mojo::Log->new(level => 'debug'));
 
+subtest 'cleanup lock comes before the process lock' => sub {
+    my $first_cleanup = $minion->guard('limit_results_and_logs_task', ONE_DAY);
+    ok $first_cleanup, 'first cleanup holds the cleanup lock';
+    my $archiving = $minion->guard('process_job_results_task', ONE_DAY, {limit => 5});
+    ok $archiving, 'archiving job holds the process lock';
+    my $info = run_gru_job $app, 'limit_results_and_logs';
+    is $info->{state}, 'finished', 'second cleanup finished instead of waiting for the process lock';
+    is $info->{result}, 'Previous limit_results_and_logs job is still active', 'finish reason names the active cleanup';
+    is $info->{retries}, 0, 'second cleanup did not retry';
+    undef $first_cleanup;
+    undef $archiving;
+
+    $archiving = $minion->guard('process_job_results_task', ONE_DAY, {limit => 5});
+    ok $archiving, 'archiving job holds the process lock';
+    my $sleep_mock = Test::MockModule->new('Time::HiRes');
+    my ($cleanup_lock_held_while_waiting, $sleep_calls) = (0, 0);
+    $sleep_mock->redefine(
+        sleep => sub {
+            $cleanup_lock_held_while_waiting = $app->minion->is_locked('limit_results_and_logs_task');
+            undef $archiving;
+            BAIL_OUT 'cleanup did not acquire the released process lock' if ++$sleep_calls > 2;
+            return 1;
+        });
+    combined_like { $info = run_gru_job $app, 'limit_results_and_logs' }
+      qr/Waiting for archiving jobs to release the process lock/, 'cleanup logged the wait for the process lock';
+    $sleep_mock->unmock('sleep');
+    is $info->{state}, 'finished', 'cleanup finished once the archiving job released the process lock';
+    is $info->{retries}, 0, 'cleanup waited in the same run instead of retrying and releasing the cleanup lock';
+    ok $cleanup_lock_held_while_waiting, 'cleanup lock held while waiting for the process lock';
+
+    $archiving = $minion->guard('process_job_results_task', ONE_DAY, {limit => 5});
+    ok $archiving, 'archiving job holds the process lock';
+    my $df_mock = Test::MockModule->new('Filesys::Df', no_auto => 1);
+    $df_mock->redefine(df => sub { {bavail => 99, blocks => 100} });
+    local $limits->{result_cleanup_max_free_percentage} = 50;
+    my $wait_mock = Test::MockModule->new('Time::HiRes');
+    $wait_mock->redefine(sleep => sub { BAIL_OUT 'a cleanup that is going to skip waited for the process lock' });
+    combined_like { $info = run_gru_job $app, 'limit_results_and_logs' } qr/Skipping, free storage space on/,
+      'cleanup logged that it skips';
+    $wait_mock->unmock('sleep');
+    is $info->{state}, 'finished', 'cleanup that is going to skip finished without waiting';
+    like $info->{result}, qr/Skipping, free storage space on/, 'finish reason names the free storage space';
+};
+
 subtest 'handling failing GRU task' => sub {
     my $ids = $t->app->gru->enqueue('gru_manual_task', ['fail'], undef, [99927]);
     ok my $gru_task = $schema->resultset('GruTasks')->find($ids->{gru_id}), 'gru task exists';
