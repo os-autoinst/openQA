@@ -141,7 +141,8 @@ sub update_job_guard_expiration ($self) {
     my $settings = $self->settings->global_settings;
     return undef unless my $lock_name = $settings->{LOCK_NAME};
     my $expiration = int($settings->{LOCK_EXPIRATION} // 30);
-    my $query = q(update minion_locks set expires = datetime('now', ?) where name = ? order by expires desc limit 1);
+    my $query
+      = q(update minion_locks set expires = datetime('now', ?) where id = (select id from minion_locks where name = ? order by expires desc limit 1));
     $self->{_minion_sqlite}->db->query($query, "+$expiration seconds", $lock_name);
 }
 
