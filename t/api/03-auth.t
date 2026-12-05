@@ -340,6 +340,7 @@ subtest 'Auth::check validation including localhost fallback and API key verific
     my $c = OpenQA::Shared::Controller::Auth->new(app => $t->app);
     my $tx = Mojo::Transaction::HTTP->new;
     $c->tx($tx);
+    $c->stash(%{$t->app->defaults});
 
     $t->app->config->{no_localhost_auth} = 1;
     my $tx_mock = Test::MockModule->new('Mojo::Transaction::HTTP');
@@ -363,6 +364,7 @@ subtest 'Auth::check validation including localhost fallback and API key verific
         my $c = OpenQA::Shared::Controller::Auth->new(app => $t->app);
         my $tx = Mojo::Transaction::HTTP->new;
         $c->tx($tx);
+        $c->stash(%{$t->app->defaults});
         $c->req->url->base(Mojo::URL->new('http://localhost'));
         $c->req->url->parse('/api/v1/jobs?comment=via%20restart');
         $c->req->headers->host('localhost');
