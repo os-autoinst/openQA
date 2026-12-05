@@ -13,11 +13,21 @@ use OpenQA::Test::Utils qw(run_cmd test_cmd);
 use File::Which;
 
 # prevent all network access to stay local
+my $limit_cmd = 'unshare -r -n';
 my $landrun = which('landrun');
-my $limit_cmd
-  = $landrun    # use landrun if available as we cannot run unshare when the env is already sandboxed via landrun
-  ? "'$landrun' --unrestricted-filesystem --env curl_github --env  curl_openqa --env dry_run --env FOO_BAR --env repo_name --env pr --env host --env job --env testsuite --env needles_dir --env productdir --"
-  : 'unshare -r -n';
+if ($landrun) {
+    # use landrun if available as we cannot run unshare when the env is already sandboxed via landrun
+    $limit_cmd = "'$landrun' --unrestricted-filesystem --env curl_github --env  curl_openqa --env dry_run --env FOO_BAR --env repo_name --env pr --env host --env job --env testsuite --env needles_dir --env productdir --";
+}
+if (-d '/builddir/build/BUILD') {
+    # we're probably in a fedora/rh mock environment, probably can't
+    # use unshare, let's check
+    my $testret = run_cmd "$limit_cmd true";
+    if ($testret) {
+        $limit_cmd = '';
+    }
+}
+
 my $cmd = "$limit_cmd script/openqa-clone-custom-git-refspec";
 
 sub run_once (@args) { run_cmd($cmd, @args) }
