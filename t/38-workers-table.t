@@ -18,6 +18,7 @@ use OpenQA::Test::FakeWebSocketTransaction;
 use OpenQA::WebSockets::Client;
 use OpenQA::Test::Utils 'embed_server_for_testing';
 use OpenQA::WorkerReservation 'RESERVATION_PROPERTIES';
+use OpenQA::Shared::ScopedUser;
 use Mojo::Util 'scope_guard';
 use Time::Seconds;
 
@@ -169,9 +170,25 @@ subtest 'worker reservation model' => sub {
     my $users = $db->resultset('Users');
     my ($admin, $non_operator, $operator) = map { $users->find($_) } 99901, 99902, 99903;
     my $other_operator = $users->create({username => 'galahad', is_operator => 1, feature_version => 0});
+    my $scoped_operator_key = $admin->api_keys->create(
+        {key => 'SCOPEDOPKEY01', secret => 'SCOPEDOPSECRET1', is_admin => 0, is_operator => 1});
+    my $scoped_user_key = $admin->api_keys->create(
+        {key => 'SCOPEDUSERKEY1', secret => 'SCOPEDUSERSECRET', is_admin => 0, is_operator => 0});
+    my $scoped_operator = OpenQA::Shared::ScopedUser->new(user => $admin, api_key => $scoped_operator_key);
+    my $scoped_user = OpenQA::Shared::ScopedUser->new(user => $admin, api_key => $scoped_user_key);
+    my $other_scoped_operator = OpenQA::Shared::ScopedUser->new(
+        user => $other_operator,
+        api_key => $other_operator->api_keys->create(
+            {key => 'OTHEROPKEY01', secret => 'OTHEROPSECRET1', is_admin => 0, is_operator => 1}));
 
     my @rejected = (
         [[$non_operator, 'valid comment', '1h'], qr/Insufficient permissions/, 'non-operator users'],
+        [[$scoped_user, 'valid comment', '1h'], qr/Insufficient permissions/, 'a user-scoped key of an admin account'],
+        [
+            [$scoped_operator, 'valid comment', '0'],
+            qr/only allowed for admins/,
+            'an indefinite duration for an operator-scoped key of an admin account'
+        ],
         [[$operator, ' ', '1h'], qr/comment is required/, 'a blank comment'],
         [[$operator, undef, '1h'], qr/comment is required/, 'a missing comment'],
         [[$operator, 'valid comment', 'soon'], qr/Invalid duration format 'soon'/, 'an unparsable duration'],
@@ -211,6 +228,8 @@ subtest 'worker reservation model' => sub {
     qr/already reserved by percival/, 'refuse overlapping reservations and name the current owner';
     throws_ok { $worker->reserve($admin, 'admin without force', '1h') }
     qr/already reserved/, 'refuse admin reservations on reserved workers unless forced';
+    throws_ok { $worker->reserve($scoped_operator, 'scoped admin force', '1h', 1) }
+    qr/already reserved/, 'refuse forced reservations with an operator-scoped key of an admin account';
 
     $worker->reserve($admin, 'admin override reservation', '3h', 1);
     is $worker->reservation->{user}, $admin->username, 'admin force override changes the reservation owner';
@@ -218,6 +237,8 @@ subtest 'worker reservation model' => sub {
 
     throws_ok { $worker->release($other_operator) }
     qr/Insufficient permissions/, 'refuse release attempts by users other than the owner or an admin';
+    throws_ok { $worker->release($other_scoped_operator) }
+    qr/Insufficient permissions/, 'refuse release attempts with an operator-scoped key of another operator';
     $worker->release($admin);
     ok !$worker->is_reserved, 'worker is no longer reserved after release';
     is $worker->status, 'idle', 'released worker status goes back to idle';
