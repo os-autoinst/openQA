@@ -230,6 +230,118 @@ subtest 'deleting screenshots of a single job' => sub {
     }
 };
 
+subtest 'dry run keeps results, screenshot links and screenshots' => sub {
+    $ENV{OPENQA_BASEDIR} = my $base_dir = tempdir;
+    path(resultdir)->make_path;
+    my $imagesdir = path(imagesdir);
+    my $thumsdir = path($imagesdir, '.thumbs');
+    my $job = $jobs->create({TEST => 'dry-run-results', logs_present => 1, result_size => 1000});
+    $job->discard_changes;
+    my @fake_screenshots = qw(dry-a dry-b);
+    $screenshots->populate_images_to_job(\@fake_screenshots, $job->id);
+    $thumsdir->make_path;
+    for my $screenshot (@fake_screenshots) {
+        path($imagesdir, $screenshot)->spew('--');
+        path($thumsdir, $screenshot)->spew('---');
+    }
+    my $result_dir = path($job->create_result_dir);
+    $result_dir->child('foo')->spew('-----');
+
+    my @deleted_sizes;
+    combined_like { @deleted_sizes = $job->delete_results(1) } qr/would delete/, 'deletion of results only logged';
+
+    is_deeply \@deleted_sizes, [5, 2 * (2 + 3)], 'sizes of results and screenshots that would be deleted returned';
+    $job->discard_changes;
+    is $job->logs_present, 1, 'logs still considered present';
+    is $job->result_size, 1000, 'result size unchanged';
+    ok -d $result_dir, 'result dir preserved';
+    is $screenshot_links->search({job_id => $job->id})->count, 2, 'screenshot links preserved';
+    is $screenshots->search({filename => {-in => \@fake_screenshots}})->count, 2, 'screenshots preserved';
+    ok -e path($imagesdir, $_), "screenshot $_ preserved" for @fake_screenshots;
+    ok -e path($thumsdir, $_), "thumbnail of $_ preserved" for @fake_screenshots;
+    $job->delete;
+};
+
+subtest 'dry run accounts screenshots shared by several candidates once' => sub {
+    local $ENV{OPENQA_BASEDIR} = tempdir;
+    path(resultdir)->make_path;
+    my $imagesdir = path(imagesdir);
+    my $thumbsdir = path($imagesdir, '.thumbs')->make_path;
+    my $group = $schema->resultset('JobGroups')
+      ->create({name => 'dry-run-shared', keep_jobs_in_days => 0, keep_results_in_days => 1});
+    $group->discard_changes;
+    my @job_ids = map {
+        $jobs->create(
+            {
+                TEST => "dry-run-shared-$_",
+                BUILD => 'dry',
+                group_id => $group->id,
+                t_created => '2000-01-01 00:00:00',
+                result_size => 42,
+            })->id;
+    } (1, 2);
+    $screenshots->populate_images_to_job([qw(shared-by-both exclusive-to-first)], $job_ids[0]);
+    $screenshots->populate_images_to_job([qw(shared-by-both exclusive-to-second)], $job_ids[1]);
+    for my $filename (qw(shared-by-both exclusive-to-first exclusive-to-second)) {
+        path($imagesdir, $filename)->spew('--');
+        path($thumbsdir, $filename)->spew('---');
+    }
+    my $links_before = $screenshot_links->search({job_id => {-in => \@job_ids}})->count;
+
+    my $dry_stats = $group->limit_results_and_logs(undef, 1);
+    is $dry_stats->{screenshots_bytes}, 3 * 5,
+      'all three screenshots counted although one is shared by both candidates'
+      or always_explain $dry_stats;
+    is $screenshot_links->search({job_id => {-in => \@job_ids}})->count, $links_before,
+      'screenshot links preserved by the dry run';
+
+    my $stats = $group->limit_results_and_logs(undef, 0);
+    is $stats->{screenshots_bytes}, $dry_stats->{screenshots_bytes},
+      'regular run deletes the screenshots the dry run reported';
+};
+
+subtest 'dry run accounts screenshots shared with a job deleted in the first pass' => sub {
+    local $ENV{OPENQA_BASEDIR} = tempdir;
+    path(resultdir)->make_path;
+    my $imagesdir = path(imagesdir);
+    my $thumbsdir = path($imagesdir, '.thumbs')->make_path;
+    my $group = $schema->resultset('JobGroups')
+      ->create({name => 'dry-run-first-pass-shared', keep_jobs_in_days => 14, keep_results_in_days => 1});
+    $group->discard_changes;
+    my $first_pass_job_id = $jobs->create(
+        {
+            TEST => 'dry-run-first-pass-expired',
+            BUILD => 'dry',
+            group_id => $group->id,
+            t_created => '2000-01-01 00:00:00',
+            result_size => 42,
+        })->id;
+    my $results_job_id = $jobs->create(
+        {
+            TEST => 'dry-run-results-expired',
+            BUILD => 'dry',
+            group_id => $group->id,
+            t_created => DateTime->now->subtract(days => 3)->strftime('%Y-%m-%d %H:%M:%S'),
+            result_size => 42,
+        })->id;
+    $screenshots->populate_images_to_job([qw(shared-with-first-pass)], $first_pass_job_id);
+    $screenshots->populate_images_to_job([qw(shared-with-first-pass exclusive-to-results)], $results_job_id);
+    for my $filename (qw(shared-with-first-pass exclusive-to-results)) {
+        path($imagesdir, $filename)->spew('--');
+        path($thumbsdir, $filename)->spew('---');
+    }
+
+    my $dry_stats = $group->limit_results_and_logs(undef, 1);
+    is $dry_stats->{jobs_deleted}, 1, 'only the first-pass job counted as deleted' or always_explain $dry_stats;
+    is $dry_stats->{screenshots_bytes}, 2 * 5,
+      'both screenshots counted although one is also linked by the first-pass job'
+      or always_explain $dry_stats;
+
+    my $stats = $group->limit_results_and_logs(undef, 0);
+    is $stats->{screenshots_bytes}, $dry_stats->{screenshots_bytes},
+      'regular run deletes the screenshots the dry run reported';
+};
+
 subtest 'unable to delete screenshot' => sub {
     # create a new screenshot and simply put a directory in its place (dirs can not be deleted via unlink)
     my $tempdir = tempdir;
