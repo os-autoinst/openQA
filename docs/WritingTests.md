@@ -2305,33 +2305,33 @@ which trigger the problem.
 
 Select _Create … → Custom test_ in the navigation bar or _Run custom test_
 in the actions of a job's details page. The form allows entering the URL of a
-script which is downloaded and executed, shell commands executed before and
-after, and optionally custom test module code in Perl, Python or Lua. The
+script or executable which is downloaded and executed, shell commands executed
+before and after, and optionally custom test module code in Perl, Python or
+Lua. The
 _Preview_ button shows the settings of the job to be created and the generic
 test module as a starting point for custom code.
 
 The test distribution providing the test modules and needles, the pre-installed
 image to boot and further defaults are configured per instance in the
-`[custom_test]` section of `openqa.ini`, for example for openqa.suse.de:
+`[custom_test]` section of `openqa.ini`. Defaults point to the example test
+distribution; an instance sets the values matching its product, e.g.:
 
     [custom_test]
-    casedir = https://github.com/os-autoinst/os-autoinst-distri-opensuse.git
-    needles_dir = https://gitlab.suse.de/openqa/os-autoinst-needles-sles.git
-    hdd = /var/lib/openqa/share/factory/hdd/fixed/SLES-16.1-Minimal-VM.x86_64-kvm-and-xen-GM.qcow2
+    casedir = https://example.org/my-tests.git
+    needles_dir = https://example.org/my-needles.git
+    hdd = my-product.qcow2
     schedule = tests/boot/boot_to_desktop
-    console = root-console
-    qemucpu = host
 
 A boot test module is needed for most images so that the system is up when the
-custom test starts. `console` and `qemucpu` depend on the image: SLE textmode
-images provide the root shell on `root-console` and do not boot with the
-default CPU model, so `qemucpu = host` is needed. Instead of relying on those
-defaults, a base job can be specified. Its settings and assets are inherited, e.g. a job
-which booted a pre-installed image. Publishing, dependency, job group, priority
-and `RETRY` settings are not inherited unless given explicitly and job done
-hooks are disabled as a failure is usually the expected outcome, so custom test
-jobs do not skew the results of the base job's group. Pass e.g. `_GROUP_ID=42`
-to place a job in a group.
+custom test starts. `console` and `qemucpu` depend on the image, e.g. a
+text-mode image may only provide the root shell on `root-console` and may need
+`qemucpu = host` instead of the default CPU model. Instead of relying on those
+defaults, a base job can be specified. Its settings and assets are inherited,
+e.g. a job which booted a pre-installed image. Publishing, dependency, job
+group, priority and `RETRY` settings are not inherited unless given explicitly
+and job done hooks are disabled as a failure is usually the expected outcome,
+so custom test jobs do not skew the results of the base job's group. Pass e.g.
+`_GROUP_ID=42` to place a job in a group.
 
 The generic test module is controlled by the following settings:
 
