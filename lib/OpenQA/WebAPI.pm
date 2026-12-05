@@ -575,6 +575,17 @@ sub startup ($self) {
             return $c->helpers->reply->http_exception($error);
         });
 
+    {
+        # Monkey patch so that the plugin's before_render does not die if tx
+        # is already destroyed
+        # https://github.com/jhthorsen/mojolicious-plugin-openapi/pull/268
+        no warnings 'redefine';
+        my $orig = \&Mojolicious::Plugin::OpenAPI::_self;    ## no critic (Variables::ProtectPrivateVars)
+        *{Mojolicious::Plugin::OpenAPI::_self} = sub ($c, @args) {
+            return undef unless $c->tx;
+            $orig->($c, @args);
+        };
+    }
     # add method to be called before rendering
     $app->hook(
         before_render => sub ($c, $args) {
