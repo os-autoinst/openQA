@@ -18,6 +18,7 @@
               <div class="dropdown-menu">
                 %= link_to 'Example test' => url_for('tests_create')->query({preset => 'example'}) => class => 'dropdown-item'
                 %= link_to 'Tests from scenario definitions' => url_for('tests_create') => class => 'dropdown-item'
+                %= link_to 'Custom test' => url_for('tests_create_custom_test') => class => 'dropdown-item'
               </div>
          </li>
           % }

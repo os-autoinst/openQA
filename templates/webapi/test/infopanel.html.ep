@@ -182,6 +182,11 @@
                         %>
                       </div>
                     % }
+                    <div class="btn-group btn-group-sm">
+                        %= link_to url_for('tests_create_custom_test')->query(job => $testid) => (class => 'btn btn-secondary', id => 'create-custom-test', title => 'Run a custom test on the system of this job') => begin
+                            <i class="fa-solid fa-2 fa-flask"></i><span>Run custom test</span>
+                        % end
+                    </div>
                     % if (OpenQA::Jobs::Constants::meta_state($job->state) ne OpenQA::Jobs::Constants::FINAL) {
                       <div class="btn-group btn-group-sm">
                         %= link_post url_for('apiv1_cancel', jobid => $job->id) => (class => 'btn btn-warning', 'data-remote' => 'true', id => 'cancel_running') => begin

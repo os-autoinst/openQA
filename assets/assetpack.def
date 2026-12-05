@@ -118,6 +118,8 @@
 < ../node_modules/ace-builds/src-min/mode-yaml.js
 < ../node_modules/ace-builds/src-min/mode-diff.js
 < ../node_modules/ace-builds/src-min/mode-ini.js
+< ../node_modules/ace-builds/src-min/mode-python.js
+< ../node_modules/ace-builds/src-min/mode-lua.js
 
 ! step_edit.js
 < javascripts/needleeditor.js
@@ -174,6 +176,10 @@
 
 ! create_tests.js
 < javascripts/create_tests.js
+
+! create_custom_test.js
+< javascripts/create_tests.js
+< javascripts/create_custom_test.js
 
 ! job_next_previous.js
 < javascripts/job_next_previous.js

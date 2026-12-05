@@ -138,6 +138,7 @@ sub startup ($self) {
 
     $r->get('/tests')->name('tests')->to('test#list');
     $r->get('/tests/create')->name('tests_create')->to('test#create');
+    $r->get('/tests/create/custom_test')->name('tests_create_custom_test')->to('test#create_custom_test');
     $op_auth->post('/tests/clone')->name('tests_clone')->to('test#clone');
     $r->get('/tests/overview' => [format => ['json', 'html']])->name('tests_overview')
       ->to('test#overview', format => undef);

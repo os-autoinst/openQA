@@ -1,0 +1,84 @@
+% layout 'bootstrap';
+% title 'Create custom test job';
+% content_for 'head' => begin
+  %= asset 'ace.js'
+  %= asset 'ace.css'
+  %= asset 'create_custom_test.js'
+% end
+% content_for 'ready_function' => begin
+  setupCreateCustomTestForm();
+% end
+
+<h2><%= title %></h2>
+<p>
+  Runs a custom test, e.g. a reproducer from a bug report, on a pre-installed image. The created job fails if the
+  test or one of the commands fails, so a failed job means the problem reproduces. See
+  <a href="https://open.qa/docs/#running-a-custom-test">the documentation</a> for details.
+</p>
+
+<div id="flash-messages">
+    %= include 'layouts/flash_messages';
+</div>
+
+<form id="create-custom-test-form" class="row g-3" method="post" data-api-url="<%= url_for('apiv1_create_custom_test') %>" data-job-url="<%= url_for('tests') %>">
+    <div class="col-md-6">
+      <label for="create-custom-test-job" class="form-label"><strong>Base job (optional, ID or URL)</strong></label>
+      <%= help_popover('Base job' => '<p>Inherit settings and assets from this job instead of the configured defaults. Note that jobs and their assets are only kept for a limited time.</p>', undef, undef, 'left') %>
+      <input type="text" class="form-control" id="create-custom-test-job" value="<%= param('job') // '' %>" name="job">
+    </div>
+    <div class="col-md-6">
+      <label for="create-custom-test-schedule" class="form-label"><strong>Boot test modules (comma-separated)</strong></label>
+      <%= help_popover('Boot test modules' => '<p>Test modules of the test distribution which boot the system and are executed before the custom test, see <code>SCHEDULE</code>.</p>', undef, undef, 'left') %>
+      <input type="text" class="form-control" id="create-custom-test-schedule" value="<%= $schedule %>" name="schedule">
+    </div>
+    <div class="col-md-6">
+      <label for="create-custom-test-url" class="form-label"><strong>Test URL (<code>CUSTOM_TEST_URL</code>)</strong></label>
+      <%= help_popover('Test URL' => '<p>URL of a script or executable which is downloaded and executed. Its output is uploaded as <code>custom_test.log</code>.</p>', undef, undef, 'left') %>
+      <input type="url" class="form-control" id="create-custom-test-url" name="CUSTOM_TEST_URL">
+    </div>
+    <div class="col-md-6">
+      <label for="create-custom-test-console" class="form-label"><strong>Console (<code>CUSTOM_TEST_CONSOLE</code>)</strong></label>
+      <%= help_popover('Console' => '<p>The console the commands are executed in, e.g. <code>root-console</code> to run them as root.</p>', undef, undef, 'left') %>
+      <input type="text" class="form-control" id="create-custom-test-console" name="CUSTOM_TEST_CONSOLE" placeholder="user-console">
+    </div>
+    <div class="col-md-6">
+      <label for="create-custom-test-pre-commands" class="form-label"><strong>Commands before (<code>CUSTOM_TEST_PRE_COMMANDS</code>)</strong></label>
+      <%= help_popover('Commands before' => '<p>One shell command per line executed before the test, e.g. to install packages.</p>', undef, undef, 'left') %>
+      <textarea class="form-control font-monospace" id="create-custom-test-pre-commands" name="CUSTOM_TEST_PRE_COMMANDS" rows="5"></textarea>
+    </div>
+    <div class="col-md-6">
+      <label for="create-custom-test-post-commands" class="form-label"><strong>Commands after (<code>CUSTOM_TEST_POST_COMMANDS</code>)</strong></label>
+      <%= help_popover('Commands after' => '<p>One shell command per line executed after the test also when it failed, e.g. to collect logs. A script that times out prevents the commands from running.</p>', undef, undef, 'left') %>
+      <textarea class="form-control font-monospace" id="create-custom-test-post-commands" name="CUSTOM_TEST_POST_COMMANDS" rows="5"></textarea>
+    </div>
+    <div class="col-md-6">
+      <label for="create-custom-test-settings" class="form-label"><strong>Additional settings</strong></label>
+      <%= help_popover('Additional settings' => '<p>Newline-separated <code>KEY=value</code>-pairs, e.g. <code>HDD_1=…</code>, <code>ISO_1_URL=…</code>, <code>_GROUP_ID=42</code> or <code>BUILD=bsc1234</code>. An empty value removes the setting.</p>', undef, undef, 'left') %>
+      <textarea class="form-control font-monospace" id="create-custom-test-settings" rows="5"></textarea>
+    </div>
+    <div class="col-md-6">
+      <label for="create-custom-test-code" class="form-label"><strong>Custom test module (optional)</strong></label>
+      <%= help_popover('Custom test module' => '<p>Test module code using the os-autoinst test API replacing the generic test module. Leave empty to use the generic test module controlled by the fields on the left.</p>',
+        'https://open.qa/docs/#defining-a-custom-test-schedule-or-custom-test-modules', 'the documentation', 'left') %>
+      <div class="row g-2 mb-2">
+        <div class="col-8">
+          <input type="file" class="form-control form-control-sm" id="create-custom-test-code-file" accept=".pm,.py,.lua,text/plain">
+        </div>
+        <div class="col-4">
+          <select class="form-select form-select-sm" id="create-custom-test-language" name="language">
+            <option value="perl">Perl</option>
+            <option value="python">Python</option>
+            <option value="lua">Lua</option>
+          </select>
+        </div>
+      </div>
+      <textarea class="form-control" id="create-custom-test-code" rows="5"></textarea>
+    </div>
+    <div class="col-12">
+      <pre id="create-custom-test-preview" class="d-none"></pre>
+    </div>
+    <div class="col-12">
+      <button type="submit" class="btn btn-primary">Create job</button>
+      <button type="button" class="btn btn-secondary" id="create-custom-test-preview-button">Preview</button>
+    </div>
+</form>
