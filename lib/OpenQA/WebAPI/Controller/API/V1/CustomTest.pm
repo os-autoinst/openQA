@@ -13,6 +13,7 @@ OpenQA::WebAPI::Controller::API::V1::CustomTest - API to create custom test jobs
 use OpenQA::App;
 use OpenQA::CustomTest
   qw(TEST_MODULE test_module_name store_test_module custom_test_settings config_settings supported_languages);
+use OpenQA::JobSettings;
 use OpenQA::Log qw(redact_settings);
 use OpenQA::Scheduler::Client;
 use OpenQA::Utils qw(create_downloads_list create_git_clone_list parse_assets_from_settings);
@@ -79,6 +80,7 @@ sub create ($self) {
     my $schedule = $options{schedule} // ($base_job ? $base_settings->{SCHEDULE} : undef);
     $schedule //= $config->{schedule};
     my $settings = custom_test_settings($base_settings, $module, $schedule, $params);
+    OpenQA::JobSettings::parse_url_settings($settings);
     if ($base_job) {
         $settings->{CLONED_FROM} = $self->url_for('test', testid => $base_job->id)->to_abs->to_string;
     }

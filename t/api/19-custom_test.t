@@ -189,6 +189,22 @@ subtest 'job based on a base job' => sub {
 subtest 'asset settings' => sub {
     $t->post_ok($url, form => {ISO_1 => 'dvdsize42.iso', CUSTOM_TEST_URL => 'https://example.org/r'})
       ->status_is(200, 'ISO_1 accepted as image');
+    $t->post_ok(
+        $url,
+        form => {
+            dry_run => 1,
+            ISO_1_URL => 'http://localhost/dvdsize42.iso',
+            CUSTOM_TEST_URL => 'https://example.org/r'
+        }
+    )->status_is(200, 'image URL without target accepted')
+      ->json_is('/settings/ISO_1' => 'dvdsize42.iso', 'image name derived from URL');
+    $t->post_ok($url,
+        form => {ISO_1_URL => 'http://localhost/missing_iso.iso', CUSTOM_TEST_URL => 'https://example.org/r'})
+      ->status_is(200, 'image from URL to be downloaded accepted');
+    my $download = $downloads[-1];
+    is_deeply [sort keys %$download], ['http://localhost/missing_iso.iso'], 'download of image from URL enqueued';
+    like $download->{'http://localhost/missing_iso.iso'}->[0], qr{/iso/missing_iso\.iso$},
+      'download target is the image';
 };
 
 subtest 'overrides, downloads and Git clones' => sub {
