@@ -14,8 +14,9 @@ use File::Spec::Functions 'catdir';
 use OpenQA::App;
 use OpenQA::Git;
 use OpenQA::Jobs::Constants;
-use OpenQA::Schema::Result::Jobs;
+use OpenQA::Log qw(log_debug);
 use OpenQA::Needles qw(locate_needle);
+use OpenQA::Schema::Result::Jobs;
 use Feature::Compat::Try;
 use Carp qw(croak);
 
@@ -92,6 +93,10 @@ sub update_needle_cache ($needle_cache) { $_->update for values %$needle_cache }
 sub update_needle ($filename, $module, $matched = undef, $needle_cache = undef) {
     # assume that path of the JSON file is relative to the job's needle dir
     my $job = $module->job;
+    if (!defined $filename || !length $filename) {
+        log_debug "Ignoring needle result without file path for job ${\$job->id}, module ${\$module->name}";
+        return undef;
+    }
     my $needle_dir = $job->needle_dir;
     return undef unless -f $filename || ($filename = locate_needle($filename, $needle_dir));
 
