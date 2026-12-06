@@ -273,6 +273,56 @@ qr(bsc#1234  boo#2345, poo#3456 t#4567 .*poo#6789  bsc#7890 bsc#1000629 bsc#1000
     is +(shift @urls2)->get_attribute('href'), 'https://bugzilla.suse.com/show_bug.cgi?id=1043970', 'url21-href';
 };
 
+subtest 'flash suppressed when leaving the page while comments load' => sub {
+    $driver->get($driver->get_current_url());
+    wait_for_element(selector => '#comment-area', description => 'comment area displayed');
+    $driver->execute_script('window.__originalFetch = window.fetch;');
+    $driver->execute_async_script('const done = arguments[arguments.length - 1];'
+          . 'window.fetch = () => Promise.reject(new TypeError("NetworkError when attempting to fetch resource"));'
+          . 'loadComments(window.location.href, false).then(done, done);');
+    my @flashes = $driver->find_elements('#flash-messages .alert-danger', 'css');
+    is scalar @flashes, 1, 'comment load error still flashes on the page staying open';
+    like $flashes[0]->get_text(), qr/Failed to load comments/, 'flash mentions the comment load failure';
+    $driver->execute_script('document.querySelectorAll("#flash-messages .alert").forEach(el => el.remove());');
+    $driver->execute_async_script('const done = arguments[arguments.length - 1];'
+          . 'window.fetch = () => Promise.reject(new DOMException("aborted", "AbortError"));'
+          . 'loadComments(window.location.href, false).then(done, done);');
+    my @aborted_flashes = $driver->find_elements('#flash-messages .alert-danger', 'css');
+    is scalar @aborted_flashes, 0, 'no flash when the comment fetch is aborted';
+    $driver->execute_async_script('const done = arguments[arguments.length - 1];'
+          . 'window.dispatchEvent(new Event("pagehide"));'
+          . 'window.fetch = () => Promise.reject(new TypeError("NetworkError when attempting to fetch resource"));'
+          . 'loadComments(window.location.href, false).then(done, done);');
+    my @navigation_flashes = $driver->find_elements('#flash-messages .alert-danger', 'css');
+    is scalar @navigation_flashes, 0, 'no flash when leaving the page while comments load';
+    $driver->execute_async_script('const done = arguments[arguments.length - 1];'
+          . 'window.dispatchEvent(new Event("pageshow"));'
+          . 'window.fetch = () => Promise.reject(new TypeError("NetworkError when attempting to fetch resource"));'
+          . 'loadComments(window.location.href, false).then(done, done);');
+    my @rearmed_flashes = $driver->find_elements('#flash-messages .alert-danger', 'css');
+    is scalar @rearmed_flashes, 1, 'flash shown again after pageshow re-arms error reporting';
+    $driver->execute_script('window.fetch = window.__originalFetch;');
+};
+
+subtest 'newer comment load aborts the stale one' => sub {
+    $driver->get($driver->get_current_url());
+    wait_for_element(selector => '#comment-area', description => 'comment area displayed');
+    my $aborted
+      = $driver->execute_async_script('const done = arguments[arguments.length - 1];'
+          . 'const signals = [];'
+          . 'const originalFetch = window.fetch;'
+          . 'window.fetch = (url, init) => { signals.push(init.signal); return new Promise(() => {}); };'
+          . 'loadComments(window.location.href, false);'
+          . 'loadComments(window.location.href, false);'
+          . 'const superseded = signals.length === 2 && signals[0].aborted && !signals[1].aborted;'
+          . 'window.dispatchEvent(new Event("pagehide"));'
+          . 'const abortedByPagehide = signals[1].aborted;'
+          . 'window.dispatchEvent(new Event("pageshow"));'
+          . 'window.fetch = originalFetch;'
+          . 'done(superseded && abortedByPagehide);');
+    ok $aborted, 'in-flight comment load aborted by a newer load and by pagehide';
+};
+
 subtest 'commenting in test results including labels' => sub {
 
     # navigate to comments tab of test result page
