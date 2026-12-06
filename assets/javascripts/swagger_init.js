@@ -1,6 +1,6 @@
 window.onload = function () {
-  const defaultDefinitionUrl = '/openapi.yaml';
-  const definitionURL = defaultDefinitionUrl;
+  const swaggerUi = document.getElementById('swagger-ui');
+  const definitionURL = (swaggerUi && swaggerUi.dataset.specUrl) || '/openapi.yaml';
   window.ui = SwaggerUIBundle({
     url: definitionURL,
     dom_id: '#swagger-ui',
