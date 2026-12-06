@@ -162,6 +162,20 @@ function getUrlWithoutHash(urlStr) {
 }
 
 let lastLoadedUrl = getUrlWithoutHash(window.location.href);
+let commentsFetchController = null;
+let navigatingAway = false;
+
+// A flash on a page the user leaves can never be read, so errors caused by the
+// navigation itself (fetch cancelled at unload) are suppressed instead of shown
+function handlePageLeaving() {
+  navigatingAway = true;
+  if (commentsFetchController) commentsFetchController.abort();
+}
+window.addEventListener('pagehide', handlePageLeaving);
+// bfcache restores reuse the JS context after pagehide, so re-arm error reporting
+window.addEventListener('pageshow', () => {
+  navigatingAway = false;
+});
 
 document.addEventListener('click', event => {
   const link = event.target.closest('#comment-area .comments-pagination a');
@@ -182,10 +196,15 @@ function loadComments(urlStr, pushState) {
   // Transform the regular overview URL into the AJAX endpoint URL
   url.pathname = url.pathname.replace(/\/?$/, '/comments_ajax');
 
-  fetch(url.toString(), {
+  // Cancel an in-flight load so a stale response can not overwrite a newer one
+  if (commentsFetchController) commentsFetchController.abort();
+  commentsFetchController = new AbortController();
+
+  return fetch(url.toString(), {
     headers: {
       Accept: 'text/html'
-    }
+    },
+    signal: commentsFetchController.signal
   })
     .then(response => {
       if (!response.ok) throw new Error(`Server returned ${response.status}: ${response.statusText}`);
@@ -214,6 +233,7 @@ function loadComments(urlStr, pushState) {
       }
     })
     .catch(error => {
+      if (error.name === 'AbortError' || navigatingAway) return;
       addFlash('danger', `Failed to load comments: ${error.message || error}`);
     });
 }
