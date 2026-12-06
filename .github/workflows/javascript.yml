@@ -2,6 +2,9 @@
 name: javascript
 # yamllint disable-line rule:truthy
 on: [push, pull_request]
+
+permissions: {}
+
 jobs:
   test:
     permissions:

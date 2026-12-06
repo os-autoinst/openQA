@@ -4,11 +4,12 @@ name: OBS Helper
 
 on: [pull_request_target]
 
+permissions: {}
+
 jobs:
   obs-url:
     permissions:
       contents: read
-      issues: write
     name: Report OBS URL
     runs-on: ubuntu-latest
     steps:
