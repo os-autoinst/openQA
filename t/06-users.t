@@ -64,4 +64,56 @@ subtest 'auth provider mismatch' => sub {
     lives_ok { $users->create_user('collision_user', provider => '') } 'works if provider matches existing one';
 };
 
+subtest 'registration never adopts an existing account' => sub {
+    $users->create_user('takenuser', provider => 'Local', password => 'first-password-hash');
+
+    throws_ok { $users->register_user('takenuser', provider => 'Local', password => 'second-password-hash') }
+    qr/duplicate key value violates unique constraint "users_username_provider"/,
+      'registering a taken username raises the unique constraint';
+    is $users->find({username => 'takenuser'})->password, 'first-password-hash',
+      'the existing account keeps its password';
+};
+
+subtest 'create_user refreshes the details of a known account' => sub {
+    my $user = $users->create_user(
+        'refreshed_user',
+        provider => 'openid',
+        email => 'old@example.com',
+        fullname => 'Old Name',
+        nickname => 'old-nick',
+    );
+    my $user_id = $user->id;
+    my $refreshed = $users->create_user(
+        'refreshed_user',
+        provider => 'openid',
+        email => 'new@example.com',
+        fullname => 'New Name',
+        nickname => 'new-nick',
+    );
+    is $refreshed->id, $user_id, 'the same account is returned';
+    is $refreshed->email, 'new@example.com', 'the e-mail address is refreshed';
+    is $refreshed->fullname, 'New Name', 'the full name is refreshed';
+    is $refreshed->nickname, 'new-nick', 'the nickname is refreshed';
+    is $users->search({username => 'refreshed_user'})->count, 1, 'no additional account is created';
+};
+
+subtest 'password column' => sub {
+    my $source = $users->result_source;
+    ok $source->has_column('password'), 'password column is defined on Users schema';
+    my $info = $source->column_info('password');
+    is $info->{data_type}, 'text', 'password column has text data type';
+    ok $info->{is_nullable}, 'password column is nullable';
+    my $user_without_pw = $users->create({username => 'user_without_password'});
+    ok $user_without_pw, 'user can be created without specifying password';
+    is $user_without_pw->password, undef, 'password defaults to undef when omitted';
+    my $user_with_pw = $users->create(
+        {
+            username => 'user_with_password',
+            password => '$2b$12$some22characterlongdummyhashval',
+        });
+    ok $user_with_pw, 'user can be created with password';
+    is $user_with_pw->password, '$2b$12$some22characterlongdummyhashval',
+      'password value is stored and retrieved correctly';
+};
+
 done_testing();

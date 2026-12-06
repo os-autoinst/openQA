@@ -8,8 +8,9 @@ use Test::Warnings ':report_warnings';
 
 use FindBin '$Bin';
 use lib "$FindBin::Bin/lib", "$FindBin::Bin/../external/os-autoinst-common/lib";
-use OpenQA::Test::TimeLimit '10';
+use OpenQA::Test::TimeLimit '15';
 use OpenQA::Test::Database;
+use OpenQA::WebAPI::Auth::Local 'verify_password';
 
 my $schema_name = OpenQA::Test::Database::generate_schema_name;
 my $schema = OpenQA::Test::Database->new->create(schema_name => $schema_name);
@@ -61,6 +62,7 @@ subtest '--help prints usage and exits cleanly' => sub {
     like $output, qr/usage/i, 'usage shown';
     like $output, qr/--email/, 'email option documented';
     like $output, qr/--nickname/, 'nickname option documented';
+    like $output, qr/--password/, 'password option documented';
 };
 
 subtest 'options before the positional argument are accepted' => sub {
@@ -70,6 +72,32 @@ subtest 'options before the positional argument are accepted' => sub {
     my $output = qx{"$cmd" --email leading\@example.com test-user3 2>&1};
     is $? >> 8, 1, 'command exited with return code 1 because admin already exists';
     like $output, qr/already exists/i, 'admin check still triggered, proving the user argument was parsed';
+};
+
+subtest 'reject a password the web flows would refuse' => sub {
+    my $output = qx{"$cmd" rejected-short-pass --password short7 2>&1};
+    is $? >> 8, 255, 'command exited with return code 255';
+    like $output, qr/at least 8 characters/, 'expected explanation for a password below the minimum length';
+    ok !$users->find({username => 'rejected-short-pass'}), 'no account created';
+};
+
+subtest 'create a local admin despite an existing OpenID admin' => sub {
+    my $output = qx{"$cmd" local-admin --password localadminpass 2>&1};
+    is $?, 0, 'command exited with zero return code';
+    note "output: $output";
+
+    ok my $local_admin = $users->find({username => 'local-admin', provider => 'Local'}), 'local admin created'
+      or BAIL_OUT 'unexpected set users present: ' . always_explain all_users;
+    is $local_admin->is_admin, 1, 'local account has admin privileges';
+    ok verify_password('localadminpass', $local_admin->password), 'password stored for the local account';
+    is $local_admin->api_keys->count, 1, 'API keys created for the local admin';
+};
+
+subtest 'attempt to create 2nd local admin' => sub {
+    my $output = qx{"$cmd" local-admin2 --password anotherpass123 2>&1};
+    is $? >> 8, 1, 'command exited with return code 1';
+    like $output, qr/local admin .*already exists/i, 'expected explanation';
+    ok !$users->find({username => 'local-admin2'}), 'creation of 2nd local admin prevented';
 };
 
 done_testing;

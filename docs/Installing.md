@@ -579,8 +579,8 @@ password = somepassword
 
 ### User authentication
 
-openQA supports four different authentication methods: OpenID (default), OAuth2,
-Fake (for development) and None (no authentication).
+openQA supports five different authentication methods: OpenID (default), OAuth2,
+Local, Fake (for development) and None (no authentication).
 
 Use the `auth` section in
 [the web UI configuration](GettingStarted.md#webui-configuration) to configure
@@ -660,6 +660,30 @@ the application owner(s).
 
 As shown in the comments of the default configuration file, it is also possible
 to use different providers.
+
+#### Local
+
+The Local authentication provider manages user credentials directly within
+openQA without requiring an external identity provider:
+
+```ini
+[auth]
+# method name is case sensitive!
+method = Local
+```
+
+Users can register, choose a password (requires 8 chars minimum), change their
+password, and delete their account. Passwords are hashed with bcrypt (cost 12)
+through the system `crypt()`, so no extra Perl module is needed; a libcrypt
+without bcrypt support logs a warning and falls back to SHA-512 crypt, and
+passwords should be served over HTTPS in production.
+
+The initial admin account is created with
+`script/create_admin <user> --password <password>`, which stores the account with
+the `Local` provider and an API key and applies the same password rules as the
+web flows. An admin account of another provider cannot
+log in while `method = Local`, so an instance switching to `Local` needs such a
+Local admin; the script refuses to create a second one.
 
 #### Fake
 
