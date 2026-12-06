@@ -64,6 +64,8 @@ subtest 'key+secret from env variables' => sub {
 subtest 'access limiting for non authenticated users' => sub {
     $t->get_ok('/api/v1/jobs')->status_is(200);
     is $t->tx->res->headers->access_control_allow_origin, '*', 'CORS header set for non authenticated routes';
+    $t->get_ok('/api/v1/workers')->status_is(200);
+    is $t->tx->res->headers->access_control_allow_origin, '*', 'CORS header set for non authenticated routes (OpenAPI)';
     $t->get_ok('/api/v1/products')->status_is(200);
     $t->delete_ok('/api/v1/assets/1')->status_is(403, 'delete forbidden');
     is_deeply
@@ -115,6 +117,8 @@ subtest 'access granted for admins' => sub {
     $t->post_ok('/api/v1/jobs/99927/set_done')->status_is(200, 'accessible (operator and admin only)');
     $t->delete_ok('/api/v1/assets/1')->status_is(200, 'accessible (admin only)');
     is $t->tx->res->headers->access_control_allow_origin, '*', 'CORS header set for authenticated routes';
+    $t->get_ok('/api/v1/workers')->status_is(200);
+    is $t->tx->res->headers->access_control_allow_origin, '*', 'CORS header set for non authenticated routes (OpenAPI)';
     is $mock_asset_remove_callcount, 1, 'asset deletion function was called';
     # reset the call count
     $mock_asset_remove_callcount = 0;
@@ -205,23 +209,36 @@ subtest 'personal access token' => sub {
         return $t;
     };
     my $t = Test::Mojo->new($t->app);
-    $t->delete_ok('/api/v1/assets/1')->status_is(403)
-      ->json_is({error => 'no api key'}, undef, 'access token is required');
-    $t->$userinfo('artie:ARTHURKEY01:EXCALIBUR')->delete_ok('/api/v1/assets/1')->status_is(404, 'valid access token');
-    $t->$userinfo('lance:LANCELOTKEY01:MANYPEOPLEKNOW')->post_ok('/api/v1/feature' => form => {version => 100})
-      ->status_is(200, 'valid access token (OpenID user)');
-    $t->$userinfo('invalid:invalid')->delete_ok('/api/v1/assets/1')->status_is(403)
-      ->json_is({error => 'invalid personal access token'}, undef, 'invalid access token denied');
-    $t->$userinfo('invalid:ARTHURKEY01:EXCALIBUR')->delete_ok('/api/v1/assets/1')->status_is(403)
-      ->json_is({error => 'invalid personal access token'}, undef, 'invalid username denied');
-    $t->$userinfo('artie:INVALID:EXCALIBUR')->delete_ok('/api/v1/assets/1')->status_is(403)
-      ->json_is({error => 'invalid personal access token'}, undef, 'invalid key denied');
-    $t->$userinfo('artie:ARTHURKEY01:INVALID')->delete_ok('/api/v1/assets/1')->status_is(403)
-      ->json_is({error => 'invalid personal access token'}, undef, 'invalid secret denied');
-    $t->$userinfo('lance:LANCELOTKEY01:INVALIDTOO')->post_ok('/api/v1/feature' => form => {version => 100})
-      ->status_is(403)->json_is({error => 'invalid personal access token'}, undef, 'invalid secret (OpenID) denied');
-    $t->$userinfo('artie:ARTHURKEY01:EXCALIBUR')->delete_ok('/api/v1/assets/1')
-      ->status_is(404, 'valid access token (again)');
+
+    subtest 'basic auth' => sub {
+        my $admin = 'artie:ARTHURKEY01:EXCALIBUR';
+        my $operator = 'perci:PERCIVALKEY01:PERCIVALSECRET01';
+        my $user = 'lance:LANCELOTKEY01:MANYPEOPLEKNOW';
+        $t->delete_ok('/api/v1/assets/1')->status_is(403)
+          ->json_is({error => 'no api key'}, undef, 'access token is required');
+        $t->$userinfo($admin)->delete_ok('/api/v1/assets/1')->status_is(404, 'valid access token');
+        $t->$userinfo($user)->post_ok('/api/v1/feature' => form => {version => 100})
+          ->status_is(200, 'valid access token (OpenID user)');
+        $t->$userinfo('invalid:invalid')->delete_ok('/api/v1/assets/1')->status_is(403)
+          ->json_is({error => 'invalid personal access token'}, undef, 'invalid access token denied');
+        $t->$userinfo('invalid:ARTHURKEY01:EXCALIBUR')->delete_ok('/api/v1/assets/1')->status_is(403)
+          ->json_is({error => 'invalid personal access token'}, undef, 'invalid username denied');
+        $t->$userinfo('artie:INVALID:EXCALIBUR')->delete_ok('/api/v1/assets/1')->status_is(403)
+          ->json_is({error => 'invalid personal access token'}, undef, 'invalid key denied');
+        $t->$userinfo('artie:ARTHURKEY01:INVALID')->delete_ok('/api/v1/assets/1')->status_is(403)
+          ->json_is({error => 'invalid personal access token'}, undef, 'invalid secret denied');
+        $t->$userinfo('lance:LANCELOTKEY01:INVALIDTOO')->post_ok('/api/v1/feature' => form => {version => 100})
+          ->status_is(403)
+          ->json_is({error => 'invalid personal access token'}, undef, 'invalid secret (OpenID) denied');
+        $t->$userinfo('artie:ARTHURKEY01:EXCALIBUR')->delete_ok('/api/v1/assets/1')
+          ->status_is(404, 'valid access token (again)');
+
+
+        $t->$userinfo($user)->get_ok('/api/v1/workers')->status_is(200);
+        $t->$userinfo($user)->post_ok('/api/v1/jobs/99928/prio', form => {prio => 35})->status_is(401)
+          ->json_is('/errors/2', {message => 'Operator level required', path => '/security/2/BasicAuth'});
+        $t->$userinfo($operator)->post_ok('/api/v1/jobs/99928/prio', form => {prio => 35})->status_is(200);
+    };
 
     subtest 'Bearer token' => sub {
         subtest 'Valid token' => sub {
@@ -323,6 +340,7 @@ subtest 'Auth::check validation including localhost fallback and API key verific
     my $c = OpenQA::Shared::Controller::Auth->new(app => $t->app);
     my $tx = Mojo::Transaction::HTTP->new;
     $c->tx($tx);
+    $c->stash(%{$t->app->defaults});
 
     $t->app->config->{no_localhost_auth} = 1;
     my $tx_mock = Test::MockModule->new('Mojo::Transaction::HTTP');
@@ -346,6 +364,7 @@ subtest 'Auth::check validation including localhost fallback and API key verific
         my $c = OpenQA::Shared::Controller::Auth->new(app => $t->app);
         my $tx = Mojo::Transaction::HTTP->new;
         $c->tx($tx);
+        $c->stash(%{$t->app->defaults});
         $c->req->url->base(Mojo::URL->new('http://localhost'));
         $c->req->url->parse('/api/v1/jobs?comment=via%20restart');
         $c->req->headers->host('localhost');
