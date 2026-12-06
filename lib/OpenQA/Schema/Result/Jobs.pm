@@ -1188,7 +1188,8 @@ sub delete_logs ($self, $dry = 0) {
         find_video_files($result_dir),
     );
     my $deleted_size = _delete_returning_size_from_array(\@files, $dry);
-    $self->update({logs_present => 0, result_size => \"greatest(0, result_size - $deleted_size)"}) unless $dry;
+    $self->update({logs_present => 0, result_size => \"greatest(0, result_size - $deleted_size)"})
+      if !$dry && ($self->logs_present || $deleted_size);
     return $deleted_size;
 }
 
@@ -1203,44 +1204,55 @@ sub delete_videos ($self, $dry = 0) {
     return $deleted_size;
 }
 
-sub delete_results ($self, $dry = 0) {
+sub delete_results ($self, $dry = 0, $links_deleted_for_job_ids = undef) {
+    my $result_dir = $self->result_dir;
+    my $has_dir = $result_dir && -d $result_dir;
+    my $is_size_zero = defined $self->result_size && $self->result_size == 0;
+    return (0, 0) if !$has_dir && $is_size_zero && !$self->logs_present && !$self->screenshot_links->first;
+
     # delete the entire results directory
     my $deleted_size_res = 0;
-    my $result_dir = $self->result_dir;
-    if ($result_dir && -d $result_dir) {
+    if ($has_dir) {
         $result_dir = path($result_dir);
         $deleted_size_res += _delete_returning_size_from_array([$result_dir->list_tree({hidden => 1})], $dry);
         $result_dir->remove_tree unless $dry;
     }
 
     # delete all screenshot links and all exclusively used screenshots
-    my $job_id = $self->id;
-    my $exclusively_used_screenshot_ids = $self->exclusively_used_screenshot_ids;
-    my $schema = $self->result_source->schema;
-    my $screenshots = $schema->resultset('Screenshots');
     my $deleted_size_screenshots = 0;
-    my $screenshot_deletion = OpenQA::ScreenshotDeletion->new(
-        dbh => $schema->storage->dbh,
-        deleted_size => \$deleted_size_screenshots,
-        dry => $dry
-    );
-    $self->screenshot_links->delete unless $dry;
-    $screenshot_deletion->delete_screenshot($_, $screenshots->find($_)->filename) for @$exclusively_used_screenshot_ids;
-    $self->update({logs_present => 0, result_size => 0}) unless $dry;
+    if ($self->screenshot_links->first) {
+        my $exclusively_used_screenshot_ids = $self->exclusively_used_screenshot_ids($links_deleted_for_job_ids);
+        my $schema = $self->result_source->schema;
+        my $screenshots = $schema->resultset('Screenshots');
+        my $screenshot_deletion = OpenQA::ScreenshotDeletion->new(
+            dbh => $schema->storage->dbh,
+            deleted_size => \$deleted_size_screenshots,
+            dry => $dry
+        );
+        $self->screenshot_links->delete unless $dry;    # note: A dry run must not modify the database.
+        $screenshot_deletion->delete_screenshot($_, $screenshots->find($_)->filename)
+          for @$exclusively_used_screenshot_ids;
+    }
+    $self->update({logs_present => 0, result_size => 0})
+      if !$dry && ($self->logs_present || !defined $self->result_size || $self->result_size != 0);
     return ($deleted_size_res, $deleted_size_screenshots);
 }
 
-sub exclusively_used_screenshot_ids ($self) {
+sub exclusively_used_screenshot_ids ($self, $links_deleted_for_job_ids = undef) {
     my $job_id = $self->id;
+    # note: A dry run keeps the screenshot links of already processed candidates, so their jobs are excluded here to
+    #       report the screenshots a regular run would have deleted for them.
+    my @links_deleted = @{$links_deleted_for_job_ids // []};
+    my $not_linked_by = @links_deleted ? ' and job_id not in (' . join(',', ('?') x @links_deleted) . ')' : '';
     my $sth = $self->result_source->schema->storage->dbh->prepare(
-        <<~'END_SQL'
+        <<~"END_SQL"
         select distinct screenshot_id from screenshots
         join screenshot_links on screenshots.id=screenshot_links.screenshot_id
         where job_id = ?
-          and not exists(select job_id as screenshot_usage from screenshot_links where screenshot_id = id and job_id != ? limit 1);
+          and not exists(select job_id as screenshot_usage from screenshot_links where screenshot_id = id and job_id != ?$not_linked_by limit 1);
         END_SQL
     );
-    $sth->execute($job_id, $job_id);
+    $sth->execute($job_id, $job_id, @links_deleted);
     return [map { $_->[0] } @{$sth->fetchall_arrayref // []}];
 }
 
