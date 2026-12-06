@@ -25,6 +25,6 @@
     incomplete at this point. If you find a mistake, leave us a pull request
     :)</p>
 
-    <div id="swagger-ui"></div>
+    <div id="swagger-ui" data-spec-url="<%= $spec_url // '/openapi-generated.yaml' %>"></div>
 
 </div>
