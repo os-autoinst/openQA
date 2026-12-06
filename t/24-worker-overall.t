@@ -15,7 +15,7 @@ use DateTime::Format::Pg;
 use Mojo::File qw(tempdir tempfile path);
 use Mojo::Util 'scope_guard';
 use Mojolicious;
-use Time::Seconds qw(ONE_MINUTE);
+use Time::Seconds qw(ONE_HOUR ONE_MINUTE);
 use Test::Output qw(combined_like combined_from);
 use Test::MockModule;
 use Test::MockObject;
@@ -176,14 +176,22 @@ subtest 'job lock for throttling' => sub {
     is $error, undef, 'no availability error as we have not tried to go beyond limit';
 
     subtest 'updating expiration' => sub {
+        my $db = $worker->{_minion_sqlite}->db;
+        my $lock_ids = $db->query(q{select id from minion_locks where name = 'foo' order by id})->arrays;
+        is $lock_ids->size, 2, 'the two locks are present';
+        my ($shorter_id, $longer_id) = map { $_->[0] } @$lock_ids;
+        $db->query(q{update minion_locks set expires = datetime('now', '+1 hour') where id = ?}, $shorter_id);
+        $db->query(q{update minion_locks set expires = datetime('now', '+2 hours') where id = ?}, $longer_id);
+        my $remaining_seconds = sub {
+            my $expires = $db->query(q{select expires from minion_locks where id = ?}, shift)->arrays->first->[0];
+            return DateTime::Format::Pg->parse_datetime($expires)->epoch - time;
+        };
+        local $settings->{LOCK_EXPIRATION} = 20;
         is $worker->update_job_guard_expiration->rows, 1, 'one lock updated';
-        my $locks = get_locks;
-        is @$locks, 2, 'the two locks are present' or return;
-        # DateTime::Format::Pg works for these SQLite datetimes as well
-        my $expiration_1 = DateTime::Format::Pg->parse_datetime($locks->[0]->[0])->epoch;
-        my $expiration_2 = DateTime::Format::Pg->parse_datetime($locks->[1]->[0])->epoch;
-        my $diff = abs $expiration_1 - $expiration_2;
-        cmp_ok $diff, '>', ONE_MINUTE, 'expirations differ in the order of minutes after update_job_guard_expiration';
+        cmp_ok $remaining_seconds->($longer_id), '<=', 20,
+          'expiration of lock with the longest expiration has been reduced to LOCK_EXPIRATION';
+        cmp_ok $remaining_seconds->($shorter_id), '>', ONE_HOUR - ONE_MINUTE,
+          'expiration of lock with the shorter expiration is retained';
     };
 
     subtest 'unable to acquire lock' => sub {
