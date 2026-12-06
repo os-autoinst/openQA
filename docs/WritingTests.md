@@ -2296,6 +2296,85 @@ can be specified. It is important to note that the specified asset is only
 downloaded once. New versions must be supplied as new, unambiguous download
 target file names.
 
+### Running a custom test
+
+Common use cases for running test code quickly, without adding it to a test
+distribution, are trying out test modules, checking a fix or running a
+_reproducer_ provided in a bug report, that is a script or a list of commands
+which trigger the problem.
+
+Select _Create … → Custom test_ in the navigation bar or _Run custom test_
+in the actions of a job's details page. The form allows entering the URL of a
+script or executable which is downloaded and executed, shell commands executed
+before and after, and optionally custom test module code in Perl, Python or
+Lua. The
+_Preview_ button shows the settings of the job to be created and the generic
+test module as a starting point for custom code.
+
+The test distribution providing the test modules and needles, the pre-installed
+image to boot and further defaults are configured per instance in the
+`[custom_test]` section of `openqa.ini`. Defaults point to the example test
+distribution; an instance sets the values matching its product, e.g.:
+
+    [custom_test]
+    casedir = https://example.org/my-tests.git
+    needles_dir = https://example.org/my-needles.git
+    hdd = my-product.qcow2
+    schedule = tests/boot/boot_to_desktop
+
+A boot test module is needed for most images so that the system is up when the
+custom test starts. `console` and `qemucpu` depend on the image, e.g. a
+text-mode image may only provide the root shell on `root-console` and may need
+`qemucpu = host` instead of the default CPU model. Instead of relying on those
+defaults, a base job can be specified. Its settings and assets are inherited,
+e.g. a job which booted a pre-installed image. Publishing, dependency, job
+group, priority and `RETRY` settings are not inherited unless given explicitly
+and job done hooks are disabled as a failure is usually the expected outcome,
+so custom test jobs do not skew the results of the base job's group. Pass e.g.
+`_GROUP_ID=42` to place a job in a group.
+
+The generic test module is controlled by the following settings:
+
+- `CUSTOM_TEST_URL`: URL of a script or executable which is downloaded with
+  `curl` and executed; its output is uploaded as `custom_test.log`
+- `CUSTOM_TEST_PRE_COMMANDS`: shell commands, one per line, executed before the
+  test, e.g. to install packages
+- `CUSTOM_TEST_POST_COMMANDS`: shell commands, one per line, executed after the
+  test also when it failed, e.g. to collect logs; a tested script that times out
+  aborts the test module before the commands run
+- `CUSTOM_TEST_CONSOLE`: console to use, defaults to `user-console`; it needs to
+  provide a Bash shell
+- `CUSTOM_TEST_TIMEOUT`: timeout in seconds for each command, defaults to `300`
+
+If any configured command or the tested script fails or times out, the job
+fails and the log shows which step failed, e.g. `custom_test.log` for the
+output of the script. So for a reproducer from a bug report a failed job
+usually means the problem reproduces and a passed job means the fix works;
+a failure to download the script is reported as such and is not a reproduced
+problem. The generic test module is written in Python, so workers need Python
+test module support in os-autoinst (`Inline::Python`). Alternatively a test
+distribution can provide its own generic test module via the `module` setting
+of the `[custom_test]` config section, e.g. `module = tests/console/custom_test`.
+
+The same is possible via the API where additional parameters in upper case
+override settings, e.g. to set a job group:
+
+    openqa-cli api --host https://openqa.opensuse.org -X POST custom_tests \
+      CUSTOM_TEST_URL=https://example.org/bsc1234/reproducer.sh \
+      CUSTOM_TEST_POST_COMMANDS='journalctl -b --no-pager' _GROUP_ID=42
+
+Use `schedule=…` to specify boot test modules, `code=…` together with
+`language=perl`, `language=python` or `language=lua` for custom test module code
+and `dry_run=1` to only show the resulting settings. Use `job=<id>` to base the
+job on an existing job instead of the configured defaults. A generated test
+module is stored as `ASSET_<NR>` of the job using the mechanism described in
+the previous section, so `openqa-clone-job` can clone such jobs as well. It is
+served by the instance's asset download route, so do not put credentials or
+other secrets into custom test module code unless assets require
+authentication. Loading the generated module requires the os-autoinst fix from
+<https://github.com/os-autoinst/os-autoinst/pull/3149> (absolute path for test
+modules provided as assets), so workers need a version containing it.
+
 <a id="triggering_tests_based_on_an_any_remote_git_refspec_or_open_github_pull_request"></a>
 
 ### Triggering tests based on an any remote Git refspec or open GitHub pull request

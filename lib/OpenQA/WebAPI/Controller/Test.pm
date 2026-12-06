@@ -6,6 +6,7 @@ use Mojo::Base 'Mojolicious::Controller', -signatures;
 use Feature::Compat::Try;
 
 use OpenQA::App;
+use OpenQA::CustomTest qw(normalize_schedule);
 use OpenQA::Utils;
 use OpenQA::Jobs::Constants;
 use OpenQA::Schema::Result::Jobs;
@@ -193,6 +194,18 @@ sub create ($self) {
         $self->stash(flash_error => "The specified preset '$preset_key' does not exist.");
     }
     $self->stash(preset => ($preset // {}));
+}
+
+sub create_custom_test ($self) {
+    my $user = $self->current_user;
+    $self->stash(flash_warning => 'You have to request operator permissions before you can create tests.')
+      unless $user && $user->is_operator;
+    my $schedule = $self->app->config->{custom_test}->{schedule} // '';
+    if (my $job_id = $self->param('job')) {
+        my $job = $self->schema->resultset('Jobs')->find(int $job_id);
+        $schedule = $job->settings_hash->{SCHEDULE} // $schedule if $job;
+    }
+    $self->stash(schedule => join ',', normalize_schedule($schedule));
 }
 
 sub clone ($self) {
