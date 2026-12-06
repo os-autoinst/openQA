@@ -25,6 +25,29 @@ sub register ($self, $app, $config) {
             my $req = $c->req;
             # Make original url available for signature verification
             $c->stash(_original_url => $req->url->clone);
+
+            # Support legacy clients using query parameters for non GET requests
+            # We allowed everything in the past, but need to restrict the
+            # OpenAPI spec to use its features and avoid extra code
+            if ($req->method =~ m/^(POST|PUT|PATCH)$/ && $req->url->path->contains('/api/v1')) {
+                my $query = $req->query_params;
+                if (@{$query->names}) {
+                    my $method = $req->method;
+                    my $path = $req->url->path;
+                    print STDERR "!!!!!!!!!!! [$method $path] removing query parameter(s) (@{$query->names})\n";
+                    $req->body_params->merge($query);
+                    $req->url->query(Mojo::Parameters->new);
+                    $req->headers->content_type('application/x-www-form-urlencoded')
+                      unless $req->headers->content_type;
+                    my $existing = $req->body;
+                    my $new_body
+                      = length $existing
+                      ? "$existing&" . $query->to_string
+                      : $query->to_string;
+                    $req->body($new_body);
+                }
+            }
+
             # Map deprecated "format" parameter to "_format" for content negotiation
             # and allow "_method" parameter to override request method.
             for my $params ($req->query_params, $req->body_params) {
@@ -35,6 +58,7 @@ sub register ($self, $app, $config) {
                     $params->append(_format => $_) for @$formats;
                 }
             }
+
 
             return unless my $method = $req->param('_method');
             $req->method($method);
