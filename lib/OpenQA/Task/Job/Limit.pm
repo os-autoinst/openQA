@@ -14,6 +14,7 @@ use OpenQA::Task::SignalGuard;
 use Scalar::Util 'looks_like_number';
 use List::Util 'min';
 use Time::Seconds;
+use Time::HiRes ();
 use Mojo::JSON qw(decode_json encode_json);
 use Mojo::File;
 use Feature::Compat::Try;
@@ -32,7 +33,9 @@ sub register ($self, $app, @args) {
 sub _limit ($job, $args = undef) {
     my $ensure_task_retry_on_termination_signal_guard = OpenQA::Task::SignalGuard->new($job);
 
-    # prevent multiple limit_results_and_logs tasks and limit_screenshots_task/archive_job_results to run in parallel
+    # prevent multiple limit_results_and_logs tasks and limit_screenshots_task/archive_job_results to run in parallel;
+    # the cleanup lock comes first because a running cleanup holds 'process_job_results_task' for its whole run, so the
+    # reverse order made the skip below unreachable and a new cleanup retried every minute instead
     my $app = $job->app;
     my $archiving_cfg = $app->config->{archiving};
     my $min_free = $archiving_cfg->{archive_important_jobs_min_free_percentage};
@@ -46,8 +49,6 @@ sub _limit ($job, $args = undef) {
     return $job->fail("Configured archive_max_duration ($max_dur) is not a non-negative number")
       if !looks_like_number($max_dur) || $max_dur < 0;
 
-    return $job->retry({delay => ONE_MINUTE})
-      unless my $process_job_results_guard = $app->minion->guard('process_job_results_task', ONE_DAY);
     return $job->finish('Previous limit_results_and_logs job is still active')
       unless my $limit_results_and_logs_guard = $app->minion->guard('limit_results_and_logs_task', ONE_DAY);
     return $job->finish('Previous limit_screenshots_task job is still active')
@@ -55,12 +56,23 @@ sub _limit ($job, $args = undef) {
 
     return undef unless my $limit_guard = acquire_limit_lock_or_retry($job);
 
+    # the storage check only reads 'df' output, so a run that is going to skip must not queue behind archiving jobs
     return undef
       if finish_job_if_storage_usage_below_percentage(
         job => $job,
         setting => 'result_cleanup_max_free_percentage',
         dir => resultdir,
       );
+
+    # note: Waiting in this run keeps the cleanup lock held, so an archiving job that starts in between takes a slot,
+    #       sees the cleanup lock and releases the slot again. A retry released the cleanup lock for the whole delay, so
+    #       those jobs kept archiving and every freed slot was taken before the retry saw the process lock free.
+    my $process_job_results_guard = $app->minion->guard('process_job_results_task', ONE_DAY);
+    while (!$process_job_results_guard) {
+        log_info 'Waiting for archiving jobs to release the process lock';
+        Time::HiRes::sleep(ONE_MINUTE);
+        $process_job_results_guard = $app->minion->guard('process_job_results_task', ONE_DAY);
+    }
 
     try {
         _archive_important_jobs_upfront(
