@@ -9,10 +9,11 @@ use Mojo::File 'path';
 use Mojo::URL;
 use OpenQA::Constants 'DOWNLOAD_PERMISSION';
 use OpenQA::UserAgent;
-use OpenQA::Utils 'human_readable_size';
+use OpenQA::Utils qw(human_readable_size redact_url_credentials);
 use Time::HiRes 'sleep';
 use Feature::Compat::Try;
 use HTTP::Status qw(:constants);
+use File::Which qw(which);
 
 has attempts => 5;
 has [qw(log tmpdir)];
@@ -21,17 +22,25 @@ has ua => sub { OpenQA::UserAgent->new(max_redirects => 5, max_response_size => 
 has res => undef;
 
 sub download ($self, $url, $target, $options = {}) {
+    return "Path traversal attempt detected in target: $target" if $target =~ m{(?:^|/)\.\.(?:/|$)};
+
     my $tmpdir = path($self->tmpdir);
     try { $tmpdir->make_path }
     catch ($e) { return "Unable to create temporary directory: $e" }
     local $ENV{MOJO_TMPDIR} = $tmpdir;
+
+    my $is_repo = $options->{is_repo}
+      // ((($options->{type} // '') eq 'repo') || ((Mojo::URL->new($url)->scheme // '') eq 'rsync'));
 
     my $remaining_attempts = $self->attempts;
     my $log = $self->log;
     my ($code, $err);
     while (1) {
         $options->{on_attempt}->() if $options->{on_attempt};
-        ($code, $err) = $self->_get($url, $target, $options);
+        ($code, $err)
+          = $is_repo
+          ? $self->_download_repo($url, $target, $options)
+          : $self->_get($url, $target, $options);
         return undef unless defined $err;
 
         if ((--$remaining_attempts) && (!defined $code || ($code =~ /^5[0-9]{2}$/))) {
@@ -47,6 +56,126 @@ sub download ($self, $url, $target, $options = {}) {
         last;
     }
     return $err;
+}
+
+sub _remove_tree ($self, $path) {
+    my $log = $self->log;
+    try { $path->remove_tree }
+    catch ($e) { $log->warn("Unable to remove $path: $e") }    # uncoverable statement
+}
+
+sub _download_repo ($self, $url, $target, $options) {
+    my $log = $self->log;
+    my $name = path($target)->basename;
+    $log->info(qq{Downloading repository "$name" from "} . redact_url_credentials($url) . '"');
+
+    my $url_obj = Mojo::URL->new($url);
+    my $scheme = $url_obj->scheme // '';
+    # report configuration errors with a non-retryable code so download() does not retry them
+    if ($scheme !~ /^(?:rsync|https?|ftp)$/) {
+        return (HTTP_BAD_REQUEST, qq{Unsupported URL scheme "$scheme" for repository download});
+    }
+    if ($scheme =~ /^(?:https?|ftp)$/ && !which('wget')) {
+        return (HTTP_BAD_REQUEST,
+            q{External command "wget" is not available. Repository download from HTTP/HTTPS/FTP is not supported.});
+    }
+
+    my $target_path = path($target);
+    my $target_dir = $target_path->dirname;
+    my $tmp_target = path($target_dir, ".tmp_${name}_$$");
+    try { $tmp_target->make_path }
+    catch ($e) { return (undef, "Unable to create temporary directory $tmp_target: $e") }    # uncoverable statement
+
+    # pass credentials in a file instead of the command line, which every local user can read via
+    # /proc/<pid>/cmdline and which is logged by run_cmd_with_log_return_error; wget reads them from
+    # $HOME/.netrc, so wget gets a temporary home directory to keep them per-host scoped
+    my ($user, $password) = split /:/, ($url_obj->userinfo // ''), 2;
+    my $credentials_dir;
+    my $credentials_file;
+    if (defined $password && length $password) {
+        $credentials_dir = path($self->tmpdir, ".credentials_${$}_" . int rand 1_000_000);
+        $credentials_dir->make_path({mode => 0700});
+        $credentials_file = $credentials_dir->child($scheme eq 'rsync' ? 'password' : '.netrc');
+        $credentials_file->spew(
+              $scheme eq 'rsync'
+            ? $password
+            : 'machine ' . $url_obj->host . ' login ' . ($user // '') . " password $password\n"
+        );
+        chmod 0600, $credentials_file;
+    }
+
+    my $res;
+    if ($scheme eq 'rsync') {
+        my $rsync_url = $url_obj->clone->userinfo($user)->to_unsafe_string;
+        $rsync_url =~ s{([^/])$}{$1/};
+        my @cmd = (
+            qw(rsync -avH --delete),
+            ($credentials_file ? "--password-file=$credentials_file" : ()),
+            $rsync_url, $tmp_target->to_string . '/'
+        );
+        $res = OpenQA::Utils::run_cmd_with_log_return_error(\@cmd);
+    }
+    else {
+        my $http_url = $url_obj->clone->userinfo(undef)->to_string;
+        $http_url =~ s{([^/])$}{$1/};
+        my $cut_dirs = scalar @{$url_obj->path->parts};
+        my @cmd = (
+            qw(wget --mirror --no-parent --no-host-directories),
+            ($credentials_file ? '--netrc' : ()),
+            "--cut-dirs=$cut_dirs", qw(--reject index.html* --directory-prefix),
+            $tmp_target->to_string, $http_url
+        );
+        local $ENV{HOME} = $credentials_dir->to_string if $credentials_dir;
+        $res = OpenQA::Utils::run_cmd_with_log_return_error(\@cmd);
+    }
+    $credentials_dir->remove_tree if $credentials_dir;
+
+    if ($res->{status}) {
+        # never replace an already-downloaded repo with an empty result (repo cleared on OBS);
+        # keep the previous copy so tests can still run (cf. Syncthing's .stfolder guard)
+        my @staged;
+        if (opendir my $dh, $tmp_target->to_string) {
+            @staged = grep { !/^\.\.?$/ } readdir $dh;
+            closedir $dh;
+        }
+        if (!@staged) {
+            $self->_remove_tree($tmp_target);
+            if (-e $target_path) {
+                $log->info(qq{Repository "$target" is empty remotely; keeping previously downloaded copy});
+                $options->{on_success}->() if $options->{on_success};
+                return (undef, undef);
+            }
+            return (undef, qq{Repository download of "$target" produced an empty result});
+        }
+        # swap the staging directory into place while keeping the previous copy until the new one is there,
+        # so a job reading the repository never sees it missing
+        my $backup = path($target_dir, ".old_${name}_$$");
+        try {
+            $target_path->move_to($backup) if -e $target_path;
+            $tmp_target->move_to($target_path);
+        }
+        catch ($e) {
+            try { $backup->move_to($target_path) if -e $backup && !-e $target_path }
+            catch ($e2) {
+                $log->warn("Unable to restore $target from $backup: $e2")    # uncoverable statement
+            }
+            $self->_remove_tree($tmp_target);
+            return (undef, "Failed to move repository to destination: $e");
+        }
+        $self->_remove_tree($backup);
+        $options->{on_success}->() if $options->{on_success};
+        return (undef, undef);
+    }
+
+    $self->_remove_tree($tmp_target);
+    my $code = $res->{return_code};
+    if ($res->{stderr} =~ /\b([45]\d{2})\b/) {
+        $code = $1;
+    }
+    my $error_detail = $res->{stderr} || ($res->{return_code} ? "exit code $res->{return_code}" : 'unknown error');
+    my $log_message = qq{Download of repository "$target" failed: $error_detail};
+    $log->info($log_message);
+    return ($code, $log_message);
 }
 
 sub _extract_asset ($self, $to_extract, $target) {
@@ -78,7 +207,7 @@ sub _get ($self, $url, $target, $options) {
 
     $target = path($target);
     my $file = $target->basename;
-    $log->info(qq{Downloading "$file" from "$url"});
+    $log->info(qq{Downloading "$file" from "} . redact_url_credentials($url) . '"');
 
     # Assets might be deleted by a sysadmin
     my $tx = $ua->build_tx(GET => $url);
