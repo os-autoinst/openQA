@@ -187,6 +187,11 @@ sub default_config () {
             archive_min_free_storage_space_percentage => 5,
             assets_min_free_storage_space_percentage => 5,
         },
+        uploads => {
+            chunk_write_threshold => 0,
+            chunk_pause_max => 5,
+            chunk_write_max_age => 300,
+        },
         logging => {
             level => undef,
             file => undef,

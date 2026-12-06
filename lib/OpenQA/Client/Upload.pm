@@ -10,6 +10,16 @@ use Carp qw(croak);
 use Mojo::Asset::Memory;
 use Mojo::File qw(path);
 use Feature::Compat::Try;
+use Time::HiRes qw(sleep);
+
+sub _pause_before_next_chunk ($self, $pause) {
+    return undef if !$pause || $pause <= 0;
+    # jitter only shortens the pause so the hinted value stays an upper bound
+    my $delay = $pause * (1 - rand 0.25);
+    $self->emit('upload_chunk.pause', $delay);
+    sleep $delay;
+    return undef;
+}
 
 sub _upload_asset_fail ($self, $uri, $form) {
     $form->{state} = 'fail';
@@ -55,7 +65,7 @@ sub asset ($self, $job_id, $opts) {
         $part->prepare();
 
         my $retries = $max_retries;
-        my $done;
+        my ($done, $pause);
         do {
             $retries-- if $retries > 0;
             my $tx;
@@ -70,6 +80,7 @@ sub asset ($self, $job_id, $opts) {
                 if ($tx) {
                     my $json = $tx->res->json;
                     $done = 1 if $json && $json->{status} && $json->{status} eq 'ok';
+                    $pause = $json->{pause} // 0 if $done && !$part->is_last;
                 }
             }
             catch ($e) {
@@ -87,6 +98,8 @@ sub asset ($self, $job_id, $opts) {
 
         $part->content(\undef);
         $self->emit('upload_chunk.finish', $part);
+        # the pause waits for the next chunk, so the transfer measurement of this one has to close first
+        $self->_pause_before_next_chunk($pause) unless $failed;
     }
 
     $self->emit('upload_chunk.error', $final_error) if $failed;

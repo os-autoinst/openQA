@@ -25,6 +25,7 @@ use File::Copy::Recursive qw();
 use File::Spec::Functions 'catfile';
 use File::stat;
 use Feature::Compat::Try;
+use Mojo::Util qw(steady_time);
 use DBI qw(:sql_types);
 use File::Path ();
 use DBIx::Class::Timestamps 'now';
@@ -1402,7 +1403,7 @@ sub create_asset ($self, $asset, $scope, $local = undef) {
     $temp_path->make_path unless -d $temp_path;
     $temp_chunk_folder->make_path unless -d $temp_chunk_folder;
 
-    # Worker and WebUI are on the same host (much faster)
+    # Worker and WebUI are on the same host (much faster). Nothing here writes a chunk, so no duration is returned.
     if ($local) {
         path($local)->copy_to($temp_final_file);
         $temp_final_file->move_to($final_file)->chmod(DOWNLOAD_PERMISSION);
@@ -1415,10 +1416,15 @@ sub create_asset ($self, $asset, $scope, $local = undef) {
     # IF we are receiving simultaneously uploads
     my $last = 0;
 
+    # Only receiving and writing the chunk is timed: the digest over the assembled file and the move that the last
+    # chunk triggers are not paid by every chunk, so sampling them would make the durations incomparable.
+    my $write_seconds;
     try {
+        my $write_start = steady_time;
         my $chunk = OpenQA::File->deserialize($asset->slurp);
         $chunk->decode_content;
         $chunk->write_content($temp_final_file);
+        $write_seconds = steady_time - $write_start;
 
         # Always checking written data SHA
         unless ($chunk->verify_content($temp_final_file)) {
@@ -1448,7 +1454,7 @@ sub create_asset ($self, $asset, $scope, $local = undef) {
         # $temp_chunk_folder->remove_tree; # XXX: Don't! as worker will try again to upload.
         return $e;
     }
-    return 0, $fname, $type, $last;
+    return 0, $fname, $type, $last, $write_seconds;
 }
 
 sub has_failed_modules ($self) { $self->modules->count({result => 'failed'}) }
