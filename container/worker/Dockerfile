@@ -19,6 +19,7 @@ RUN zypper ar -p 95 -f https://download.opensuse.org/repositories/devel:openQA/1
     zypper in -yl openQA-worker os-autoinst-s390-deps os-autoinst-ipmi-deps && \
     zypper in -yl qemu-arm qemu-ppc qemu-x86 qemu-tools && \
     zypper in -yl qemu-hw-display-virtio-gpu qemu-hw-display-virtio-gpu-pci qemu-hw-display-virtio-vga && \
+    zypper in -yl qemu-hw-usb-smartcard qemu-hw-usb-redirect qemu-hw-usb-host && \
     zypper in -yl kmod && \
     (zypper in -yl qemu-ovmf-x86_64 ||:) && \
     (zypper in -yl qemu-uefi-aarch64 ||:) && \
