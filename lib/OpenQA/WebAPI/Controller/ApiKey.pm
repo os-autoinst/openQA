@@ -19,10 +19,21 @@ sub create ($self) {
     my $validation = $self->validation;
     $validation->optional('t_expiration', 'seconds_optional')->datetime;
     $validation->optional('comment')->size(0, API_KEY_COMMENT_MAX_LENGTH);
+    $validation->optional('is_operator')->in('0', '1');
+    $validation->optional('is_admin')->in('0', '1');
+    $validation->optional('role')->in('admin', 'operator', 'user');
 
-    my $error;
-    if ($validation->has_error) {
+    my $error = $self->api_key_role_validation_error($validation);
+    if (!$error && $validation->has_error) {
         $error = 'Date must be in format ' . DateTime::Format::Pg->format_datetime(DateTime->now());
+    }
+
+    my ($is_operator, $is_admin);
+    if (!$error) {
+        ($error, $is_operator, $is_admin) = $self->api_key_role_params($validation);
+    }
+    if (!$error && (my $perm_error = $self->current_scoped_user->validate_grant($is_admin, $is_operator))) {
+        $error = $perm_error;
     }
 
     if (!$error && $validation->is_valid('t_expiration')) {
@@ -36,6 +47,8 @@ sub create ($self) {
                     user_id => $user->id,
                     t_expiration => $expiration,
                     comment => $validation->param('comment'),
+                    is_operator => $is_operator,
+                    is_admin => $is_admin,
                 });
         }
         catch ($e) { $error = $e }    # uncoverable statement

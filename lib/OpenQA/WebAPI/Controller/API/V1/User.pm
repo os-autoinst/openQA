@@ -125,8 +125,10 @@ sub delete_self ($self) {
 
 =item create_api_key()
 
-Create a new API key. Accepts optional C<expiration> datetime and optional
-C<comment> as form params. Returns the key, secret, comment, and expiration.
+Create a new API key. Accepts optional C<expiration> datetime, optional
+C<comment>, C<is_operator>, C<is_admin>, and C<role> (C<admin>|C<operator>|C<user>)
+as form params. Returns the key, secret, comment, is_operator, is_admin, and
+expiration.
 
 =back
 
@@ -138,21 +140,40 @@ sub create_api_key ($self) {
     my $validation = $self->validation;
     $validation->optional('expiration', 'seconds_optional')->datetime;
     $validation->optional('comment')->size(0, API_KEY_COMMENT_MAX_LENGTH);
-    return $self->render(
-        json => {error => 'Date must be in format ' . DateTime::Format::Pg->format_datetime(DateTime->now())},
-        status => 400
-    ) if $validation->has_error;
+    $validation->optional('is_operator')->in('0', '1');
+    $validation->optional('is_admin')->in('0', '1');
+    $validation->optional('role')->in('admin', 'operator', 'user');
+    if ($validation->has_error) {
+        my $error = $self->api_key_role_validation_error($validation)
+          // 'Date must be in format ' . DateTime::Format::Pg->format_datetime(DateTime->now());
+        return $self->render(json => {error => $error}, status => 400);
+    }
+
+    my ($role_error, $is_operator, $is_admin) = $self->api_key_role_params($validation);
+    if (!$role_error && (my $perm_error = $self->current_scoped_user->validate_grant($is_admin, $is_operator))) {
+        $role_error = $perm_error;
+    }
+    return $self->render(json => {error => $role_error}, status => 400) if $role_error;
+
     $expiration
       = $validation->is_valid('expiration')
       ? DateTime::Format::Pg->parse_datetime($validation->param('expiration'))
       : DateTime->now->add(years => 1);
-    my $apikey = $user->api_keys->create({t_expiration => $expiration, comment => $validation->param('comment')});
+    my $apikey = $user->api_keys->create(
+        {
+            t_expiration => $expiration,
+            comment => $validation->param('comment'),
+            is_operator => $is_operator,
+            is_admin => $is_admin,
+        });
     $self->render(
         json => {
             id => $apikey->id,
             key => $apikey->key,
             secret => $apikey->secret,
             comment => $apikey->comment,
+            is_operator => $apikey->is_operator,
+            is_admin => $apikey->is_admin,
             t_expiration => $apikey->t_expiration
         });
 }
@@ -161,7 +182,7 @@ sub create_api_key ($self) {
 
 =item list_api_keys()
 
-List API keys of the current user. Includes C<comment> for each key; the secret is omitted.
+List API keys of the current user. Includes C<comment>, C<is_operator>, and C<is_admin> for each key; the secret is omitted.
 
 =back
 
@@ -173,6 +194,8 @@ sub list_api_keys ($self) {
         {
             key => $_->key,
             comment => $_->comment,
+            is_operator => $_->is_operator,
+            is_admin => $_->is_admin,
             t_expiration => $_->t_expiration,
             t_created => $_->t_created,
             t_updated => $_->t_updated,

@@ -13,6 +13,7 @@ use Test::Warnings qw(:all :report_warnings);
 use Mojo::URL;
 use Mojo::Util qw(encode hmac_sha1_sum);
 use OpenQA::Shared::Controller::Auth;
+use OpenQA::Shared::ScopedUser;
 use OpenQA::Test::TimeLimit '10';
 use OpenQA::Test::Case;
 use OpenQA::Test::Client 'client';
@@ -240,6 +241,20 @@ subtest 'personal access token' => sub {
             $t->post_ok('/api/v1/feature' => {Authorization => 'Bearer lance:LANCELOTKEY01:MANYPEOPLEKNOWS'} => form =>
                   {version => 100})->status_is(403)->json_is({error => 'invalid personal access token'});
         };
+        subtest 'Scoped bearer token restricts roles' => sub {
+            my $arthur = $t->app->schema->resultset('Users')->find({username => 'arthur'});
+            my $op_token_key = $arthur->api_keys->create(
+                {
+                    key => 'ARTHUROPTOKEN1',
+                    secret => 'TOKENSECRET1',
+                    is_admin => 0,
+                    is_operator => 1,
+                });
+            $t->put_ok('/api/v1/operator_plugin' => {Authorization => 'Bearer artie:ARTHUROPTOKEN1:TOKENSECRET1'})
+              ->status_is(200, 'operator-scoped bearer token can access operator route');
+            $t->put_ok('/api/v1/admin_plugin' => {Authorization => 'Bearer artie:ARTHUROPTOKEN1:TOKENSECRET1'})
+              ->status_is(403, 'operator-scoped bearer token cannot access admin route');
+        };
     };
 };
 
@@ -360,5 +375,77 @@ subtest 'Auth::check validation including localhost fallback and API key verific
       'API key authentication succeeds for a query signed as the client re-serializes it';
 };
 
+subtest 'API key role scoping limits user roles' => sub {
+    my $arthur = $t->app->schema->resultset('Users')->find({username => 'arthur'});
+    my $admin_key = $arthur->api_keys->create(
+        {
+            key => 'ARTHURADMIN01',
+            secret => 'ADMINSECRET01',
+            is_admin => 1,
+            is_operator => 0,
+        });
+    my $operator_only_key = $arthur->api_keys->create(
+        {
+            key => 'ARTHUROPERATOR01',
+            secret => 'OPERATORSECRET1',
+            is_admin => 0,
+            is_operator => 1,
+        });
+    my $unprivileged_key = $arthur->api_keys->create(
+        {
+            key => 'ARTHURUNPRIV01',
+            secret => 'UNPRIVSECRET01',
+            is_admin => 0,
+            is_operator => 0,
+        });
+
+    client($t);
+    $t->ua->apikey($operator_only_key->key);
+    $t->ua->apisecret($operator_only_key->secret);
+
+    $t->get_ok('/api/v1/jobs')->status_is(200, 'operator-scoped key can access public route');
+    $t->put_ok('/api/v1/operator_plugin')->status_is(200, 'operator-scoped key can access operator route');
+    $t->put_ok('/api/v1/admin_plugin')->status_is(403, 'operator-scoped key cannot access admin route');
+
+    $t->ua->apikey($unprivileged_key->key);
+    $t->ua->apisecret($unprivileged_key->secret);
+
+    $t->get_ok('/api/v1/jobs')->status_is(200, 'unprivileged-scoped key can access public route');
+    $t->put_ok('/api/v1/user_plugin')->status_is(200, 'unprivileged-scoped key can access user route');
+    $t->put_ok('/api/v1/operator_plugin')->status_is(403, 'unprivileged-scoped key cannot access operator route');
+    $t->put_ok('/api/v1/admin_plugin')->status_is(403, 'unprivileged-scoped key cannot access admin route');
+
+    $t->ua->apikey($admin_key->key);
+    $t->ua->apisecret($admin_key->secret);
+    $t->put_ok('/api/v1/operator_plugin')->status_is(200, 'admin-scoped key has operator access');
+    $t->put_ok('/api/v1/admin_plugin')->status_is(200, 'admin-scoped key has admin access');
+
+    my $c = OpenQA::Shared::Controller::Auth->new(app => $t->app);
+    $c->stash(current_user => {user => $arthur});
+    $c->stash(current_api_key => $unprivileged_key);
+    ok !$c->is_operator, 'unprivileged key denies operator access via helper';
+    ok !$c->is_admin, 'unprivileged key denies admin access via helper';
+
+    my $admin_only = $t->app->schema->resultset('Users')
+      ->create({username => 'admin_only', is_admin => 1, is_operator => 0, feature_version => 0});
+    my $mixed_key = $admin_only->api_keys->create(
+        {key => 'MIXEDOPKEY01', secret => 'MIXEDOPSECRET1', is_admin => 0, is_operator => 1});
+    $t->ua->apikey($mixed_key->key);
+    $t->ua->apisecret($mixed_key->secret);
+    $t->put_ok('/api/v1/operator_plugin')
+      ->status_is(200, 'operator-scoped key of an admin-only account can access operator route');
+    $t->put_ok('/api/v1/admin_plugin')
+      ->status_is(403, 'operator-scoped key of an admin-only account cannot access admin route');
+
+    my $c_mixed = OpenQA::Shared::Controller::Auth->new(app => $t->app);
+    $c_mixed->stash(current_user => {user => $admin_only});
+    $c_mixed->stash(current_api_key => $mixed_key);
+    ok $c_mixed->is_operator, 'admin-only account with an operator-scoped key is an operator';
+    ok !$c_mixed->is_admin, 'admin-only account with an operator-scoped key is no admin';
+    is $c_mixed->format_api_key_role($mixed_key), 'Operator', 'that key is listed as Operator';
+    my $scoped_mixed = OpenQA::Shared::ScopedUser->new(user => $admin_only, api_key => $mixed_key);
+    is $scoped_mixed->validate_grant(0, 1), undef, 'that key may grant operator keys';
+    like $scoped_mixed->validate_grant(1, 0), qr/administrator role/, 'that key may not grant admin keys';
+};
 
 done_testing();

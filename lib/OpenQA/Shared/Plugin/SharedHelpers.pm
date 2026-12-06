@@ -6,6 +6,7 @@ use Mojo::Base 'Mojolicious::Plugin', -signatures;
 
 use Mojo::URL;
 use OpenQA::Schema;
+use OpenQA::Shared::ScopedUser;
 use OpenQA::Constants 'DEFAULT_ADMIN';
 use OpenQA::Jobs::Constants;
 use OpenQA::Schema::Result::Jobs;
@@ -18,8 +19,12 @@ sub register ($self, $app, @args) {
     $app->helper(determine_os_autoinst_web_socket_url => \&_determine_os_autoinst_web_socket_url);
 
     $app->helper(current_user => \&_current_user);
+    $app->helper(current_scoped_user => \&_current_scoped_user);
     $app->helper(is_operator => \&_is_operator);
     $app->helper(is_admin => \&_is_admin);
+    $app->helper(format_api_key_role => \&_format_api_key_role);
+    $app->helper(api_key_role_validation_error => \&_api_key_role_validation_error);
+    $app->helper(api_key_role_params => \&_api_key_role_params);
     $app->helper(is_api_request => \&_is_api_request);
     $app->helper(is_local_request => \&_is_local_request);
     $app->helper(render_specific_not_found => \&_render_specific_not_found);
@@ -75,14 +80,43 @@ sub _current_user ($c) {
     return $current_user && defined $current_user->{user} ? $current_user->{user} : undef;
 }
 
-sub _is_operator ($c, $user = undef) {
-    $user //= $c->current_user;
-    return ($user && $user->is_operator);
+sub _current_scoped_user ($c) {
+    my $user = $c->current_user or return undef;
+    return OpenQA::Shared::ScopedUser->new(user => $user, api_key => $c->stash('current_api_key'));
 }
 
-sub _is_admin ($c, $user = undef) {
+sub _is_operator ($c) {
+    my $scoped_user = $c->current_scoped_user;
+    return $scoped_user ? $scoped_user->is_operator : 0;
+}
+
+sub _is_admin ($c) {
+    my $scoped_user = $c->current_scoped_user;
+    return $scoped_user ? $scoped_user->is_admin : 0;
+}
+
+sub _format_api_key_role ($c, $key, $user = undef) {
     $user //= $c->current_user;
-    return ($user && $user->is_admin);
+    return 'User' unless $user && $key;
+    return OpenQA::Shared::ScopedUser->new(user => $user, api_key => $key)->label;
+}
+
+sub _api_key_role_validation_error ($c, $validation) {
+    my @invalid = grep { defined $validation->error($_) } qw(role is_operator is_admin);
+    return undef unless @invalid;
+    return 'Invalid role parameter (expected admin, operator, user, 0 or 1): ' . join ', ', @invalid;
+}
+
+sub _api_key_role_params ($c, $validation) {
+    my $role = $validation->is_valid('role') ? $validation->param('role') : undef;
+    my $is_operator = $validation->is_valid('is_operator') ? int $validation->param('is_operator') : undef;
+    my $is_admin = $validation->is_valid('is_admin') ? int $validation->param('is_admin') : undef;
+    return ('Cannot specify both role and is_operator/is_admin')
+      if defined $role && (defined $is_operator || defined $is_admin);
+    return ('Specify both is_operator and is_admin') if (defined $is_operator) != (defined $is_admin);
+    return (undef, OpenQA::Shared::ScopedUser->permissions_for_role($role)) if defined $role;
+    return (undef, $is_operator, $is_admin) if defined $is_operator;
+    return (undef, $c->is_operator, $c->is_admin);
 }
 
 sub _is_api_request ($c) {
@@ -104,3 +138,50 @@ sub _render_specific_not_found ($c, $title, $error_message) {
 sub _via_domain ($c, $domain) { defined $domain && $c->req->url->to_abs->host eq $domain }
 
 1;
+
+=encoding utf8
+
+=head1 NAME
+
+OpenQA::Shared::Plugin::SharedHelpers - Shared Mojolicious helpers for openQA
+
+=head1 DESCRIPTION
+
+Registers helpers for schema access, the current user and role checks,
+API-key permission scoping, request classification, and rendering.
+
+=head2 is_operator
+
+Returns true if the current request has operator access, as defined by
+L<OpenQA::Shared::ScopedUser/is_operator>.
+
+=head2 is_admin
+
+Returns true if the current request has administrator access, as defined by
+L<OpenQA::Shared::ScopedUser/is_admin>.
+
+=head2 current_scoped_user
+
+Returns the current user wrapped together with the API key authenticating the request, or C<undef>
+when no user is authenticated.
+
+=head2 format_api_key_role
+
+Returns the effective role of an API key (C<Administrator>, C<Operator>, or
+C<User>), bounded by the owning user's account roles.
+
+
+=head2 api_key_role_validation_error
+
+Returns an error message naming the invalid C<role>, C<is_operator> or C<is_admin> parameters of a
+validation, or C<undef> when all of them are absent or valid.
+
+=head2 api_key_role_params
+
+Resolves the C<role>, C<is_operator> and C<is_admin> request parameters into an
+C<is_operator>/C<is_admin> pair, defaulting to the caller's scope when none is
+given. Returns an error message and no permissions for a conflicting C<role> and
+flag form or for a lone C<is_operator>/C<is_admin> flag, so a partial request
+cannot silently widen the caller's scope.
+
+=cut
