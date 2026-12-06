@@ -229,12 +229,13 @@ sub startup ($self) {
     $r->get('/index' => sub ($c) { $c->render('main/index') });
     $r->get('/dashboard_build_results' => [format => ['json', 'html']])->name('dashboard_build_results')
       ->to('main#dashboard_build_results', format => undef);
-    $r->get('/api_help' => sub ($c) {
-        my $default_spec_url = '/openapi.yaml';
-        my $spec_url = $c->param('spec_url') // $default_spec_url;
-        $spec_url = $default_spec_url unless $spec_url =~ m{^/[A-Za-z0-9.-]+$};
-        $c->render('admin/api_help', spec_url => $spec_url);
-    })->name('api_help');
+    $r->get(
+        '/api_help' => sub ($c) {
+            my $default_spec_url = '/openapi-generated.yaml';
+            my $spec_url = $c->param('spec_url') // $default_spec_url;
+            $spec_url = $default_spec_url unless $spec_url =~ m{^/[A-Za-z0-9.-]+$};
+            $c->render('admin/api_help', spec_url => $spec_url);
+        })->name('api_help');
     $r->get('/mcp_help' => sub ($c) { $c->render('admin/mcp_help') })->name('mcp_help');
 
     # Default route

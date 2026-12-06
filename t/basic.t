@@ -16,13 +16,13 @@ $t->get_ok('/')->status_is(200)->content_like(qr/Welcome to openQA/i);
 
 subtest 'API help page' => sub {
     $t->get_ok('/api_help')->status_is(200)
-      ->content_like(qr{data-spec-url="/openapi\.yaml"}, 'default spec path used');
+      ->content_like(qr{data-spec-url="/openapi-generated\.yaml"}, 'default spec path used');
     $t->get_ok('/api_help?spec_url=%2Fopenqa-cli.yaml')->status_is(200)
       ->content_like(qr{data-spec-url="/openqa-cli\.yaml"}, 'custom spec path used');
     $t->get_ok('/api_help?spec_url=http%3A%2F%2Fexample.com%2Fopenapi.yaml')->status_is(200)
-      ->content_like(qr{data-spec-url="/openapi\.yaml"}, 'complete URL falls back to default');
+      ->content_like(qr{data-spec-url="/openapi-generated\.yaml"}, 'complete URL falls back to default');
     $t->get_ok('/api_help?spec_url=%2F%2Fexample.com%2Fopenapi.yaml')->status_is(200)
-      ->content_like(qr{data-spec-url="/openapi\.yaml"}, 'protocol-relative URL falls back to default');
+      ->content_like(qr{data-spec-url="/openapi-generated\.yaml"}, 'protocol-relative URL falls back to default');
 };
 
 done_testing;
