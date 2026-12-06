@@ -1284,6 +1284,17 @@ NFS clients are where openQA workers are running. Run following command:
 mount -t nfs openQA-webUI-host:/var/lib/openqa/share /var/lib/openqa/share
 ```
 
+Remote workers must register under a host name the web UI can reach them by.
+The web UI rejects registrations as `localhost` (or any other loopback name or
+address) unless they originate from a loopback address of the web UI host
+itself. So if a remote worker determines its host name as `localhost`, set
+`WORKER_HOSTNAME` in the `[global]` section of its `workers.ini` to a proper
+name. The check relies on the client address determined by the web UI. When
+running behind a reverse proxy, ensure the web UI is only reachable via the
+reverse proxy and that the proxy appends the client address to the
+`X-Forwarded-For` header as done by the provided nginx and Apache
+configurations.
+
 ### Configuring AMQP message emission
 
 You can configure openQA to send events (new comments, tests finished, …) to an

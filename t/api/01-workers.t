@@ -220,6 +220,48 @@ subtest 'incompleting previous job on worker registration' => sub {
 };
 
 
+subtest 'registration as loopback host only accepted from loopback address' => sub {
+    # simulate the web UI daemon running behind a reverse proxy (it is started with "--proxy")
+    my $simulate_proxy = 1;
+    $app->hook(before_dispatch => sub ($c) { $c->req->reverse_proxy(1) if $simulate_proxy });
+    my %params = (%registration_params, instance => 1);
+    my %as_hashes = (order_by => 'id', result_class => 'DBIx::Class::ResultClass::HashRefInflator');
+    my $snapshot = sub {
+        my @job_states = $jobs->search(undef, {%as_hashes, columns => [qw(id state result)]})->all;
+        return {workers => [$workers->search(undef, \%as_hashes)->all], jobs => \@job_states};
+    };
+    my $state_before = $snapshot->();
+    my $last_event_id = $schema->resultset('AuditEvents')->get_column('id')->max;
+    my $register = sub ($host, $forwarded_for) {
+        $t->post_ok('/api/v1/workers', {'X-Forwarded-For' => $forwarded_for}, form => {%params, host => $host});
+    };
+
+    subtest 'rejected from remote address' => sub {
+        for my $host (qw(localhost localhost. localhost.localdomain worker.localhost 127.0.0.1 ::1 [::1])) {
+            $register->($host, '192.0.2.1')->status_is(400, "'$host' from remote address rejected")
+              ->json_like('/error' => qr/ambiguous '\Q$host\E' from remote address '192\.0\.2\.1'.*WORKER_HOSTNAME/);
+        }
+        $register->('localhost', '127.0.0.1, 2001:db8::1')->status_is(400, 'forged loopback address not trusted')
+          ->json_like('/error' => qr/remote address '2001:db8::1'/);
+        is_deeply $snapshot->(), $state_before, 'neither workers nor jobs modified';
+        is $schema->resultset('AuditEvents')->get_column('id')->max, $last_event_id, 'no registration event';
+    };
+
+    subtest 'accepted from loopback address or with non-loopback host' => sub {
+        for my $forwarded_for ('127.0.0.1', '::1', '192.0.2.1, 127.0.0.1') {
+            $register->('localhost', $forwarded_for)->status_is(200, "'localhost' from '$forwarded_for' accepted")
+              ->json_is('/id' => 1, 'existing worker');
+        }
+        $t->post_ok(
+            '/api/v1/workers',
+            {'X-Forwarded-For' => '192.0.2.1'},
+            form => {%params, host => 'remotehost', job_id => 99961}
+        )->status_is(200, 'non-loopback host from remote address accepted')->json_is('/id' => 2, 'existing worker');
+        is $jobs->find(99961)->state, RUNNING, 'job of remote worker still running after re-registration';
+    };
+    $simulate_proxy = 0;
+};
+
 subtest 'server-side limit has precedence over user-specified limit' => sub {
     my $limits = OpenQA::App->singleton->config->{misc_limits};
     $limits->{admin_table_max_limit} = 5;
