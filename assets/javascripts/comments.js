@@ -162,6 +162,48 @@ function getUrlWithoutHash(urlStr) {
 }
 
 let lastLoadedUrl = getUrlWithoutHash(window.location.href);
+let commentsFetchController = null;
+let navigatingAway = false;
+let commentsNeedReload = false;
+
+function abortPendingComments() {
+  if (commentsFetchController) commentsFetchController.abort();
+}
+
+// A comment row textarea is always pre-filled, so only a shown editor holds a draft
+function hasCommentDraft() {
+  const textareas = [...document.querySelectorAll('#comment-area textarea')];
+  return textareas.some(textarea => textarea.value && textarea.offsetParent !== null);
+}
+
+// The aborted load never rendered, so a page that keeps its JS context past
+// pagehide loads the comments again
+function reloadAbortedComments() {
+  navigatingAway = false;
+  // A draft in the restored comment form outranks a fresh list
+  if (!commentsNeedReload || hasCommentDraft()) return;
+  commentsNeedReload = false;
+  loadComments(window.location.href, false);
+}
+
+// A flash on a page the user leaves can never be read, so errors caused by the
+// navigation itself (fetch cancelled at pagehide) are suppressed instead of shown
+function handlePageLeaving() {
+  navigatingAway = true;
+  commentsNeedReload = commentsFetchController !== null;
+  abortPendingComments();
+}
+window.addEventListener('pagehide', handlePageLeaving);
+// A restored page reuses the JS context, so the flag and the aborted load are
+// recovered here instead of by a fresh DOMContentLoaded
+window.addEventListener('pageshow', event => {
+  if (event.persisted) reloadAbortedComments();
+  else navigatingAway = false;
+});
+// A page hidden and shown again also keeps its JS context
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') reloadAbortedComments();
+});
 
 document.addEventListener('click', event => {
   const link = event.target.closest('#comment-area .comments-pagination a');
@@ -182,10 +224,17 @@ function loadComments(urlStr, pushState) {
   // Transform the regular overview URL into the AJAX endpoint URL
   url.pathname = url.pathname.replace(/\/?$/, '/comments_ajax');
 
-  fetch(url.toString(), {
+  // Cancel an in-flight load so a stale response can not overwrite a newer one
+  abortPendingComments();
+  const controller = new AbortController();
+  commentsFetchController = controller;
+  commentsNeedReload = false;
+
+  return fetch(url.toString(), {
     headers: {
       Accept: 'text/html'
-    }
+    },
+    signal: controller.signal
   })
     .then(response => {
       if (!response.ok) throw new Error(`Server returned ${response.status}: ${response.statusText}`);
@@ -214,7 +263,11 @@ function loadComments(urlStr, pushState) {
       }
     })
     .catch(error => {
+      if (error.name === 'AbortError' || navigatingAway) return;
       addFlash('danger', `Failed to load comments: ${error.message || error}`);
+    })
+    .finally(() => {
+      if (commentsFetchController === controller) commentsFetchController = null;
     });
 }
 
