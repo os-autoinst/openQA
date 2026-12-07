@@ -758,13 +758,15 @@ subtest 'waiting gru job' => sub {
 $t->app->log(Mojo::Log->new(level => 'debug'));
 
 subtest 'cleanup lock comes before the process lock' => sub {
-    my $first_cleanup = $minion->guard('limit_results_and_logs_task', ONE_DAY);
-    ok $first_cleanup, 'first cleanup holds the cleanup lock';
+    my $cleanup = $minion->guard('limit_results_and_logs_task', ONE_DAY);
+    my $archiving_running = $minion->guard('process_job_results_task', ONE_DAY);
+    ok $cleanup && $archiving_running, 'cleanup and archiving hold their locks';
     my $info = run_gru_job $app, 'limit_results_and_logs';
     is $info->{state}, 'finished', 'second cleanup finished instead of retrying';
     is $info->{result}, 'Previous limit_results_and_logs job is still active', 'finish reason names the active cleanup';
     is $info->{retries}, 0, 'second cleanup did not retry';
-    undef $first_cleanup;
+    undef $cleanup;
+    undef $archiving_running;
 
     my $archiving = $minion->guard('process_job_results_task', ONE_DAY, {limit => 5});
     ok $archiving, 'archiving job holds the process lock';
@@ -772,6 +774,9 @@ subtest 'cleanup lock comes before the process lock' => sub {
     is $info->{state}, 'inactive', 'cleanup waiting for the archiving job did not finish';
     is $info->{retries}, 1, 'cleanup retried on the process lock';
     undef $archiving;
+    my $gru_id = $info->{notes}->{gru_id};
+    ok $schema->resultset('GruTasks')->find($gru_id), 'retried cleanup leaves its Gru task behind';
+    $schema->resultset('GruTasks')->search({id => $gru_id})->delete;
     ok $minion->job($info->{id})->remove, 'retried cleanup removed to keep the following subtests unaffected';
 };
 
