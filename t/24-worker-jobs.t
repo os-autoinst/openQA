@@ -1964,6 +1964,7 @@ subtest 'asset upload' => sub {
             $upload->emit('upload_chunk.prepare', Mojo::Collection->new);
             $upload->emit('upload_chunk.start');
             $upload->emit('upload_chunk.finish', $chunk);
+            $upload->emit('upload_chunk.pause', 0.4);
             $upload->emit('upload_local.response', $normal_tx, 0);
             $upload->emit('upload_chunk.response', $failure_tx, 4);
             $upload->emit('upload_chunk.fail', undef, Test::MockObject->new->set_always(index => 3), 2, 4);
@@ -1975,11 +1976,12 @@ subtest 'asset upload' => sub {
     $job_mock->unmock(qw(_upload_log_file _upload_asset));
 
     my $job = OpenQA::Worker::Job->new($worker, $client, {id => 14, URL => $engine_url});
+    $job->{_current_subprocess} = Test::MockObject->new->mock(progress => sub { });
     my %params = (file => {file => 'foo', filename => 'bar'});
 
     my $upload_res;
-    combined_like { $upload_res = $job->_upload_asset(\%params) } qr/fake error.*404.*Upload failed for chunk 3/s,
-      'upload logged';
+    combined_like { $upload_res = $job->_upload_asset(\%params) }
+    qr/bar: pausing 0\.40s before the next chunk.*fake error.*404.*Upload failed for chunk 3/s, 'upload logged';
     my @chunking_params = (chunk_size => DEFAULT_UPLOAD_CHUNK_SIZE);
     my %expected_params = (asset => undef, file => 'foo', name => 'bar', local => 1, retries => 10, @chunking_params);
     is $upload_res, 1, 'upload succeeded';
@@ -1987,6 +1989,7 @@ subtest 'asset upload' => sub {
 
     $mock_failure = 1;
     my ($stdout, $stderr, @result) = capture sub { $job->_upload_asset(\%params) };
+    is scalar(() = "$stdout$stderr" =~ /pausing/g), 1, 'pause logged once per upload despite the previous upload';
     like $stderr, qr/Failure during asset upload \(attempts remaining: 4\)/, 'failure is reported for asset';
     like $stderr, qr/Error uploading bar: 404 response: not found/, 'failure has details';
     like $stderr, qr/Upload failed for chunk 3 \(attempts: 2\/4\)/, 'failure is reported for chunk';
