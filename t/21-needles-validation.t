@@ -75,6 +75,25 @@ subtest 'validate_needle_name with workaround_bugref rule' => sub {
       'Fallback to scalar property check and reject missing bugref';
     is_deeply validate_needle_name('needle-bsc123-20260813', {properties => 'workaround'}, $rules), [],
       'Fallback to scalar property check and accept valid bugref';
+
+    is_deeply validate_needle_name('needle-20260813', {properties => [{name => 'workaround'}]}, $rules),
+      ["Needle 'needle-20260813' includes a workaround tag but has no bug-ID in filename!"],
+      'Reject a workaround property object without bugref in the name';
+    is_deeply validate_needle_name('needle-bsc123-20260813', {properties => [{name => 'workaround'}]}, $rules), [],
+      'Accept a workaround property object when the needle name contains a bugref';
+};
+
+subtest 'validate_needle_name must never die' => sub {
+    my $rules = 'timestamp';
+
+    is_deeply validate_needle_name('needle-20260813', [], $rules), [],
+      'Return no errors for a needle JSON payload that is not an object';
+    is_deeply validate_needle_name('needle-20260813', 'not json', $rules), [],
+      'Return no errors for a needle JSON payload that is no reference';
+    is_deeply validate_needle_name(undef, {}, $rules), [],
+      'Return no errors for an undefined needle name';
+    is_deeply validate_needle_name('needle-20260813', {}, 'timestamp'), [],
+      'Return no errors when the rules value is not a string';
 };
 
 subtest 'validate_needle_name with single_click_area rule' => sub {

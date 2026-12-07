@@ -50,7 +50,7 @@ sub load_needle_validation_config ($needledir, $instance_config) {
 }
 
 sub validate_needle_name ($needle, $json, $rules_str) {
-    return [] unless defined $needle && defined $json && defined $rules_str;
+    return [] unless defined $needle && ref $json eq 'HASH' && defined $rules_str;
     my @enabled_rules = split /\s*,\s*/, $rules_str;
     my @errors = grep { defined } map {
         my $validator = $SUPPORTED_RULES{$_};
@@ -75,7 +75,9 @@ sub _rule_timestamp ($needle, $json) {
 sub _rule_workaround_bugref ($needle, $json) {
     my $properties = $json->{properties} // [];
     my $has_workaround
-      = ref $properties eq 'ARRAY' ? grep { $_ eq 'workaround' } @$properties : ($properties =~ /workaround/);
+      = ref $properties eq 'ARRAY'
+      ? grep { (ref $_ eq 'HASH' ? $_->{name} // '' : $_) eq 'workaround' } @$properties
+      : (!ref $properties && $properties =~ /workaround/);
     if ($has_workaround) {
         my $markers = BUG_TRACKER_MARKERS;
         unless ($needle =~ /((?:$markers)#?[A-Z0-9]+|jsc#?[A-Z]+-[0-9]+)/i) {
