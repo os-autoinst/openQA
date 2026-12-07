@@ -242,6 +242,20 @@ subtest 'jobs without a job group are checked like the daily cleanup does' => su
     is_deeply $batch->{notes}{crosscheck}{samples}, [$homeless_cleaned->{dir}], 'sample path of the homeless job';
 };
 
+subtest 'a group batch defers while the results cleanup is running' => sub {
+    $app->minion->lock('limit_results_and_logs_task', ONE_DAY);
+    ok $app->minion->is_locked('limit_results_and_logs_task'), 'the cleanup lock is held';
+    my $deferred
+      = run_gru_job($app, crosscheck_results_consistency => [{phase => 'groups', group_ids => [$alpha->id]}]);
+    is $deferred->{state}, 'inactive', 'the group batch is deferred while the cleanup runs';
+    ok $deferred->{delayed} > time, 'the deferred batch comes back later';
+    $app->minion->job($deferred->{id})->remove;
+    $app->minion->unlock('limit_results_and_logs_task');
+    ok !$app->minion->is_locked('limit_results_and_logs_task'), 'the cleanup lock is released';
+    my $ran = run_gru_job($app, crosscheck_results_consistency => [{phase => 'groups', group_ids => [$alpha->id]}]);
+    is $ran->{state}, 'finished', 'the group batch runs once the cleanup is gone';
+};
+
 subtest 'tier B prefix scan reports dirs without a job row and dirs in the wrong tree' => sub {
     my @finished = minion_jobs('crosscheck_results_consistency', ['finished']);
     my @prefix_batches = grep { ($_->{args}[0]{phase} // '') eq 'prefixes' } @finished;

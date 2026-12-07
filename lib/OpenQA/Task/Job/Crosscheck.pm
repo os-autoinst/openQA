@@ -26,9 +26,8 @@ use constant TASK_PRIORITY => -100;
 use constant TASK_TTL => 7 * ONE_DAY;
 use constant GUARD_NAME => 'crosscheck_results_task';
 use constant CLEANUP_TASK => 'limit_results_and_logs';
+use constant CLEANUP_GUARD => 'limit_results_and_logs_task';
 use constant ARCHIVE_TASK => 'archive_job_results';
-# the archive guard caps how many jobs run at once, not how many queue up, so the in-flight jobs are paged
-use constant IN_FLIGHT_JOBS_PAGE_SIZE => 1000;
 # jobs without a job group are checked through an in-memory group row that the parent passes as this id
 use constant NO_GROUP_ID => 0;
 # the daily cleanup and the crosscheck both tick daily without a delay, so a colliding run comes back later
@@ -151,6 +150,9 @@ sub _groups ($job, $args) {
     my $ensure_task_retry_on_termination_signal_guard = OpenQA::Task::SignalGuard->new($job);
     return $job->retry({delay => ONE_MINUTE})
       unless my $crosscheck_guard = $job->app->minion->guard(GUARD_NAME, ONE_DAY);
+    # a results cleanup can be enqueued between the parent's check and this batch, and it removes the directory
+    # before it records the job as cleaned, so a running cleanup makes the mismatch counts unreliable
+    return $job->retry({delay => ONE_MINUTE}) if $job->app->minion->is_locked(CLEANUP_GUARD);
 
     my $group_ids = $args->{group_ids};
     my $groups = $job->app->schema->resultset('JobGroups');
