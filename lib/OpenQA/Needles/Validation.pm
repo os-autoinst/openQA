@@ -28,9 +28,9 @@ sub _rule_list ($value) {
 
 sub load_needle_validation_config ($needledir, $instance_config) {
     my $config = {
-        validation       => $instance_config->{validation} // 'disabled',
-        validation_rules => _rule_list(
-            $instance_config->{validation_rules} // 'timestamp,workaround_bugref,single_click_area'),
+        validation => $instance_config->{validation} // 'disabled',
+        validation_rules =>
+          _rule_list($instance_config->{validation_rules} // 'timestamp,workaround_bugref,single_click_area'),
     };
     return $config unless defined $needledir && -d $needledir;
     my $real_needledir = realpath $needledir;

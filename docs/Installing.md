@@ -1155,7 +1155,7 @@ To prevent saving invalid needles in the web editor (which could otherwise fail
 downstream needle repository CI checks), openQA can run automatic validation
 checks at save time.
 
-#### Global Configuration
+#### Global configuration
 
 To enable needle validation globally, configure the `[needles]` section in your
 `openqa.ini`:
@@ -1177,7 +1177,7 @@ The supported rules are:
   `%BUGREFS` in `lib/OpenQA/Utils.pm`).
 - `single_click_area`: Restricts needles to at most one area with `type=click`.
 
-#### Needle Repository Specific Rules
+#### Needle repository specific rules
 
 Instead of using the global ruleset, individual needle repositories can
 declare their own localized validation rules. To set up repository-specific
