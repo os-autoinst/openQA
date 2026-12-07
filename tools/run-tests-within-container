@@ -13,7 +13,7 @@ run_test() {
 
 prepare_fullstack_test() {
     if [ "$CUSTOM_OS_AUTOINST" ]; then
-        cp -rd /opt/os-autoinst /opt/testing_area
+        cp -Rd /opt/os-autoinst /opt/testing_area
         if [ "$CUSTOM_OS_AUTOINST_SKIP_BUILD" ]; then
             return
         fi
