@@ -65,6 +65,7 @@ jobs:
       - name: Trigger and monitor openQA test
         env:
           OPENQA_GIT_URL: ${{ steps.pr_source.outputs.git_url }}
+          LATEST_BUILD: ${{ steps.latest_build.outputs.build }}
         run: >-
           openqa-cli schedule
           --monitor
@@ -73,7 +74,7 @@ jobs:
           --param-file SCENARIO_DEFINITIONS_YAML=scenario-definitions.yaml
           DISTRI=openQA VERSION=Tumbleweed FLAVOR=dev ARCH=x86_64
           TEST=openqa_from_git
-          HDD_1="opensuse-Tumbleweed-x86_64-${{ steps.latest_build.outputs.build }}-minimalx@uefi.qcow2"
+          HDD_1="opensuse-Tumbleweed-x86_64-$LATEST_BUILD-minimalx@uefi.qcow2"
           BUILD="$BUILD" _GROUP_ID=0
           _OBSOLETE=1 _ONLY_OBSOLETE_SAME_BUILD=1 _FORCE_OBSOLETE=1
           OPENQA_GIT_URL="$OPENQA_GIT_URL"
