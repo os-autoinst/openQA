@@ -8,10 +8,12 @@ use Test::Warnings ':report_warnings';
 
 use FindBin '$Bin';
 use lib "$FindBin::Bin/lib", "$FindBin::Bin/../external/os-autoinst-common/lib";
-use OpenQA::Test::TimeLimit '15';
+use OpenQA::Test::TimeLimit '20';
 use OpenQA::Test::Database;
 
 my $cmd = "$Bin/../script/openqa-migrate-auth-provider";
+my $schema_name = OpenQA::Test::Database::generate_schema_name;
+my $schema = OpenQA::Test::Database->new->create(schema_name => $schema_name);
 
 subtest 'usage and option validation' => sub {
     my $help_output = qx{"$cmd" --help 2>&1};
@@ -26,8 +28,6 @@ subtest 'usage and option validation' => sub {
 };
 
 subtest 'dry-run and apply migration workflow' => sub {
-    my $schema_name = OpenQA::Test::Database::generate_schema_name;
-    my $schema = OpenQA::Test::Database->new->create(schema_name => $schema_name);
     my $users = $schema->resultset('Users');
 
     local $ENV{OPENQA_DATABASE} = 'test';
@@ -87,6 +87,45 @@ subtest 'dry-run and apply migration workflow' => sub {
       = qx{"$cmd" --from-provider "other_openid" --to-provider "Local" --strip-prefix "^https://www.opensuse.org/openid/user/" --apply 2>&1};
     isnt $? >> 8, 0, 'fails when conflict is detected';
     like $conflict_output, qr/Conflict/i, 'conflict reported in output';
+};
+
+subtest 'intra-batch username collision' => sub {
+    my $users = $schema->resultset('Users');
+
+    local $ENV{OPENQA_DATABASE} = 'test';
+    local $ENV{OPENQA_DATABASE_SEARCH_PATH} = $schema_name;
+
+    my $first = $users->create_user(
+        'https://www.opensuse.org/openid/user/first',
+        provider => '',
+        email => 'first@example.com',
+        nickname => 'shared',
+    );
+    my $second = $users->create_user(
+        'https://www.opensuse.org/openid/user/second',
+        provider => '',
+        email => 'second@example.com',
+        nickname => 'shared',
+    );
+    my ($first_id, $second_id) = ($first->id, $second->id);
+
+    my $dry_run_output = qx{"$cmd" --from-provider "" --to-provider "Local" --use-nickname 2>&1};
+    isnt $? >> 8, 0, 'dry-run fails when two accounts resolve to one target username';
+    like $dry_run_output, qr/Conflict: target account 'shared'.*multiple users.*\Q$first_id\E and \Q$second_id\E/,
+      'intra-batch collision names both user IDs';
+    like $dry_run_output, qr/Dry-run complete: 1 account\(s\) ready to migrate, 1 skipped, 1 conflict\(s\)/,
+      'dry-run reports the collision as a conflict instead of a ready account';
+
+    my $apply_output = qx{"$cmd" --from-provider "" --to-provider "Local" --use-nickname --apply 2>&1};
+    isnt $? >> 8, 0, 'apply fails on an intra-batch collision';
+    like $apply_output, qr/Aborting migration: 1 conflict\(s\)/, 'apply aborts before touching the database';
+
+    my $first_unchanged = $users->find($first_id);
+    is $first_unchanged->username, 'https://www.opensuse.org/openid/user/first', 'first username unchanged';
+    is $first_unchanged->provider, '', 'first provider unchanged';
+    my $second_unchanged = $users->find($second_id);
+    is $second_unchanged->username, 'https://www.opensuse.org/openid/user/second', 'second username unchanged';
+    is $second_unchanged->provider, '', 'second provider unchanged';
 };
 
 done_testing;

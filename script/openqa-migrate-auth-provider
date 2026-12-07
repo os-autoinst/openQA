@@ -55,6 +55,7 @@ print 'Found '
 
 my ($migrated, $skipped, $conflicts) = (0, 0, 0);
 my @plan;
+my %claimed;
 
 for my $user (@users) {
     if ($user->username eq 'system') {
@@ -86,6 +87,14 @@ for my $user (@users) {
         next;
     }
 
+    if (my $other_id = $claimed{$new_username}) {
+        warn "Conflict: target account '$new_username' (provider '$to_provider') would be assigned to multiple"
+          . " users (User IDs: $other_id and "
+          . $user->id . ")\n";
+        $conflicts++;
+        next;
+    }
+
     push @plan,
       {
         user => $user,
@@ -94,6 +103,7 @@ for my $user (@users) {
         old_provider => $from_provider,
         new_provider => $to_provider,
       };
+    $claimed{$new_username} = $user->id;
     $migrated++;
 }
 
