@@ -2164,6 +2164,12 @@ files).
 
 Authentication via Local user accounts is enabled by default. Do **not** change
 the authentication method to `Fake` unless access is otherwise restricted.
+With the default `Local` method, anyone who can reach `/register` can create an
+account, and an instance without an administrator grants admin and operator
+rights to the first account created, including a self-registered one. On a fresh
+instance create the initial administrator with
+`script/create_admin <user> --password <password>` before exposing it, or block
+`/register` in the web server to prevent self-registration.
 
 Note that read-access to most data is possible even without being logged-in.
 So you need to be careful exposing an instance to the public even if
