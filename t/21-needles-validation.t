@@ -21,7 +21,7 @@ use OpenQA::Needles::Validation qw(validate_needle_name load_needle_validation_c
 use Mojo::File qw(tempdir);
 
 subtest 'validate_needle_name with timestamp rule' => sub {
-    my $rules = 'timestamp';
+    my $rules = ['timestamp'];
 
     is_deeply validate_needle_name('needle-20260813', {}, $rules), [], 'Accept valid YYYYMMDD suffix';
     is_deeply validate_needle_name('needle-20260813_1', {}, $rules), [], 'Accept valid YYYYMMDD_n suffix';
@@ -39,19 +39,21 @@ subtest 'validate_needle_name with timestamp rule' => sub {
     is_deeply validate_needle_name('needle', {}, $rules),
       [
 "Needle 'needle' has missing or invalid timestamp suffix (valid suffixes: -YYYYMMDD or -YYYYMMDD_n with n=0…99) at the end!"
-      ], 'Reject needle name with no suffix';
+      ],
+      'Reject needle name with no suffix';
 
     is_deeply validate_needle_name('needle-abcdefgh', {}, $rules),
       [
 "Needle 'needle-abcdefgh' has missing or invalid timestamp suffix (valid suffixes: -YYYYMMDD or -YYYYMMDD_n with n=0…99) at the end!"
-      ], 'Reject non-numeric suffix';
+      ],
+      'Reject non-numeric suffix';
 
     is_deeply validate_needle_name('needle-20260813_100', {}, $rules), [],
       'Accept larger indexes matching python test.py behavior';
 };
 
 subtest 'validate_needle_name with workaround_bugref rule' => sub {
-    my $rules = 'workaround_bugref';
+    my $rules = ['workaround_bugref'];
 
     is_deeply validate_needle_name('needle', {}, $rules), [], 'Always pass when no properties exist';
     is_deeply validate_needle_name('needle', {properties => []}, $rules), [],
@@ -75,29 +77,30 @@ subtest 'validate_needle_name with workaround_bugref rule' => sub {
       'Fallback to scalar property check and reject missing bugref';
     is_deeply validate_needle_name('needle-bsc123-20260813', {properties => 'workaround'}, $rules), [],
       'Fallback to scalar property check and accept valid bugref';
+};
+
+subtest 'validate_needle_name with property objects as submitted by the needle editor' => sub {
+    my $rules = ['workaround_bugref'];
 
     is_deeply validate_needle_name('needle-20260813', {properties => [{name => 'workaround'}]}, $rules),
       ["Needle 'needle-20260813' includes a workaround tag but has no bug-ID in filename!"],
-      'Reject a workaround property object without bugref in the name';
-    is_deeply validate_needle_name('needle-bsc123-20260813', {properties => [{name => 'workaround'}]}, $rules), [],
-      'Accept a workaround property object when the needle name contains a bugref';
-};
-
-subtest 'validate_needle_name must never die' => sub {
-    my $rules = 'timestamp';
-
-    is_deeply validate_needle_name('needle-20260813', [], $rules), [],
-      'Return no errors for a needle JSON payload that is not an object';
-    is_deeply validate_needle_name('needle-20260813', 'not json', $rules), [],
-      'Return no errors for a needle JSON payload that is no reference';
-    is_deeply validate_needle_name(undef, {}, $rules), [],
-      'Return no errors for an undefined needle name';
-    is_deeply validate_needle_name('needle-20260813', {}, 'timestamp'), [],
-      'Return no errors when the rules value is not a string';
+      'Reject workaround property object without bugref in name';
+    is_deeply validate_needle_name('needle-20260813', {properties => [{name => 'workaround', value => 'reason'}]},
+        $rules),
+      ["Needle 'needle-20260813' includes a workaround tag but has no bug-ID in filename!"],
+      'Reject workaround property object carrying a description';
+    is_deeply validate_needle_name('needle-poo12345-20260813', {properties => [{name => 'workaround'}]}, $rules), [],
+      'Accept workaround property object with bugref in name';
+    is_deeply validate_needle_name('needle-20260813', {properties => [{name => 'other'}, {name => 'workaround'}]},
+        $rules),
+      ["Needle 'needle-20260813' includes a workaround tag but has no bug-ID in filename!"],
+      'Reject workaround property object among other properties';
+    is_deeply validate_needle_name('needle-20260813', {properties => [{value => 'workaround'}]}, $rules), [],
+      'Ignore property object without name';
 };
 
 subtest 'validate_needle_name with single_click_area rule' => sub {
-    my $rules = 'single_click_area';
+    my $rules = ['single_click_area'];
 
     is_deeply validate_needle_name('needle', {}, $rules), [], 'Pass when area key is missing';
     is_deeply validate_needle_name('needle', {area => []}, $rules), [], 'Pass when area list is empty';
@@ -111,6 +114,19 @@ subtest 'validate_needle_name with single_click_area rule' => sub {
     like $errs->[0], qr/has 2 areas with type=click/, 'Error message reports number of click areas found';
 };
 
+subtest 'validate_needle_name with input it must not die on' => sub {
+    my $rules = ['timestamp', 'workaround_bugref', 'single_click_area'];
+
+    is_deeply validate_needle_name('needle-20260813', [], $rules), [],
+      'Skip all rules for a JSON payload that is no object';
+    is_deeply validate_needle_name('needle-20260813', 'not json', $rules), [],
+      'Skip all rules for a JSON payload that is no reference';
+    is_deeply validate_needle_name(undef, {}, $rules), [], 'Skip all rules for an undefined needle name';
+    is_deeply validate_needle_name('needle-20260813', {}, 'timestamp'), [], 'Skip all rules for rules that are no list';
+    is_deeply validate_needle_name('needle-20260813', {}, ['unknown_rule']), [],
+      'Skip rules the instance does not support';
+};
+
 subtest 'load_needle_validation_config from repo' => sub {
     my $instance_config = {
         validation => 'disabled',
@@ -118,25 +134,16 @@ subtest 'load_needle_validation_config from repo' => sub {
     };
 
     is_deeply load_needle_validation_config(undef, $instance_config),
-      {
-        validation => 'disabled',
-        validation_rules => 'timestamp',
-      },
+      {validation => 'disabled', validation_rules => ['timestamp']},
       'Fallback to instance defaults when needledir is undefined';
 
     is_deeply load_needle_validation_config('/nonexistent', $instance_config),
-      {
-        validation => 'disabled',
-        validation_rules => 'timestamp',
-      },
+      {validation => 'disabled', validation_rules => ['timestamp']},
       'Fallback to instance defaults when needledir does not exist';
 
     my $tempdir = tempdir();
     is_deeply load_needle_validation_config($tempdir->to_string, $instance_config),
-      {
-        validation => 'disabled',
-        validation_rules => 'timestamp',
-      },
+      {validation => 'disabled', validation_rules => ['timestamp']},
       'Fallback to instance defaults when no configuration file is present in needledir';
 
     my $yaml_content = <<'YAML';
@@ -149,10 +156,7 @@ YAML
     $config_file->spew($yaml_content);
 
     is_deeply load_needle_validation_config($tempdir->to_string, $instance_config),
-      {
-        validation => 'block',
-        validation_rules => 'workaround_bugref,single_click_area',
-      },
+      {validation => 'block', validation_rules => ['workaround_bugref', 'single_click_area']},
       'Successfully load validation config with array rules from repo file';
 
     my $yaml_content2 = <<'YAML';
@@ -162,25 +166,38 @@ YAML
     $config_file->spew($yaml_content2);
 
     is_deeply load_needle_validation_config($tempdir->to_string, $instance_config),
-      {
-        validation => 'warn',
-        validation_rules => 'timestamp,single_click_area',
-      },
+      {validation => 'warn', validation_rules => ['timestamp', 'single_click_area']},
       'Successfully load validation config with comma-separated string rules from repo file';
 
     my $yaml_content_bad = "validation: :\n  invalid yaml";
     $config_file->spew($yaml_content_bad);
 
     is_deeply load_needle_validation_config($tempdir->to_string, $instance_config),
-      {
-        validation => 'disabled',
-        validation_rules => 'timestamp',
-      },
+      {validation => 'disabled', validation_rules => ['timestamp']},
       'Gracefully fallback to instance defaults when repo configuration file has malformed YAML';
+
+    $config_file->spew("validation_rules:\n  - timestamp\n  - \n");
+    is_deeply load_needle_validation_config($tempdir->to_string, $instance_config),
+      {validation => 'disabled', validation_rules => ['timestamp']},
+      'Drop empty entries from the rule list of the repo configuration file';
+};
+
+subtest 'load_needle_validation_config from instance configuration' => sub {
+    is_deeply load_needle_validation_config('/nonexistent', {}),
+      {validation => 'disabled', validation_rules => ['timestamp', 'workaround_bugref', 'single_click_area']},
+      'Fall back to the default rule list when the instance configures nothing';
+
+    is_deeply load_needle_validation_config('/nonexistent', {validation_rules => 'timestamp, workaround_bugref'}),
+      {validation => 'disabled', validation_rules => ['timestamp', 'workaround_bugref']},
+      'Trim whitespace around the rules of the instance configuration';
+
+    is_deeply load_needle_validation_config('/nonexistent', {validation_rules => ' timestamp ,, workaround_bugref '}),
+      {validation => 'disabled', validation_rules => ['timestamp', 'workaround_bugref']},
+      'Drop empty entries from the rule list of the instance configuration';
 };
 
 subtest 'load_needle_validation_config only reads the configuration of its own repository' => sub {
-    my $instance_config = {validation => 'disabled', validation_rules => 'timestamp'};
+    my $instance_config = {validation => 'disabled', validation_rules => ['timestamp']};
 
     my $parent = tempdir();
     my $needledir = $parent->child('opensuse')->make_path;
@@ -190,23 +207,16 @@ subtest 'load_needle_validation_config only reads the configuration of its own r
       or BAIL_OUT("failed to link repo configuration: $!");
 
     is_deeply load_needle_validation_config($needledir->to_string, $instance_config),
-      {
-        validation => 'disabled',
-        validation_rules => 'timestamp',
-      },
+      {validation => 'disabled', validation_rules => ['timestamp']},
       'Ignore a linked configuration escaping into a directory whose name extends the needle directory';
 
     unlink $needledir->child('.openqa-needle-validation.yaml');
     my $outside = tempdir();
     $outside->child('config.yaml')->spew("validation: block\nvalidation_rules:\n  - timestamp\n");
-    symlink $outside->child('config.yaml')->to_string,
-      $needledir->child('.openqa-needle-validation.yaml')->to_string
+    symlink $outside->child('config.yaml')->to_string, $needledir->child('.openqa-needle-validation.yaml')->to_string
       or BAIL_OUT("failed to link repo configuration: $!");
     is_deeply load_needle_validation_config($needledir->to_string, $instance_config),
-      {
-        validation => 'disabled',
-        validation_rules => 'timestamp',
-      },
+      {validation => 'disabled', validation_rules => ['timestamp']},
       'Ignore a linked configuration pointing outside the needle directory';
 };
 

@@ -20,10 +20,17 @@ my %SUPPORTED_RULES = (
     single_click_area => \&_rule_single_click_area,
 );
 
+sub _rule_list ($value) {
+    my @rules = ref $value eq 'ARRAY' ? @$value : split /\s*,\s*/, ($value // '');
+    @rules = grep { defined && length } map { my $rule = $_ // ''; $rule =~ s/^\s+|\s+$//gr } @rules;
+    return \@rules;
+}
+
 sub load_needle_validation_config ($needledir, $instance_config) {
     my $config = {
-        validation => $instance_config->{validation} // 'disabled',
-        validation_rules => $instance_config->{validation_rules} // 'timestamp,workaround_bugref,single_click_area',
+        validation       => $instance_config->{validation} // 'disabled',
+        validation_rules => _rule_list(
+            $instance_config->{validation_rules} // 'timestamp,workaround_bugref,single_click_area'),
     };
     return $config unless defined $needledir && -d $needledir;
     my $real_needledir = realpath $needledir;
@@ -39,20 +46,17 @@ sub load_needle_validation_config ($needledir, $instance_config) {
     }
     return $config unless ref $repo_config eq 'HASH';
     $config->{validation} = $repo_config->{validation} if defined $repo_config->{validation};
-    if (defined $repo_config->{validation_rules}) {
-        my $rules = $repo_config->{validation_rules};
-        $config->{validation_rules} = ref $rules eq 'ARRAY' ? join(',', @$rules) : $rules;
-    }
+    $config->{validation_rules} = _rule_list($repo_config->{validation_rules})
+      if defined $repo_config->{validation_rules};
     return $config;
 }
 
-sub validate_needle_name ($needle, $json, $rules_str) {
-    return [] unless defined $needle && ref $json eq 'HASH' && defined $rules_str;
-    my @enabled_rules = split /\s*,\s*/, $rules_str;
+sub validate_needle_name ($needle, $json, $rules) {
+    return [] unless defined $needle && ref $json eq 'HASH' && ref $rules eq 'ARRAY';
     my @errors = grep { defined } map {
         my $validator = $SUPPORTED_RULES{$_};
         $validator ? $validator->($needle, $json) : undef
-    } @enabled_rules;
+    } @$rules;
     return \@errors;
 }
 
