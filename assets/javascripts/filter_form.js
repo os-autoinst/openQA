@@ -7,16 +7,19 @@ function setupFilterForm(options) {
     cardHeader.addEventListener('click', function () {
       const cardBody = document.querySelector('#filter-panel .card-body');
       if (cardBody) {
-        cardBody.classList.add('collapse');
-        const bsCollapse = bootstrap.Collapse.getOrCreateInstance(cardBody, {toggle: false});
-        bsCollapse.toggle();
-
-        cardBody.addEventListener('shown.bs.collapse', function onShown() {
-          cardBody.removeEventListener('shown.bs.collapse', onShown);
-          if (document.getElementById('filter-panel').classList.contains('filter-panel-bottom')) {
-            window.scrollTo({top: document.documentElement.scrollHeight, behavior: 'smooth'});
-          }
-        });
+        // Toggle visibility using direct style manipulation (synchronous)
+        if (cardBody.style.display === 'none' || cardBody.style.display === '') {
+          cardBody.style.display = 'block';
+        } else {
+          cardBody.style.display = 'none';
+        }
+        // Scroll to bottom if the filter panel is at the bottom and we just opened it
+        if (
+          cardBody.style.display === 'block' &&
+          document.getElementById('filter-panel').classList.contains('filter-panel-bottom')
+        ) {
+          window.scrollTo({top: document.documentElement.scrollHeight, behavior: 'smooth'});
+        }
       }
     });
   }
