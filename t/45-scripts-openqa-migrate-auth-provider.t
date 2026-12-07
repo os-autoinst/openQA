@@ -128,4 +128,22 @@ subtest 'intra-batch username collision' => sub {
     is $second_unchanged->provider, '', 'second provider unchanged';
 };
 
+subtest 'empty username after stripping' => sub {
+    my $users = $schema->resultset('Users');
+
+    local $ENV{OPENQA_DATABASE} = 'test';
+    local $ENV{OPENQA_DATABASE_SEARCH_PATH} = $schema_name;
+
+    my $prefix = 'https://www.opensuse.org/openid/user/';
+    my $empty_user = $users->create_user($prefix, provider => '', email => 'empty@example.com');
+    my $empty_id = $empty_user->id;
+
+    my $pattern = '^https://www\.opensuse\.org/openid/user/';
+    my $output = qx{"$cmd" --from-provider "" --to-provider "Local" --strip-prefix "$pattern" 2>&1};
+    is $? >> 8, 0, 'dry-run succeeds while skipping the empty username';
+    like $output, qr/stripped username is empty, skipping/, 'empty username reported as skipped';
+    is $users->find($empty_id)->username, $prefix, 'empty-username row left unchanged';
+    is $users->find($empty_id)->provider, '', 'empty-username provider left unchanged';
+};
+
 done_testing;
