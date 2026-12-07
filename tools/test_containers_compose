@@ -60,7 +60,7 @@ with open('docker-compose.yaml', 'w') as f:
     fi
     # Wait for all services with healthchecks to become healthy
     for id in $(sudo docker compose -p "$project_name" ps -q); do
-        if sudo docker inspect "$id" --format '{{.State.Health}}' 2> /dev/null | grep -q "<nil>"; then
+        if grep -q "<nil>" < <(sudo docker inspect "$id" --format '{{.State.Health}}' 2> /dev/null); then
             continue
         fi
         wait_until "sudo docker inspect $id --format '{{.State.Health.Status}}' | grep -q healthy" 60
@@ -81,7 +81,7 @@ test_webui() {
         workspace=$(mktemp -d)
         project_name=$(basename "$workspace" | tr '[:upper:]' '[:lower:]' | tr -d '.')
         trap 'sudo docker compose -p "$project_name" down >/dev/null 2>&1; sudo rm -rf "$workspace"' EXIT
-        cp -r container/webui "$workspace"
+        cp -R container/webui "$workspace"
         cd "$workspace/webui"
         sed -i -e "s/method = OpenID/method = Fake/" conf/openqa.ini
         # Fix nginx entrypoint to be project-agnostic
@@ -115,7 +115,7 @@ test_worker() {
         workspace=$(mktemp -d)
         project_name=$(basename "$workspace" | tr '[:upper:]' '[:lower:]' | tr -d '.')
         trap 'sudo docker compose -p "$project_name" down >/dev/null 2>&1; sudo rm -rf "$workspace"' EXIT
-        cp -r container/webui container/worker "$workspace"
+        cp -R container/webui container/worker "$workspace"
         cd "$workspace/worker"
         setup_containers "$project_name"
     ) || exit $?

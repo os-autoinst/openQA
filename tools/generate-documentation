@@ -85,7 +85,7 @@ update_docs() {
             git config user.email "$COMMIT_AUTHOR_EMAIL"
         fi
         mkdir -p docs
-        cp -r "${tmpwd}"/output/* docs
+        cp -R "${tmpwd}"/output/* docs
         cd docs
         ls -l
         git add images
@@ -221,11 +221,11 @@ call_pandoc() {
 
     cd docs
     mkdir "${tmpwd}"/output 2> /dev/null || true # we don't care if the directory already exists
-    cp -r images "${tmpwd}"/output
+    cp -R images "${tmpwd}"/output
     cp style.css "${tmpwd}"/output/
 
     syntax_highlight_opt=""
-    if pandoc --help | grep -q 'syntax-highlighting'; then
+    if grep -q 'syntax-highlighting' < <(pandoc --help); then
         syntax_highlight_opt="--syntax-highlighting=pygments"
     fi
 

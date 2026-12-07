@@ -40,6 +40,6 @@ if ! grep -q '^solver.dupAllowVendorChange\s*=\s*true' /etc/zypp/zypp.conf; then
 fi
 result="$(curl -sS "${REPO_URL:-https://api.opensuse.org/public/build/devel:openQA}/_result?repository=${VERSION}&arch=${ARCH}")"
 
-echo -e "$result" | grep -q "project.*state=.published."
+grep -q "project.*state=.published." <<< "$result"
 echo "$result" | grep "status package" | (! grep -vE "(disabled|succeeded|excluded)")
 echo "devel:openQA looks good for Leap $VERSION ($ARCH)"
