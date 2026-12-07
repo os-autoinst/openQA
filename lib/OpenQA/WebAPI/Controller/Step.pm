@@ -32,7 +32,6 @@ use Mojo::File 'path';
 use Mojo::URL;
 use Mojo::Util 'decode';
 use OpenQA::Needles qw(needle_temp_dir locate_needle);
-use OpenQA::Needles::Validation qw(load_needle_validation_config);
 use OpenQA::Utils qw(ensure_timestamp_appended find_bug_number needledir testcasedir
   run_cmd_with_log run_cmd_with_log_return_error config_autocommit_enabled);
 use OpenQA::Jobs::Constants;
@@ -251,9 +250,6 @@ sub edit ($self) {
     $screenshot->{tags} = $screenshot->{area} = $screenshot->{matches} = [];
     unshift @needles, $screenshot;
 
-    my $instance_config = $self->app->config->{needles} // {};
-    my $val_config = load_needle_validation_config($needle_dir, $instance_config);
-
     $self->stash(
         {
             needles => \@needles,
@@ -261,7 +257,6 @@ sub edit ($self) {
             default_needle => $default_needle,
             error_messages => \@error_messages,
             autocommit_enabled => config_autocommit_enabled($app->config),
-            needle_validation_config => $val_config,
         });
     $self->render('step/edit');
 }
