@@ -10,6 +10,7 @@ use FindBin '$Bin';
 use lib "$FindBin::Bin/lib", "$FindBin::Bin/../external/os-autoinst-common/lib";
 use OpenQA::Test::TimeLimit '20';
 use OpenQA::Test::Database;
+use OpenQA::WebAPI::Auth::Local qw(verify_password);
 
 my $cmd = "$Bin/../script/openqa-migrate-auth-provider";
 my $schema_name = OpenQA::Test::Database::generate_schema_name;
@@ -60,14 +61,21 @@ subtest 'dry-run and apply migration workflow' => sub {
     is $alice_unchanged->username, 'https://www.opensuse.org/openid/user/alice', 'dry-run leaves username unchanged';
     is $alice_unchanged->provider, '', 'dry-run leaves provider unchanged';
 
-    my $apply_output
+    my $no_password_output
       = qx{"$cmd" --from-provider "" --to-provider "Local" --strip-prefix "^https://www.opensuse.org/openid/user/" --apply 2>&1};
+    isnt $? >> 8, 0, 'apply refuses to migrate to Local without a password';
+    like $no_password_output, qr/--password is required/, 'missing password reported';
+    is $users->find($alice_id)->provider, '', 'refused migration leaves the provider unchanged';
+
+    my $apply_output
+      = qx{"$cmd" --from-provider "" --to-provider "Local" --strip-prefix "^https://www.opensuse.org/openid/user/" --password "test-password-1" --apply 2>&1};
     is $? >> 8, 0, 'apply exits with zero code';
     like $apply_output, qr/Successfully migrated 2 user account\(s\) to 'Local'/, 'apply confirms migration count';
 
     my $alice_migrated = $users->find($alice_id);
     is $alice_migrated->username, 'alice', 'alice username updated';
     is $alice_migrated->provider, 'Local', 'alice provider updated to Local';
+    ok verify_password('test-password-1', $alice_migrated->password), 'alice authenticates with the initial password';
     is $alice_migrated->api_keys->first->key, '1111222233334444', 'alice api key preserved via foreign key';
 
     my $bob_migrated = $users->find($bob->id);
@@ -84,7 +92,7 @@ subtest 'dry-run and apply migration workflow' => sub {
         nickname => 'alice_alt',
     );
     my $conflict_output
-      = qx{"$cmd" --from-provider "other_openid" --to-provider "Local" --strip-prefix "^https://www.opensuse.org/openid/user/" --apply 2>&1};
+      = qx{"$cmd" --from-provider "other_openid" --to-provider "Local" --strip-prefix "^https://www.opensuse.org/openid/user/" --password "test-password-1" --apply 2>&1};
     isnt $? >> 8, 0, 'fails when conflict is detected';
     like $conflict_output, qr/Conflict/i, 'conflict reported in output';
 };
@@ -116,7 +124,8 @@ subtest 'intra-batch username collision' => sub {
     like $dry_run_output, qr/Dry-run complete: 1 account\(s\) ready to migrate, 1 skipped, 1 conflict\(s\)/,
       'dry-run reports the collision as a conflict instead of a ready account';
 
-    my $apply_output = qx{"$cmd" --from-provider "" --to-provider "Local" --use-nickname --apply 2>&1};
+    my $apply_output
+      = qx{"$cmd" --from-provider "" --to-provider "Local" --use-nickname --password "test-password-1" --apply 2>&1};
     isnt $? >> 8, 0, 'apply fails on an intra-batch collision';
     like $apply_output, qr/Aborting migration: 1 conflict\(s\)/, 'apply aborts before touching the database';
 
@@ -139,7 +148,8 @@ subtest 'empty username after stripping' => sub {
     my $empty_id = $empty_user->id;
 
     my $pattern = '^https://www\.opensuse\.org/openid/user/';
-    my $output = qx{"$cmd" --from-provider "" --to-provider "Local" --strip-prefix "$pattern" 2>&1};
+    my $output
+      = qx{"$cmd" --from-provider "" --to-provider "Local" --strip-prefix "$pattern" --password "test-password-1" 2>&1};
     is $? >> 8, 0, 'dry-run succeeds while skipping the empty username';
     like $output, qr/stripped username is empty, skipping/, 'empty username reported as skipped';
     is $users->find($empty_id)->username, $prefix, 'empty-username row left unchanged';

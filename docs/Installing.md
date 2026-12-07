@@ -636,17 +636,22 @@ This method supports OpenID version up to 2.0.
 When switching an existing openQA instance from OpenID to `Local` or `OAuth2`,
 user accounts can be migrated using `script/openqa-migrate-auth-provider` to
 preserve existing user IDs, permissions, API keys, comments, and audit logs.
+Migrating to `Local` requires `--password`: migrated rows carry no password
+otherwise, and neither `script/create_admin` (it refuses once a `Local` admin
+exists) nor the password change form (it needs an existing session) can recover
+them. The option sets the same initial password on every migrated account, so
+ask the users to change it after their first login.
 
 To test the migration with a dry run:
 
 ```sh
-script/openqa-migrate-auth-provider --from-provider "" --to-provider "Local" --strip-prefix "^https://www.opensuse.org/openid/user/"
+script/openqa-migrate-auth-provider --from-provider "" --to-provider "Local" --strip-prefix "^https://www.opensuse.org/openid/user/" --password '<initial-password>'
 ```
 
 To apply the changes:
 
 ```sh
-script/openqa-migrate-auth-provider --from-provider "" --to-provider "Local" --strip-prefix "^https://www.opensuse.org/openid/user/" --apply
+script/openqa-migrate-auth-provider --from-provider "" --to-provider "Local" --strip-prefix "^https://www.opensuse.org/openid/user/" --password '<initial-password>' --apply
 ```
 
 #### OAuth2

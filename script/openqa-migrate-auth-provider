@@ -9,6 +9,7 @@ use FindBin qw($RealBin);
 use lib "$RealBin/../lib";
 
 use OpenQA::Schema;
+use OpenQA::WebAPI::Auth::Local qw(hash_password validate_password);
 use Getopt::Long::Descriptive;
 
 my ($opt, $usage) = describe_options(
@@ -26,6 +27,7 @@ EOM
         'Regular expression prefix to strip from usernames (e.g. "^https://www.opensuse.org/openid/user/")'
     ],
     ['use-nickname', 'Use existing nickname as new username when available'],
+    ['password=s', 'Initial password for every migrated account (required for Local)'],
     ['apply', 'Apply changes to database (default is dry-run)'],
     ['verbose|v', 'Show details for each user'],
     ['help|h', 'Print usage message and exit', {shortcircuit => 1}],
@@ -44,6 +46,20 @@ my $to_provider = $opt->to_provider;
 my $strip_prefix = $opt->strip_prefix;
 my $use_nickname = $opt->use_nickname;
 my $is_dry_run = !$opt->apply;
+my $password = $opt->password;
+
+if ($to_provider eq 'Local') {
+    if (defined $password) {
+        my $err = validate_password($password);
+        die "Invalid --password: $err\n" if $err;
+    }
+    elsif ($is_dry_run) {
+        warn "Warning: no --password given; migrated accounts cannot log in until a password is set\n";
+    }
+    else {
+        die "Aborting migration: --password is required when migrating to 'Local' so migrated accounts can log in\n";
+    }
+}
 
 my @users = $users_rs->search({provider => $from_provider, deleted_at => undef})->all;
 
@@ -127,11 +143,9 @@ if (!$is_dry_run) {
     $schema->txn_do(
         sub {
             for my $item (@plan) {
-                $item->{user}->update(
-                    {
-                        username => $item->{new_username},
-                        provider => $item->{new_provider},
-                    });
+                my %attrs = (username => $item->{new_username}, provider => $item->{new_provider});
+                $attrs{password} = hash_password($password) if defined $password;
+                $item->{user}->update(\%attrs);
             }
         });
     print "Successfully migrated $migrated user account(s) to '$to_provider'\n";
