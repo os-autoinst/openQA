@@ -6,6 +6,7 @@ use Mojo::Base -strict, -signatures;
 
 use Exporter qw(import);
 use Cwd qw(realpath);
+use File::Basename qw(dirname);
 use OpenQA::YAML qw(load_yaml);
 use OpenQA::Log qw(log_warning);
 use OpenQA::Utils qw(BUG_TRACKER_MARKERS);
@@ -28,7 +29,7 @@ sub load_needle_validation_config ($needledir, $instance_config) {
     return $config unless defined $real_needledir;
     my $real_yaml_path = realpath "$real_needledir/.openqa-needle-validation.yaml";
     return $config unless defined $real_yaml_path && -f $real_yaml_path;
-    return $config unless index($real_yaml_path, $real_needledir) == 0;
+    return $config unless dirname($real_yaml_path) eq $real_needledir;
     my $eval_success = eval {
         my $repo_config = load_yaml 'file', $real_yaml_path;
         if (ref $repo_config eq 'HASH') {

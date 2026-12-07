@@ -160,4 +160,35 @@ YAML
       'Gracefully fallback to instance defaults when repo configuration file has malformed YAML';
 };
 
+subtest 'load_needle_validation_config only reads the configuration of its own repository' => sub {
+    my $instance_config = {validation => 'disabled', validation_rules => 'timestamp'};
+
+    my $parent = tempdir();
+    my $needledir = $parent->child('opensuse')->make_path;
+    my $sibling = $parent->child('opensuse-evil')->make_path;
+    $sibling->child('config.yaml')->spew("validation: block\nvalidation_rules:\n  - timestamp\n");
+    symlink $sibling->child('config.yaml')->to_string, $needledir->child('.openqa-needle-validation.yaml')->to_string
+      or BAIL_OUT("failed to link repo configuration: $!");
+
+    is_deeply load_needle_validation_config($needledir->to_string, $instance_config),
+      {
+        validation => 'disabled',
+        validation_rules => 'timestamp',
+      },
+      'Ignore a linked configuration escaping into a directory whose name extends the needle directory';
+
+    unlink $needledir->child('.openqa-needle-validation.yaml');
+    my $outside = tempdir();
+    $outside->child('config.yaml')->spew("validation: block\nvalidation_rules:\n  - timestamp\n");
+    symlink $outside->child('config.yaml')->to_string,
+      $needledir->child('.openqa-needle-validation.yaml')->to_string
+      or BAIL_OUT("failed to link repo configuration: $!");
+    is_deeply load_needle_validation_config($needledir->to_string, $instance_config),
+      {
+        validation => 'disabled',
+        validation_rules => 'timestamp',
+      },
+      'Ignore a linked configuration pointing outside the needle directory';
+};
+
 done_testing;
