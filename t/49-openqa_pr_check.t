@@ -122,6 +122,16 @@ my $job_group = {OPENQA_HOST => 'https://openqa.example', OPENQA_GROUP_ID => 1};
       'unknown command prints the usage';
 }
 
+{
+    my $workflow
+      = path(__FILE__)->realpath->dirname->dirname->child('.github', 'workflows', 'openqa-pr-check.yml')->slurp;
+    like $workflow, qr{^\s+LATEST_BUILD: \$\{\{ steps\.latest_build\.outputs\.build \}\}\s*$}m,
+      'the build value is delivered through the step env:';
+    like $workflow, qr{HDD_1=".*\$LATEST_BUILD.*"}m, 'the script references $LATEST_BUILD from the env:';
+    my $count = () = $workflow =~ /\$\{\{ steps\.latest_build\.outputs\.build \}\}/g;
+    is $count, 1, 'the build expression appears exactly once (in env:, not in a run: block)';
+}
+
 for my $case (
     ['git-url', {}, qr/GH_TOKEN is not set/, 'GH_TOKEN'],
     ['git-url', {GH_TOKEN => 'token'}, qr/GITHUB_REPOSITORY is not set/, 'GITHUB_REPOSITORY'],
