@@ -1706,6 +1706,28 @@ For e.g. `ISO_1_DECOMPRESS_URL=http://host/foo2.iso.xz` will download the file `
 `ISO_1=foo2.iso`. Again, you can also set `ISO_1` to change the name the file will be downloaded
 and uncompressed as.
 
+<a id="where_assets_are_available_on_workers"></a>
+
+### Where assets are available on workers
+
+By default openQA links job assets into the job's pool directory, the working
+directory of isotovideo, and sets the asset setting to the linked file name.
+The link source is the asset below `/var/lib/openqa/share/factory` on the web-UI
+host when web-UI and workers share a file system, and the downloaded file with
+[asset caching](Installing.md#asset-caching). Regular files are hardlinked so
+that the pool entry survives removal of the source file; a symlink is used only
+when the source is itself a symlink or hardlinking fails.
+
+With `ABSOLUTE_TEST_CONFIG_PATHS` the asset setting is an absolute path instead.
+For a cached asset that path is the pool link. For an asset on a shared file
+system the worker creates no pool link at all and sets the setting to the asset
+below the web-UI's `/var/lib/openqa/share/factory` directory itself.
+
+Code that consumes a job asset must therefore resolve it from the pool directory
+first, except when the setting is already an absolute factory path as described
+above. The job setting `ASSETDIR` defaults to the worker's own factory directory
+and holds job assets only when it shares the web-UI's file system.
+
 ### Specifying assets created by a job
 
 Jobs can upload assets to the web-UI so other jobs can used them as `HDD_n` and
