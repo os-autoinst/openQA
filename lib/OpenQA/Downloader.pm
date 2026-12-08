@@ -187,6 +187,13 @@ sub _download_repo ($self, $url, $target, $options) {
         $code = $1;
     }
     my $error_detail = $res->{stderr} || ($res->{return_code} ? "exit code $res->{return_code}" : 'unknown error');
+    # wget/rsync print one diagnostic per missing or forbidden file; bound what ends up in the log
+    # and in the job result shown via the API and the UI
+    my $max_error_detail_length = 2000;
+    if (length $error_detail > $max_error_detail_length) {
+        $error_detail = qq{[error output truncated, showing only the last $max_error_detail_length characters]\n}
+          . substr $error_detail, -$max_error_detail_length;
+    }
     my $log_message = qq{Download of repository "$target" failed: $error_detail};
     $log->info($log_message);
     return ($code, $log_message);

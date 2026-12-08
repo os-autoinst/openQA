@@ -483,6 +483,30 @@ subtest 'Repository download failure and cleanup' => sub {
     $cache_log = '';
 };
 
+subtest 'Repository download failure error detail is bounded' => sub {
+    my $repo_dir = $tempdir->child('repo', 'verbosefail');
+    my $from = 'http://example.com/repos/verbose/';
+    my $downloader_mock = Test::MockModule->new('OpenQA::Downloader');
+    $downloader_mock->redefine(which => sub ($cmd) { '/usr/bin/' . $cmd });
+    my $utils_mock = Test::MockModule->new('OpenQA::Utils');
+    $utils_mock->redefine(
+        run_cmd_with_log_return_error => sub ($cmd, %args) {
+            return {
+                status => 0,
+                return_code => 8,
+                exit_status => 8,
+                stdout => '',
+                stderr => join "\n",
+                map { "ERROR 404: File not found: file$_.rpm" } 1 .. 500
+            };
+        });
+    my $error = $downloader->download($from, $repo_dir, {is_repo => 1});
+    like $error, qr/\[error output truncated, showing only the last 2000 characters\]/, 'Truncation noted';
+    like $error, qr/file500\.rpm$/, 'Tail of the output kept';
+    ok length $error < 2500, 'Error detail bounded';
+    $cache_log = '';
+};
+
 subtest 'Repository download server error 500 and retries' => sub {
     my $repo_dir = $tempdir->child('repo', 'retryrepo');
     my $from = 'http://example.com/repos/retry/';
