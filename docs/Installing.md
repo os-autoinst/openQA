@@ -642,8 +642,11 @@ exists) nor the password change form (it needs an existing session) can recover
 them. The option sets the same initial password on every migrated account whose
 provider changes or which has no password yet; an account already on the target
 provider is left untouched, and one that the migration renames keeps its own
-password, so no user is locked out behind the shared initial password. Ask the
-users to change it after their first login.
+password. Until each user changes that initial password, every migrated account
+shares one credential, so anyone who knows it can log in as any migrated
+account. Run the migration on an instance that is not reachable by untrusted
+users, keep the password out of shell history, and ask the users to change it
+after their first login.
 
 `--from-provider` selects the accounts to migrate and defaults to the empty
 provider name that OpenID accounts carry, so the examples below cover every
