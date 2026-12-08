@@ -97,8 +97,13 @@ interface, and store the configuration in the Data Container.
 
 #### Generate and configure API credentials
 
-Go to <https://localhost/api_keys>, generate key and secret. Then run the
-following command substituting `KEY` and `SECRET` with the generated values:
+First register the administrator: open <https://localhost/register> and fill in
+the form. The first account created on an instance without an administrator
+becomes its administrator.
+
+Then log in, go to <https://localhost/api_keys>, generate key and secret. Then
+run the following command substituting `KEY` and `SECRET` with the generated
+values:
 
     exec -it openqa_data /scripts/client-conf set -l KEY SECRET
 
