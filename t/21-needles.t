@@ -195,7 +195,7 @@ subtest 'handling relative paths in update_needle' => sub {
             qr/Needle file/, 'no missing-needle error logged';
             is $needle, undef, 'no needle created';
         }
-        my $count = () = $log =~ /\n/g;
+        my $count = $log =~ tr/\n//;
         is $count, 2, 'debug message logged once per ignored needle result';
         like $log,
           qr/Ignoring needle result without file path for job ${\$job->id}, module ${\$module->name}/,

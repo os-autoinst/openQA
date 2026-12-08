@@ -93,7 +93,7 @@ sub update_needle_cache ($needle_cache) { $_->update for values %$needle_cache }
 sub update_needle ($filename, $module, $matched = undef, $needle_cache = undef) {
     # assume that path of the JSON file is relative to the job's needle dir
     my $job = $module->job;
-    if (!defined $filename || !length $filename) {
+    if (!length $filename) {
         log_debug "Ignoring needle result without file path for job ${\$job->id}, module ${\$module->name}";
         return undef;
     }
