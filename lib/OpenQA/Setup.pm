@@ -364,6 +364,17 @@ sub default_config () {
         },
         carry_over => {%CARRY_OVER_DEFAULTS},
         test_settings => {},
+        custom_test => {
+            casedir => 'https://github.com/os-autoinst/os-autoinst-distri-example.git',
+            distri => 'example',
+            version => '0',
+            flavor => 'DVD',
+            arch => 'x86_64',
+            machine => '64bit',
+            build => 'custom',
+            test => 'custom_test',
+            schedule => 'tests/boot',
+        },
         'test_preset example' => {
             title => 'Create example test',
             info => 'Parameters to create an example test have been pre-filled in the following form. '

@@ -143,6 +143,7 @@ sub startup ($self) {
 
     $r->get('/tests')->name('tests')->to('test#list');
     $r->get('/tests/create')->name('tests_create')->to('test#create');
+    $r->get('/tests/create/custom_test')->name('tests_create_custom_test')->to('test#create_custom_test');
     $op_auth->post('/tests/clone')->name('tests_clone')->to('test#clone');
     $r->get('/tests/overview' => [format => ['json', 'html']])->name('tests_overview')
       ->to('test#overview', format => undef);
@@ -351,6 +352,7 @@ sub startup ($self) {
     $api_ro->post('/jobs')->name('apiv1_create_job')->to('job#create');
     $api_ro->post('/jobs/cancel')->name('apiv1_cancel_jobs')->to('job#cancel');
     $api_ro->post('/jobs/restart')->name('apiv1_restart_jobs')->to('job#restart');
+    $api_ro->post('/custom_tests')->name('apiv1_create_custom_test')->to('custom_test#create');
 
     # api/v1/job_settings/jobs
     $api_public_r->get('/job_settings/jobs')->name('apiv1_get_jobs_for_job_settings')->to('job_settings#jobs');
