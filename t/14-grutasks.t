@@ -597,7 +597,7 @@ subtest 'archiving and labeling jobs to be considered important' => sub {
             local $app->config->{archiving}->{archive_marker} = '.test-archive-marker';
             my $job = $jobs->find(99936);
             $job->update({archived => 0});
-            throws_ok { $job->archive } qr/Cannot archive job 99936: Archive marker '\.test-archive-marker' not found/,
+            throws_ok { $job->archive } qr/Cannot archive job 99936: The archive is not available/,
               'archive method dies when marker is missing';
 
             my $id = $minion->enqueue(archive_job_results => [99936]);
@@ -605,7 +605,7 @@ subtest 'archiving and labeling jobs to be considered important' => sub {
             my $minion_job = $minion->job($id);
             is $minion_job->info->{state}, 'inactive', 'minion archiving task postponed';
             like $minion_job->info->{notes}->{archiving_postponed},
-              qr/Archive marker '\.test-archive-marker' not found/,
+              qr/The archive is not available/,
               'minion archiving task notes reason';
         };
 
