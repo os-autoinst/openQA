@@ -69,11 +69,12 @@ sub resolve_factors (%args) {
     if ($factors{allow_job_setting_overrides}) {
         for my $raw_k (keys %$job_settings) {
             my $v = $job_settings->{$raw_k};
-            next if !defined $v;
-            next if $v eq '' && lc($raw_k) !~ /slot_power_w/;
+            next unless $raw_k =~ /^job_impact_/i;
             my $k = lc $raw_k;
             $k =~ s/^job_impact_//;
             next if $k eq 'allow_job_setting_overrides';
+            next if !defined $v;
+            next if $v eq '' && $k ne 'slot_power_w';
             next unless exists $defaults->{$k};
             next unless _is_valid_factor_value($k, $v);
             $factors{$k} = $v;
