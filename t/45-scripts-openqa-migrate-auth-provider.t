@@ -66,6 +66,12 @@ subtest 'dry-run and apply migration workflow' => sub {
     is $alice_unchanged->username, 'https://www.opensuse.org/openid/user/alice', 'dry-run leaves username unchanged';
     is $alice_unchanged->provider, '', 'dry-run leaves provider unchanged';
 
+    my $weak_password_output
+      = qx{"$cmd" --from-provider "" --to-provider "Local" --strip-prefix "^https://www.opensuse.org/openid/user/" --password "short" --apply 2>&1};
+    isnt $? >> 8, 0, 'apply refuses a password that fails validation';
+    like $weak_password_output, qr/Invalid --password: Password must be at least 8 characters/,
+      'validation error reported instead of migrating';
+
     my $no_password_output
       = qx{"$cmd" --from-provider "" --to-provider "Local" --strip-prefix "^https://www.opensuse.org/openid/user/" --apply 2>&1};
     isnt $? >> 8, 0, 'apply refuses to migrate to Local without a password';
