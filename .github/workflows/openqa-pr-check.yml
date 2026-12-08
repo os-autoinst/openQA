@@ -3,7 +3,10 @@
 name: openqa-pr-check
 
 on:
+  # The documentation bot opens its PRs against gh-pages, where this test
+  # cannot pass and would only block the automated merge
   pull_request_target:
+    branches: [master]
   workflow_dispatch:
     inputs:
       pr_number:
