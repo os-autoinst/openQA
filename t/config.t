@@ -455,7 +455,6 @@ subtest 'Validation and parsing of job impact config' => sub {
         my $ini_data = join "\n",
           '[job_impact]',
           'currency = USD',
-          'currency_symbol = $',
           'cpu_w = 12',
           '[job_impact:qemu_ppc64le]',
           'slot_base_w = 40',
@@ -465,7 +464,7 @@ subtest 'Validation and parsing of job impact config' => sub {
         my $test_app = Mojolicious->new(log => $quiet_log);
         my $parsed_cfg = OpenQA::Setup::read_config($test_app);
         is $parsed_cfg->{job_impact}->{currency}, 'USD', 'base currency parsed from ini';
-        is $parsed_cfg->{job_impact}->{currency_symbol}, '$', 'base currency_symbol parsed from ini';
+        ok !exists $parsed_cfg->{job_impact}->{currency_symbol}, 'currency_symbol is no job_impact key';
         is $parsed_cfg->{job_impact}->{cpu_w}, 12, 'base cpu_w parsed from ini';
         is_deeply $parsed_cfg->{job_impact_by_class}->{qemu_ppc64le},
           {slot_base_w => 40, cpu_w => 15, slot_power_w => 200},

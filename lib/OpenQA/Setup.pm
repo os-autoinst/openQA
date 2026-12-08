@@ -347,7 +347,6 @@ sub default_config () {
             enabled => 1,
             model_version => 1,
             currency => 'EUR',
-            currency_symbol => '€',
             slot_power_w => '',
             slot_base_w => 20,
             cpu_w => 10,
@@ -467,7 +466,7 @@ sub read_config ($app) {
     return $config;
 }
 
-my @JOB_IMPACT_FREE_TEXT_KEYS = qw(currency currency_symbol);
+my @JOB_IMPACT_FREE_TEXT_KEYS = qw(currency);
 
 sub _validate_job_impact_section ($app, $cfg, $name, $defaults) {
     for my $key (sort keys %$defaults) {

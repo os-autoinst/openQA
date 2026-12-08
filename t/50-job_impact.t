@@ -27,7 +27,6 @@ subtest 'factor resolution and precedence levels' => sub {
     is $defaults->{cpu_w}, 10, 'default cpu_w is 10';
     is $defaults->{slot_base_w}, 20, 'default slot_base_w is 20';
     is $defaults->{currency}, 'EUR', 'default currency is EUR';
-    is $defaults->{currency_symbol}, '€', 'default currency_symbol is €';
     is $defaults->{allow_job_setting_overrides}, 0, 'default allow_job_setting_overrides is 0';
     is $defaults->{sources}->{cpu_w}, 'default', 'default source for cpu_w is default';
     is $defaults->{sources}->{currency}, 'default', 'default source for currency is default';
@@ -69,10 +68,11 @@ subtest 'factor resolution and precedence levels' => sub {
     is $second_class_match->{slot_base_w}, 35, 'subsequent class in comma list matches when first is absent';
     is $second_class_match->{sources}->{slot_base_w}, 'ini_class:tap', 'source indicates matched class';
 
-    my $unknown_ini_key = resolve_factors(config => {cpu_w => 12, cpu_watts => 15});
+    my $unknown_ini_key = resolve_factors(config => {cpu_w => 12, cpu_watts => 15, currency_symbol => '€'});
     is $unknown_ini_key->{cpu_w}, 12, 'known key of the job_impact section still overrides the default';
     ok !exists $unknown_ini_key->{cpu_watts}, 'unknown job_impact key is dropped from the factors';
     ok !exists $unknown_ini_key->{sources}->{cpu_watts}, 'unknown job_impact key is not recorded as a source';
+    ok !exists $unknown_ini_key->{currency_symbol}, 'currency_symbol is dropped as no formatter reads it';
 
     my $unknown_class_key = resolve_factors(
         by_class => {tap => {slot_base_w => 35, cpu_watts => 15}},
