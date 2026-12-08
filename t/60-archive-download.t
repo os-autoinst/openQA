@@ -305,6 +305,58 @@ subtest 'CreateZipArchive Minion task' => sub {
         is_deeply \@guard_calls, [{name => 'create_zip_archive_task', duration => 86400, options => {limit => 5}}],
           'called guard with custom configured limit';
     };
+    $mock_archive_module->unmock('create_job_archive');
+};
+
+subtest 'Accessing archived job files with archive_marker' => sub {
+    my $job = $schema->resultset('Jobs')->create(
+        {
+            DISTRI => 'archtest',
+            VERSION => '1.0',
+            FLAVOR => 'test',
+            ARCH => 'x86_64',
+            TEST => 'archived_job_marker',
+            state => 'done',
+            result => 'passed',
+            archived => 1,
+        });
+    my $res_dir = path($job->create_result_dir);
+    $res_dir->child('test.txt')->spew('archived content');
+    $res_dir->child('.thumbs')->make_path->child('thumb.png')->spew('thumb');
+
+    local $app->config->{archiving}->{archive_marker} = '.test-archive-marker';
+
+    # when marker is missing
+    $t->get_ok('/tests/' . $job->id . '/file/test.txt')->status_is(424)
+      ->content_like(qr/Archive marker '\.test-archive-marker' not found/);
+    $t->get_ok('/tests/' . $job->id . '/images/thumb/thumb.png')->status_is(424)
+      ->content_like(qr/Archive marker '\.test-archive-marker' not found/);
+    $t->get_ok('/tests/' . $job->id . '/archive')->status_is(424)
+      ->content_like(qr/Archive marker '\.test-archive-marker' not found/);
+    $t->get_ok('/api/v1/jobs/' . $job->id . '/details')->status_is(424)
+      ->json_like('/error' => qr/Archive marker '\.test-archive-marker' not found/);
+    $t->get_ok('/tests/' . $job->id . '/downloads_ajax')->status_is(200)
+      ->text_like('div.alert', qr/Archive marker '\.test-archive-marker' not found/);
+
+    throws_ok { OpenQA::Archive::create_job_archive($job) }
+    qr/Failed to create archive: Archive marker '\.test-archive-marker' not found/,
+      'create_job_archive dies when marker missing for archived job';
+
+    my $modules = OpenQA::Utils::read_test_modules($job);
+    is_deeply $modules->{modules}, [], 'no modules returned when marker missing';
+    like $modules->{errors}->[0], qr/Archive marker '\.test-archive-marker' not found/,
+      'returns error in modules hash when marker missing';
+
+    # when marker is present
+    my $marker_path = path(OpenQA::Utils::archivedir(), '.test-archive-marker');
+    $marker_path->spew('marker');
+    my $cleanup_marker = Mojo::Util::scope_guard(sub { unlink $marker_path if -e $marker_path });
+
+    $t->get_ok('/tests/' . $job->id . '/file/test.txt')->status_is(200)->content_is('archived content');
+    $t->get_ok('/tests/' . $job->id . '/images/thumb/thumb.png')->status_is(200);
+    $t->get_ok('/tests/999999/file/test.txt')->status_is(404);
+    $t->get_ok('/tests/999999/images/thumb/thumb.png')->status_is(404);
+    $t->get_ok('/api/v1/jobs/' . $job->id . '/details')->status_is(200);
 };
 
 done_testing;

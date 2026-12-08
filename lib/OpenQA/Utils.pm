@@ -661,6 +661,10 @@ sub human_readable_size ($size) {
 sub read_test_modules ($job) {
     return undef unless my $testresultdir = $job->result_dir;
 
+    if ($job->archived && (my $error = archive_marker_error())) {
+        return {modules => [], errors => [$error], has_parser_text_results => 0};
+    }
+
     my $has_parser_text_results = 0;
     my (@modlist, @errors);
 

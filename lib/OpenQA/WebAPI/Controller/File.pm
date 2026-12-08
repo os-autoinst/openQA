@@ -8,7 +8,7 @@ BEGIN { $ENV{MAGICK_THREAD_LIMIT} = 1; }
 
 use OpenQA::Needles;
 use OpenQA::Archive;
-use OpenQA::Utils qw(:DEFAULT prjdir assetdir imagesdir);
+use OpenQA::Utils qw(:DEFAULT prjdir assetdir imagesdir archive_marker_error);
 use File::Basename;
 use Feature::Compat::Try;
 use File::Spec;
@@ -92,6 +92,11 @@ sub _set_test ($self) {
     $self->{job} = $self->schema->resultset('Jobs')->find({'me.id' => $self->param('testid')});
     return undef unless $self->{job};
 
+    if ($self->{job}->archived && (my $error = archive_marker_error($self->app))) {
+        $self->{archive_marker_error} = $error;
+        return undef;
+    }
+
     $self->{testdirname} = $self->{job}->result_dir;
     return undef unless $self->{testdirname};
     push @{$self->static->paths}, $self->{testdirname}, "$self->{testdirname}/ulogs";
@@ -99,7 +104,11 @@ sub _set_test ($self) {
 }
 
 sub test_file ($self) {
-    return $self->reply->not_found unless $self->_set_test;
+    if (!$self->_set_test) {
+        return $self->render(text => $self->{archive_marker_error}, status => 424)
+          if $self->{archive_marker_error};
+        return $self->reply->not_found;
+    }
     return $self->_serve_static($self->param('filename'));
 }
 
@@ -163,6 +172,9 @@ sub archive ($self) {
     my $category = $self->param('category') // 'all';
     my %valid = map { $_ => 1 } OpenQA::Archive::VALID_CATEGORIES;
     return $self->reply->not_found unless $valid{$category};
+    if ($job->archived && (my $error = archive_marker_error($self->app))) {
+        return $self->render(text => $error, status => 424);
+    }
     my $job_id = $job->id;
     my $archive_name = OpenQA::Archive::job_archive_filename($job_id, $category);
     my $cache_dir = path(OpenQA::Archive::archive_cache_dir());
@@ -227,7 +239,11 @@ sub _serve_static ($self, $asset) {
 
 # images are served by test_file, only thumbnails are special
 sub test_thumbnail ($self) {
-    return $self->reply->not_found unless $self->_set_test;
+    if (!$self->_set_test) {
+        return $self->render(text => $self->{archive_marker_error}, status => 424)
+          if $self->{archive_marker_error};
+        return $self->reply->not_found;
+    }
 
     my $asset = $self->static->file('.thumbs/' . $self->param('filename'));
     return $self->_serve_static($asset);
