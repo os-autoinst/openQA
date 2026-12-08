@@ -26,6 +26,11 @@ subtest 'usage and option validation' => sub {
     my $missing_output = qx{"$cmd" 2>&1};
     isnt $? >> 8, 0, 'fails when required to-provider is missing';
     like $missing_output, qr/Mandatory parameter.*to_provider/i, 'error indicates missing to-provider';
+
+    my $sentinel_target_output = qx{"$cmd" --to-provider "all" 2>&1};
+    isnt $? >> 8, 0, 'fails when the all sentinel is used as the target provider';
+    like $sentinel_target_output, qr/--to-provider 'all' is a sentinel of --from-provider only/,
+      'error explains that the sentinel belongs to the source provider';
 };
 
 subtest 'dry-run and apply migration workflow' => sub {

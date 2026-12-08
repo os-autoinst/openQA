@@ -38,6 +38,8 @@ if ($opt->help) {
     exit 0;
 }
 
+die "--to-provider 'all' is a sentinel of --from-provider only\n" if $opt->to_provider eq 'all';
+
 my $schema = OpenQA::Schema::connect_db(deploy => 0, silent => 1, from_script => 1);
 my $users_rs = $schema->resultset('Users');
 
