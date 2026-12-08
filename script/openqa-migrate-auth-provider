@@ -27,7 +27,7 @@ EOM
         'Regular expression prefix to strip from usernames (e.g. "^https://www.opensuse.org/openid/user/")'
     ],
     ['use-nickname', 'Use existing nickname as new username when available'],
-    ['password=s', 'Initial password for every migrated account (required for Local)'],
+    ['password=s', 'Initial password for every account that changes provider (required for Local)'],
     ['apply', 'Apply changes to database (default is dry-run)'],
     ['verbose|v', 'Show details for each user'],
     ['help|h', 'Print usage message and exit', {shortcircuit => 1}],
@@ -73,7 +73,7 @@ print 'Found '
   . ' active user accounts with provider '
   . ($any_provider ? '"all"' : "'" . ($from_provider || '<empty/OpenID>') . "'") . "\n";
 
-my ($migrated, $skipped, $conflicts) = (0, 0, 0);
+my ($migrated, $skipped, $unchanged, $conflicts) = (0, 0, 0, 0);
 my @plan;
 my %claimed;
 
@@ -96,6 +96,12 @@ for my $user (@users) {
     if ($new_username eq '') {
         warn 'User ID ' . $user->id . " ('$old_username'): stripped username is empty, skipping\n";
         $skipped++;
+        next;
+    }
+
+    my $provider_changes = ($user->provider // '') ne $to_provider;
+    if (!$provider_changes && $new_username eq $old_username) {
+        $unchanged++;
         next;
     }
 
@@ -122,12 +128,14 @@ for my $user (@users) {
         new_username => $new_username,
         old_provider => $user->provider,
         new_provider => $to_provider,
+        needs_password => $provider_changes || !$user->password,
       };
     $claimed{$new_username} = $user->id;
     $migrated++;
 }
 
 if ($opt->verbose || $is_dry_run) {
+    print "$unchanged account(s) already on '$to_provider' unchanged, skipped\n" if $unchanged;
     for my $item (@plan) {
         print 'User '
           . $item->{user}->id . ": '"
@@ -148,14 +156,15 @@ if (!$is_dry_run) {
         sub {
             for my $item (@plan) {
                 my %attrs = (username => $item->{new_username}, provider => $item->{new_provider});
-                $attrs{password} = hash_password($password) if defined $password;
+                $attrs{password} = hash_password($password) if defined $password && $item->{needs_password};
                 $item->{user}->update(\%attrs);
             }
         });
     print "Successfully migrated $migrated user account(s) to '$to_provider'\n";
 }
 else {
-    print "Dry-run complete: $migrated account(s) ready to migrate, $skipped skipped, $conflicts conflict(s)\n";
+    print "Dry-run complete: $migrated account(s) ready to migrate, $skipped skipped, $unchanged unchanged,"
+      . " $conflicts conflict(s)\n";
 }
 
 exit($conflicts > 0 ? 1 : 0);

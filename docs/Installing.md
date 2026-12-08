@@ -639,15 +639,20 @@ preserve existing user IDs, permissions, API keys, comments, and audit logs.
 Migrating to `Local` requires `--password`: migrated rows carry no password
 otherwise, and neither `script/create_admin` (it refuses once a `Local` admin
 exists) nor the password change form (it needs an existing session) can recover
-them. The option sets the same initial password on every migrated account, so
-ask the users to change it after their first login.
+them. The option sets the same initial password on every migrated account whose
+provider changes or which has no password yet; an account already on the target
+provider is left untouched, and one that the migration renames keeps its own
+password, so no user is locked out behind the shared initial password. Ask the
+users to change it after their first login.
 
 `--from-provider` selects the accounts to migrate and defaults to the empty
 provider name that OpenID accounts carry, so the examples below cover every
 OpenID account; `--from-provider all` selects every active account regardless of
-its current provider. `--to-provider` takes the provider name as stored in the
-database: `Local`, or `oauth2@<name>` for the `provider` of the `[oauth2]`
-section (its `unique_name` for a `custom` provider).
+its current provider and skips accounts already on the target provider unless
+the migration renames them, so repeating a migration changes nothing.
+`--to-provider` takes the provider name as stored in the database: `Local`, or
+`oauth2@<name>` for the `provider` of the `[oauth2]` section (its `unique_name`
+for a `custom` provider).
 
 To test the migration with a dry run:
 

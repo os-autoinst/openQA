@@ -10,7 +10,7 @@ use FindBin '$Bin';
 use lib "$FindBin::Bin/lib", "$FindBin::Bin/../external/os-autoinst-common/lib";
 use OpenQA::Test::TimeLimit '20';
 use OpenQA::Test::Database;
-use OpenQA::WebAPI::Auth::Local qw(verify_password);
+use OpenQA::WebAPI::Auth::Local qw(hash_password verify_password);
 
 my $cmd = "$Bin/../script/openqa-migrate-auth-provider";
 my $schema_name = OpenQA::Test::Database::generate_schema_name;
@@ -121,7 +121,8 @@ subtest 'intra-batch username collision' => sub {
     isnt $? >> 8, 0, 'dry-run fails when two accounts resolve to one target username';
     like $dry_run_output, qr/Conflict: target account 'shared'.*multiple users.*\Q$first_id\E and \Q$second_id\E/,
       'intra-batch collision names both user IDs';
-    like $dry_run_output, qr/Dry-run complete: 1 account\(s\) ready to migrate, 1 skipped, 1 conflict\(s\)/,
+    like $dry_run_output,
+      qr/Dry-run complete: 1 account\(s\) ready to migrate, 1 skipped, 0 unchanged, 1 conflict\(s\)/,
       'dry-run reports the collision as a conflict instead of a ready account';
 
     my $apply_output
@@ -156,6 +157,39 @@ subtest 'empty username after stripping' => sub {
     is $users->find($empty_id)->provider, '', 'empty-username provider left unchanged';
 };
 
+subtest 'accounts already on the target provider keep their password' => sub {
+    my $users = $schema->resultset('Users');
+
+    local $ENV{OPENQA_DATABASE} = 'test';
+    local $ENV{OPENQA_DATABASE_SEARCH_PATH} = $schema_name;
+
+    my $renamed
+      = $users->create_user('steady-local', provider => 'Local', password => hash_password('kept-password-1'));
+    my $passwordless = $users->create_user('steady-nopassword', provider => 'Local');
+    my $untouched
+      = $users->create_user('keep-local', provider => 'Local', password => hash_password('kept-password-2'));
+    my ($renamed_id, $passwordless_id, $untouched_id) = ($renamed->id, $passwordless->id, $untouched->id);
+
+    my $apply_output
+      = qx{"$cmd" --from-provider "Local" --to-provider "Local" --strip-prefix "^steady-" --password "initial-password-1" --apply 2>&1};
+    is $? >> 8, 0, 'apply succeeds while reusing existing passwords';
+    like $apply_output, qr/Successfully migrated 2 user account\(s\) to 'Local'/,
+      'only the renamed accounts count as migrated';
+
+    my $renamed_migrated = $users->find($renamed_id);
+    is $renamed_migrated->username, 'local', 'renamed account carries its new username';
+    ok verify_password('kept-password-1', $renamed_migrated->password), 'renamed account keeps its password';
+
+    my $passwordless_migrated = $users->find($passwordless_id);
+    is $passwordless_migrated->username, 'nopassword', 'account without a password is renamed';
+    ok verify_password('initial-password-1', $passwordless_migrated->password),
+      'account without a password receives the initial password';
+
+    my $untouched_after = $users->find($untouched_id);
+    is $untouched_after->username, 'keep-local', 'account already on the target provider keeps its username';
+    ok verify_password('kept-password-2', $untouched_after->password), 'unchanged account keeps its password';
+};
+
 subtest 'from-provider all selects users of every provider' => sub {
     my $users = $schema->resultset('Users');
 
@@ -169,7 +203,10 @@ subtest 'from-provider all selects users of every provider' => sub {
     is $? >> 8, 0, 'dry-run succeeds with the all sentinel';
     like $all_output, qr/with provider "all"/, 'output names the all sentinel';
     like $all_output, qr/'sentinel-openid' \(OpenID\)/, 'empty provider is shown as OpenID';
-    like $all_output, qr/'sentinel-oauth2' \(oauth2\@example\)/, 'OAuth2 provider is shown by name';
+    like $all_output, qr/1 account\(s\) already on 'oauth2\@example' unchanged, skipped/,
+      'account already on the target provider is reported as unchanged';
+    unlike $all_output, qr/'sentinel-oauth2' \(oauth2\@example\) ->/,
+      'account already on the target provider is not scheduled for migration';
 
     my $filtered_output = qx{"$cmd" --from-provider "oauth2\@example" --to-provider "Local" 2>&1};
     unlike $filtered_output, qr/sentinel-openid/, 'an explicit provider excludes other providers';
