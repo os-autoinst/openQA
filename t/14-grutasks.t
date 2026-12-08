@@ -549,6 +549,18 @@ subtest 'archiving and labeling jobs to be considered important' => sub {
 
     # assume job was finished 22 days ago and logs are present to test cleanup of archived job
     $job->update({t_created => time2str('%Y-%m-%d %H:%M:%S', time - ONE_DAY * 22, 'UTC'), logs_present => 1});
+
+    # verify cleanup of archived job is skipped when marker is missing
+    {
+        local $app->config->{archiving}->{archive_marker} = '.test-archive-marker';
+        my $limit_job = run_gru_job($app, 'limit_results_and_logs');
+        ok -e $filename, 'results of archived job preserved when marker is missing';
+        $job->discard_changes;
+        is $job->logs_present, 1, 'logs_present preserved on archived job when marker is missing';
+        like $limit_job->{notes}->{archive_cleanup_skipped}, qr/The archive is not available/,
+          'notes archive cleanup skipped';
+    }
+
     run_gru_job($app, 'limit_results_and_logs');
     ok !-e $filename, 'results of important job cleaned up if exceeding retention period for important jobs';
 
@@ -579,6 +591,22 @@ subtest 'archiving and labeling jobs to be considered important' => sub {
             $job->archive;
             $job->discard_changes;
             ok $job->archived, 'job archived';
+        };
+
+        subtest 'archiving postponed when archive marker is missing' => sub {
+            local $app->config->{archiving}->{archive_marker} = '.test-archive-marker';
+            my $job = $jobs->find(99936);
+            $job->update({archived => 0});
+            throws_ok { $job->archive } qr/Cannot archive job 99936: Archive marker '\.test-archive-marker' not found/,
+              'archive method dies when marker is missing';
+
+            my $id = $minion->enqueue(archive_job_results => [99936]);
+            perform_minion_jobs($minion);
+            my $minion_job = $minion->job($id);
+            is $minion_job->info->{state}, 'inactive', 'minion archiving task postponed';
+            like $minion_job->info->{notes}->{archiving_postponed},
+              qr/Archive marker '\.test-archive-marker' not found/,
+              'minion archiving task notes reason';
         };
 
         subtest 'important jobs are archived upfront while results storage is low' => sub {

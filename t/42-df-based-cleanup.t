@@ -377,6 +377,26 @@ subtest 'archive cleanup skipped if archive not full; result dir cleanup still a
       'not finished as job that could gain disk space is in the archive';
 };
 
+subtest 'archive cleanup skipped if archive marker is missing' => sub {
+    local $app->config->{archiving}->{archive_marker} = '.test-archive-marker';
+    local $app->config->{misc_limits}->{archive_cleanup_min_free_percentage} = 31;
+
+    my @expected_messages = (
+        'Unable to cleanup enough results from results dir',
+        "Archive cleanup skipped: Archive marker '.test-archive-marker' not found. "
+          . "'${\archivedir()}/.test-archive-marker' does not exist.",
+    );
+    my $job = job_log_like qr/
+        Deleting\svideo\sof\sjob\s$unimportant_job_id.*
+        Deleting\sresults\sof\sjob\s$unimportant_job_id.*
+        Deleting\svideo\sof\simportant\sjob\s$new_job_id.*
+    /xs, 'cleanup steps in right order; archived job not deleted when archive marker is missing';
+    is $job->{state}, 'failed', 'job considered failed';
+    is $job->{result}, join("\n", @expected_messages), 'archive cleanup skipped due to missing marker';
+    like $job->{notes}->{archive_cleanup_skipped}, qr/Archive marker '\.test-archive-marker' not found/,
+      'notes archive cleanup skipped';
+};
+
 subtest 'deleted screenshots always accounted to main storage' => sub {
     # setup: assume that only the deletion of screenshots has freed the disk space when deleting archived job
     $app->config->{misc_limits}->{cleanup_min_free_dry_run} = 0;
@@ -669,6 +689,61 @@ subtest 'upfront archiving in limit_results_and_logs' => sub {
         is_deeply \@archived_ids, [], 'no jobs archived after the error';
         is $minion_job->{state}, 'finished', 'cleanup task still finishes';
         like $minion_job->{notes}->{archiving_stopped}, qr/error: mocked condition failure/, 'notes the error';
+        $limit_mock->unmock('_build_important_conditions');
+    };
+
+    subtest 'skips upfront archiving when archive marker is missing' => sub {
+        @archived_ids = ();
+        $jobs->search({id => [$job_important->id, $job_important_2->id]})->update({archived => 0});
+        $storage_data{resultdir()} = {bavail => 15, blocks => 100};
+        $storage_data{archivedir()} = {bavail => 10, blocks => 100};
+        local $archiving->{archive_marker} = '.test-archive-marker';
+
+        my $minion_job;
+        combined_like { $minion_job = run_gru_job($app, limit_results_and_logs => []) }
+        qr/Upfront archiving skipped: Archive marker '\.test-archive-marker' not found/, 'logs missing archive marker';
+        is_deeply \@archived_ids, [], 'no jobs archived when archive marker is missing';
+        is $minion_job->{notes}->{archived_jobs}, 0, 'notes 0 archived jobs';
+        like $minion_job->{notes}->{archiving_stopped}, qr/Archive marker '\.test-archive-marker' not found/,
+          'notes missing archive marker';
+
+        my $marker_path = path(archivedir(), '.test-archive-marker');
+        $marker_path->spurt('ok');
+        my $cleanup_marker = Mojo::Util::scope_guard(sub { unlink $marker_path if -e $marker_path });
+
+        my $df_call_count = 0;
+        $storage_data{resultdir()} = sub { {bavail => $df_call_count++ == 0 ? 15 : 25, blocks => 100} };
+        combined_like { $minion_job = run_gru_job($app, limit_results_and_logs => []) }
+        qr/Archiving important job @{[$job_important->id]}/, 'proceeds with archiving when marker exists';
+        is_deeply \@archived_ids, [$job_important->id], 'job archived when marker is present';
+    };
+
+    subtest 'stops upfront archiving if marker disappears during archiving' => sub {
+        @archived_ids = ();
+        $jobs->search({id => [$job_important->id, $job_important_2->id]})->update({archived => 0});
+        $storage_data{resultdir()} = {bavail => 15, blocks => 100};
+        $storage_data{archivedir()} = {bavail => 10, blocks => 100};
+        local $archiving->{archive_marker} = '.test-archive-marker-disappear';
+
+        my $marker_path = path(archivedir(), '.test-archive-marker-disappear');
+        $marker_path->spurt('ok');
+        my $cleanup_marker = Mojo::Util::scope_guard(sub { unlink $marker_path if -e $marker_path });
+
+        my $transient_archive_mock = Test::MockModule->new('OpenQA::Schema::Result::Jobs');
+        $transient_archive_mock->redefine(
+            archive => sub ($self, @) {
+                push @archived_ids, $self->id;
+                $self->update({archived => 1});
+                unlink $marker_path;
+                return '/path/to/archive/' . $self->id;
+            });
+
+        my $minion_job;
+        combined_like { $minion_job = run_gru_job($app, limit_results_and_logs => []) }
+        qr/Archiving important job @{[$job_important->id]}/, 'archives first job before marker disappears';
+        is_deeply \@archived_ids, [$job_important->id], 'only first job archived before marker disappeared';
+        like $minion_job->{notes}->{archiving_stopped}, qr/Archive marker.*not found/,
+          'stopped because marker disappeared';
     };
 
     $schema->txn_rollback;
