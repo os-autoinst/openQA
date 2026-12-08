@@ -465,7 +465,7 @@ setup-hooks: ## Install pre-commit git hooks
 
 # all additional checks not called by prove
 .PHONY: test-checkstyle-standalone
-test-checkstyle-standalone: test-shellcheck test-yaml test-shfmt test-gitlint test-python test-markdown ## Run all style and static analysis checks
+test-checkstyle-standalone: test-shellcheck test-yaml test-shfmt test-gitlint test-python test-markdown test-docs ## Run all style and static analysis checks
 ifeq ($(CONTAINER_TEST),1)
 test-checkstyle-standalone: test-check-containers
 endif
@@ -515,7 +515,15 @@ test-python: test-python-static-checks test-python-unit ## Run Python static che
 
 .PHONY: test-markdown
 test-markdown: ## Check markdown files for style and consistency
-	@python3 tools/check-markdown.py
+	@python3 tools/check-markdown.py check-source
+
+.PHONY: test-docs
+test-docs: ## Check rendered documentation for broken and ambiguous links
+	@if ! command -v pandoc >/dev/null 2>&1; then \
+		echo "Command 'pandoc' not found, can not check rendered documentation"; \
+	else \
+		tools/generate-docs && python3 tools/check-markdown.py check-rendered --html docs/build/index.html; \
+	fi
 
 .PHONY: test-ruff
 test-ruff: ## Run `ruff format --check` and `ruff check` on Python scripts
