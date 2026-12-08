@@ -37,6 +37,10 @@ aliases:
     path: cover_db
     destination: cover_db
 
+  - &store_docs
+    path: out/docs
+    destination: docs
+
   - &build_autoinst
     name: "Link or build os-autoinst"
     command: |
@@ -216,6 +220,7 @@ jobs:
       - restore_cache: *restore_npm_cache
       - run: *git_token_authentication
       - run: tools/ci/build-docs
+      - store_artifacts: *store_docs
 
   build-docs-nightly:
     <<: *docs-template
