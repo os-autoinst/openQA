@@ -2291,6 +2291,13 @@ sub _compute_result_and_reason ($self, $new_val, $result, $reason, $restart) {
     }
 }
 
+# the class the worker that executed the job advertises, or the requested list when no worker is known
+sub _executing_worker_class ($self, $job_settings) {
+    my $advertised = $self->assigned_worker ? $self->assigned_worker->get_property('WORKER_CLASS') : undef;
+    return $advertised if defined $advertised && $advertised ne '';
+    return $job_settings->{WORKER_CLASS} // '';
+}
+
 sub compute_impact ($self) {
     my $app = eval { OpenQA::App->singleton };
     my $cfg = $app ? ($app->config->{job_impact} // {}) : {};
@@ -2309,7 +2316,7 @@ sub compute_impact ($self) {
     my $factors = OpenQA::JobImpact::resolve_factors(
         config => $cfg,
         by_class => $app->config->{job_impact_by_class} // {},
-        worker_class => $job_settings->{WORKER_CLASS} // '',
+        worker_class => $self->_executing_worker_class($job_settings),
         job_settings => $job_settings,
     );
 

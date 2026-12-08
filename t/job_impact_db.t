@@ -168,4 +168,33 @@ subtest 'recomputing impact updates existing record' => sub {
     cmp_ok $job->impact->seconds, '>=', 199, 'impact duration updated to new elapsed seconds';
 };
 
+subtest 'class factors follow the worker that executed the job' => sub {
+    local OpenQA::App->singleton->config->{job_impact_by_class} = {
+        qemu_a => {slot_base_w => 40},
+        qemu_b => {slot_base_w => 60},
+    };
+
+    my $worker = $workers->create({host => 'impact-class-worker', instance => 1});
+    $worker->set_property(WORKER_CLASS => 'qemu_b');
+    my $job = _create_job({WORKER_CLASS => 'qemu_a,qemu_b'}, 'executing_worker_class');
+    $job->update({assigned_worker_id => $worker->id, t_started => DateTime->now->subtract(seconds => 60)});
+    $job->done(result => PASSED);
+
+    my $impact = $job->discard_changes->impact;
+    ok $impact, 'impact record created for a job executed by a class-specific worker';
+    is $impact->factors->{sources}->{slot_base_w}, 'ini_class:qemu_b',
+      'class factors are resolved from the class the worker advertises';
+    is $impact->factors->{slot_base_w}, 60, 'slot_base_w of the executing worker class is stored';
+
+    my $classless_worker = $workers->create({host => 'impact-classless-worker', instance => 1});
+    my $fallback_job = _create_job({WORKER_CLASS => 'qemu_a,qemu_b'}, 'requested_worker_class_fallback');
+    $fallback_job->update(
+        {assigned_worker_id => $classless_worker->id, t_started => DateTime->now->subtract(seconds => 60)});
+    $fallback_job->done(result => PASSED);
+
+    my $fallback_impact = $fallback_job->discard_changes->impact;
+    is $fallback_impact->factors->{sources}->{slot_base_w}, 'ini_class:qemu_a',
+      'the requested class list stands in while the worker advertises no class';
+};
+
 done_testing;
