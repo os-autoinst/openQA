@@ -21,7 +21,7 @@ subtest 'usage and option validation' => sub {
     is $? >> 8, 0, 'exit code 0 on help';
     like $help_output, qr/--to-provider/, 'help documents to-provider';
     like $help_output, qr/--strip-prefix/, 'help documents strip-prefix';
-    like $help_output, qr/--dry-run|--apply/, 'help documents apply or dry-run';
+    like $help_output, qr/--apply/, 'help documents --apply as the opt-in for a dry run';
 
     my $missing_output = qx{"$cmd" 2>&1};
     isnt $? >> 8, 0, 'fails when required to-provider is missing';
