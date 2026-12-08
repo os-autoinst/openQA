@@ -18,7 +18,7 @@ our @EXPORT_OK = qw(
 sub _is_valid_factor_value ($key, $val) {
     return 0 unless defined $val;
     return 1 if $key eq 'slot_power_w' && $val eq '';
-    if ($key =~ /^(currency|currency_symbol)$/) {
+    if ($key eq 'currency') {
         return 1;
     }
     return looks_like_number($val) && $val >= 0;

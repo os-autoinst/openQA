@@ -71,7 +71,6 @@ commodity server hardware:
 | `pue`                         | `1.5`   | Power Usage Effectiveness of data center infrastructure    |
 | `grid_g_per_kwh`              | `300`   | Grid carbon intensity (g CO₂e/kWh)                         |
 | `currency`                    | `EUR`   | Currency code stored with each impact record               |
-| `currency_symbol`             | `€`     | Display symbol for the configured currency                 |
 | `eur_per_kwh`                 | `0.20`  | Electricity price per kWh (€)                              |
 | `hw_eur_per_slot_hour`        | `0.01`  | Amortized hardware acquisition cost per slot-hour (€)      |
 | `embodied_g_per_slot_hour`    | `1.0`   | Amortized embodied manufacturing emissions (g CO₂e/slot-h) |
@@ -101,9 +100,6 @@ enabled = 1
 
 # Currency code stored with each record (default: EUR)
 currency = EUR
-
-# Display symbol for the currency above (default: €)
-currency_symbol = €
 
 # Electricity price in EUR per kWh
 eur_per_kwh = 0.22
