@@ -642,17 +642,33 @@ exists) nor the password change form (it needs an existing session) can recover
 them. The option sets the same initial password on every migrated account, so
 ask the users to change it after their first login.
 
+`--from-provider` selects the accounts to migrate and defaults to the empty
+provider name that OpenID accounts carry, so the examples below cover every
+OpenID account; `--from-provider all` selects every active account regardless of
+its current provider. `--to-provider` takes the provider name as stored in the
+database: `Local`, or `oauth2@<name>` for the `provider` of the `[oauth2]`
+section (its `unique_name` for a `custom` provider).
+
 To test the migration with a dry run:
 
 ```sh
-script/openqa-migrate-auth-provider --from-provider "" --to-provider "Local" --strip-prefix "^https://www.opensuse.org/openid/user/" --password '<initial-password>'
+script/openqa-migrate-auth-provider --to-provider "Local" --strip-prefix "^https://www.opensuse.org/openid/user/" --password '<initial-password>'
 ```
 
 To apply the changes:
 
 ```sh
-script/openqa-migrate-auth-provider --from-provider "" --to-provider "Local" --strip-prefix "^https://www.opensuse.org/openid/user/" --password '<initial-password>' --apply
+script/openqa-migrate-auth-provider --to-provider "Local" --strip-prefix "^https://www.opensuse.org/openid/user/" --password '<initial-password>' --apply
 ```
+
+A migration to `OAuth2` preserves an account only when its migrated username
+equals the ID that provider reports for it: a login looks the account up by that
+ID, so any other username registers a second account and leaves the migrated one
+unused (or aborts with "Auth provider mismatch" when that username already
+belongs to an account of another provider). For a `custom` provider the ID is
+the configured `id_from` field, so choose `--use-nickname` or `--strip-prefix`
+to produce it; the built-in `github` and `debian_salsa` providers report the
+numeric account ID, which the script cannot derive.
 
 #### OAuth2
 
