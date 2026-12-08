@@ -509,7 +509,10 @@ test-gitlint: ## Run commit message checks using gitlint
 	@command -v gitlint >/dev/null 2>&1 || (echo "Command 'gitlint' not found, can not execute commit message checks. Install with 'python3-gitlint' (openSUSE) or 'pip install gitlint-core'" && false)
 	@BASES=$$(for i in upstream/master upstream/main origin/master origin/main master main; do git rev-parse --verify $$i 2>/dev/null; done ||:); \
 	BASE=$$(git merge-base --independent $$BASES | head -n 1); \
-	gitlint --commits "$$BASE..HEAD"
+	gitlint --commits "$$BASE..HEAD" \
+		-c general.ignore-fixup-commits=false \
+		-c general.ignore-squash-commits=false \
+		-c general.ignore-fixup-amend-commits=false
 
 .PHONY: test-check-containers
 test-check-containers: ## Run static checks for containers
