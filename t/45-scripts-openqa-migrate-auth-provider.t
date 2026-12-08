@@ -156,4 +156,23 @@ subtest 'empty username after stripping' => sub {
     is $users->find($empty_id)->provider, '', 'empty-username provider left unchanged';
 };
 
+subtest 'from-provider all selects users of every provider' => sub {
+    my $users = $schema->resultset('Users');
+
+    local $ENV{OPENQA_DATABASE} = 'test';
+    local $ENV{OPENQA_DATABASE_SEARCH_PATH} = $schema_name;
+
+    $users->create_user('sentinel-openid', provider => '', nickname => 'sentinel-openid');
+    $users->create_user('sentinel-oauth2', provider => 'oauth2@example', nickname => 'sentinel-oauth2');
+
+    my $all_output = qx{"$cmd" --from-provider all --to-provider "oauth2\@example" 2>&1};
+    is $? >> 8, 0, 'dry-run succeeds with the all sentinel';
+    like $all_output, qr/with provider "all"/, 'output names the all sentinel';
+    like $all_output, qr/'sentinel-openid' \(OpenID\)/, 'empty provider is shown as OpenID';
+    like $all_output, qr/'sentinel-oauth2' \(oauth2\@example\)/, 'OAuth2 provider is shown by name';
+
+    my $filtered_output = qx{"$cmd" --from-provider "oauth2\@example" --to-provider "Local" 2>&1};
+    unlike $filtered_output, qr/sentinel-openid/, 'an explicit provider excludes other providers';
+};
+
 done_testing;

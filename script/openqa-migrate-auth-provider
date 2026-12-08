@@ -20,7 +20,7 @@ Migrate user accounts from one authentication provider to another (e.g. from
 legacy OpenID to Local or OAuth2), updating usernames and providers while
 preserving user IDs, roles, API keys, comments, and audit history.
 EOM
-    ['from-provider=s', 'Source provider name (empty string for OpenID)', {default => ''}],
+    ['from-provider=s', 'Source provider name ("all" for any, empty string for OpenID)', {default => ''}],
     ['to-provider=s', 'Target provider name (e.g. "Local", "oauth2@opensuse")', {required => 1}],
     [
         'strip-prefix=s',
@@ -42,6 +42,7 @@ my $schema = OpenQA::Schema::connect_db(deploy => 0, silent => 1, from_script =>
 my $users_rs = $schema->resultset('Users');
 
 my $from_provider = $opt->from_provider;
+my $any_provider = $from_provider eq 'all';
 my $to_provider = $opt->to_provider;
 my $strip_prefix = $opt->strip_prefix;
 my $use_nickname = $opt->use_nickname;
@@ -61,13 +62,16 @@ if ($to_provider eq 'Local') {
     }
 }
 
-my @users = $users_rs->search({provider => $from_provider, deleted_at => undef})->all;
+my @users
+  = $any_provider
+  ? $users_rs->search({deleted_at => undef})->all
+  : $users_rs->search({provider => $from_provider, deleted_at => undef})->all;
 
 print 'Running in ' . ($is_dry_run ? 'DRY-RUN mode (pass --apply to execute)' : 'APPLY mode') . "\n";
 print 'Found '
   . scalar(@users)
-  . " active user accounts with provider '"
-  . ($from_provider || '<empty/OpenID>') . "'\n";
+  . ' active user accounts with provider '
+  . ($any_provider ? '"all"' : "'" . ($from_provider || '<empty/OpenID>') . "'") . "\n";
 
 my ($migrated, $skipped, $conflicts) = (0, 0, 0);
 my @plan;
@@ -116,7 +120,7 @@ for my $user (@users) {
         user => $user,
         old_username => $old_username,
         new_username => $new_username,
-        old_provider => $from_provider,
+        old_provider => $user->provider,
         new_provider => $to_provider,
       };
     $claimed{$new_username} = $user->id;
