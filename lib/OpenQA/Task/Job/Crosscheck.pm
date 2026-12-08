@@ -243,7 +243,7 @@ sub _prefixes ($job, $args) {
             }
             elsif (!$row->archived && $in_archive) {
                 next if $archiving->{$id};
-                ($counter, $why) = (archived_copy => ' has results in the results tree, but the directory is archived');
+                ($counter, $why) = (archived_copy => ' is not archived, but the directory is in the archive tree');
             }
             else {
                 next;

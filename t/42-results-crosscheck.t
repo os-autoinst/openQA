@@ -328,6 +328,18 @@ subtest 'jobs with an archive job in flight are in transition, not mismatching' 
     is $again->{notes}{crosscheck}{archived_copy}, 1, 'the same copy is reported once the archive job is gone';
 };
 
+subtest 'the reported reason names the tree the directory is in' => sub {
+    $app->log->level('debug');
+    combined_like {
+        run_gru_job($app,
+            crosscheck_results_consistency =>
+              [{phase => 'prefixes', prefixes => [{base => resultdir(1), prefix => '00001'}]}]);
+    }
+    qr/job 1013 is not archived, but the directory is in the archive tree/,
+      'the reason of an unarchived copy matches the row and the tree it was found in';
+    $app->log->level('warn');
+};
+
 subtest 'job rows are read page by page' => sub {
     $cache_file_path->spew(encode_json({last_group_id => $gamma->id}));
     my $group = create_group('epsilon', 1);
