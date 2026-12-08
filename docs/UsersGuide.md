@@ -1816,7 +1816,7 @@ Further remarks:
   of [the web UI configuration](GettingStarted.md#webui-configuration). Jobs
   outside of any group use the limits configured in the `[no_group_limits]`
   section of the web UI configuration.
-- The [Auditing](Installing.md#auditing) section explains the cleanup of
+- The [Auditing](Installing.md#auditing---tracking-openqa-changes) section explains the cleanup of
   the audit log.
 
 ### Automatic archiving of old jobs

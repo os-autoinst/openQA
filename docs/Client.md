@@ -350,5 +350,5 @@ Thumbnails are not included by default, but can be added with the
     openqa-cli archive --host http://openqa.example.com --with-thumbnails \
         408 ~/openqa_job_408
 
-See also [Archiving](UsersGuide.md#archiving) for automatic archiving
+See also [Archiving](UsersGuide.md#automatic-archiving-of-old-jobs) for automatic archiving
 of old jobs.

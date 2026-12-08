@@ -533,6 +533,6 @@ openqa-cli api -X POST isos \
 More details on triggering tests can also be found in the
 [Users Guide](UsersGuide.md#usersguide).
 
-## Pitfalls
+## Known pitfalls
 
 Take a look at [Documented Pitfalls](Pitfalls.md#pitfalls).

@@ -218,7 +218,7 @@ you would not need the developer's dependencies, like `Perl::Tidy` and
 `Devel::Cover`. They are recommended as soon as you plan a contribution. For the UI tests you need `perl-Selenium-Remote-Driver` as well as
 `chromedriver` and either `chrome` or `chromium`.
 
-See [Run tests in a container](Contributing.md#run-tests-in-container)
+See [Run tests in a container](Contributing.md#run-tests-within-a-container)
 for a container with all dependencies.
 
 ## Development setup
@@ -233,7 +233,7 @@ Otherwise follow the detailed steps below. This setup is applicable to a
 container environment as well as without.
 
 For developing openQA and os-autoinst itself it makes sense to check out the
-[Git repositories](Contributing.md#repo-urls) and either execute
+[Git repositories](Contributing.md#repository-urls) and either execute
 existing tests or start the daemons manually.
 
 Install the necessary
@@ -753,7 +753,7 @@ openqa-livehandler daemon
 worker --isotovideo "$OPENQA_REPOS/os-autoinst/isotovideo" --instance 1 --verbose --apikey $OPENQA_KEY --apisecret $OPENQA_SECRET
 ```
 
-For running unit tests, see [Conducting tests](Contributing.md#testing).
+For running unit tests, see [Conducting tests](Contributing.md#conducting-tests).
 
 ## Handling of dependencies
 
@@ -796,7 +796,7 @@ as part of openSUSE Tumbleweed.
 
 - The CI of os-autoinst and openQA uses the container made using
   `container/devel:openQA:ci/base/Dockerfile` and further dependencies listed in `tools/ci/ci-packages.txt` (see
-  [CircleCI documentation](Contributing.md#circleci-workflow)).
+  [CircleCI documentation](Contributing.md#run-tests-using-the-circleci-tool)).
 
 - There is an additional check running using OBS to check builds of packages
   against openSUSE Tumbleweed and openSUSE Leap.
