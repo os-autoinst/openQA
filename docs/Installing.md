@@ -2197,8 +2197,10 @@ With the default `Local` method, anyone who can reach `/register` can create an
 account, and an instance without an administrator grants admin and operator
 rights to the first account created, including a self-registered one. On a fresh
 instance create the initial administrator with
-`script/create_admin <user> --password <password>` before exposing it, or block
-`/register` in the web server to prevent self-registration.
+`script/create_admin <user> --password <password>` before exposing it. Blocking
+`/register` in the web server stops self-registration, but it also removes the
+only way to add Local accounts: the admin UI can update and delete users but not
+create them, and `script/create_admin` refuses once a `Local` admin exists.
 
 Note that read-access to most data is possible even without being logged-in.
 So you need to be careful exposing an instance to the public even if
