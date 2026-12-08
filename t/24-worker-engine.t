@@ -301,7 +301,7 @@ subtest '_handle_asset_processed' => sub {
     $module->mock(
         '_link_asset',
         sub ($asset, $pooldir) {
-            return {basename => 'path2', absolute_path => 'some/path2'};
+            return {basename => 'path2', absolute_path => 'some/pool/path2'};
         });
     my $cache_client_mock = _mock_cache_service_client \%fake_status;
     $cache_client_mock->redefine(asset_exists => 1);
@@ -320,6 +320,14 @@ subtest '_handle_asset_processed' => sub {
     OpenQA::Worker::Engines::isotovideo::cache_assets(OpenQA::CacheService::Client->new, @args);
     Mojo::IOLoop->start;
     is $vars->{ISO_1}, 'path2', 'path was correctly set';
+    $vars->{ISO_1} = 'FOO';
+    local $vars->{ABSOLUTE_TEST_CONFIG_PATHS} = 1;
+    OpenQA::Worker::Engines::isotovideo::_handle_asset_processed(
+        OpenQA::CacheService::Client->new,
+        'ISO_1', 'FOO', OpenQA::CacheService::Response::Status->new(data => {}),
+        $vars, 'webuihost', undef
+    );
+    is $vars->{ISO_1}, 'some/pool/path2', 'asset setting points at the pool link with absolute test config paths';
 
     my $asset_uri = 'path2';
     $vars = {};
@@ -339,6 +347,30 @@ subtest '_handle_asset_processed' => sub {
     delete $vars->{UEFI_PFLASH_VARS};
     is OpenQA::Worker::Engines::isotovideo::_handle_asset_processed(@args), undef, 'no error for UEFI_PFLASH_VARS';
     is $vars->{UEFI_PFLASH_VARS}, undef, 'asset URI not set because asset does not exist';
+};
+
+subtest '_link_asset' => sub {
+    my $pooldir = tempdir('poolXXXX', TMPDIR => 1);
+    my $cache = path(tempdir('cacheXXXX', TMPDIR => 1));
+    my $asset = $cache->child('custom_test_123456789abc.pm')->spew('test module');
+    my $result = OpenQA::Worker::Engines::isotovideo::_link_asset($asset, $pooldir);
+    is $result->{basename}, 'custom_test_123456789abc.pm', 'basename returned for the pool link';
+    is $result->{absolute_path}, "$pooldir/custom_test_123456789abc.pm", 'absolute pool path returned';
+    is path($pooldir, 'custom_test_123456789abc.pm')->slurp, 'test module',
+      'asset content available in the pool directory';
+    ok !-l $result->{absolute_path}, 'pool entry is a hardlink, not a symlink';
+    my $cached_inode = (stat $asset)[1];
+    my $pool_inode = (stat $result->{absolute_path})[1];
+    is $pool_inode, $cached_inode, 'pool entry shares the inode with the cached file';
+
+    my $symlink_asset = $cache->child('linked.pm');
+    symlink $asset, $symlink_asset or die "Unable to create symlink $symlink_asset: $!";
+    my $symlink_result = OpenQA::Worker::Engines::isotovideo::_link_asset($symlink_asset, $pooldir);
+    is readlink($symlink_result->{absolute_path}), $symlink_asset->to_string,
+      'pool entry is a symlink to the cached symlink instead of a hardlink';
+
+    unlink $asset;
+    is path($result->{absolute_path})->slurp, 'test module', 'pool entry survives removal of the cached source file';
 };
 
 subtest 'syncing tests' => sub {
@@ -526,6 +558,7 @@ subtest 'behavior with ABSOLUTE_TEST_CONFIG_PATHS=1' => sub {
         is $vars_data->{CASEDIR}, testcasedir('fedora', undef, undef), 'default CASEDIR assigned';
         is $vars_data->{HDD_1}, locate_asset('hdd', 'foo.qcow2'),
           'don\'t symlink asset when using ABSOLUTE_TEST_CONFIG_PATHS=>1';
+        ok !-e "$pool_directory/foo.qcow2", 'no pool link created for the asset with ABSOLUTE_TEST_CONFIG_PATHS';
         is $vars_data->{NEEDLES_DIR}, undef, 'no NEEDLES_DIR assigned';
     };
 
