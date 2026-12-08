@@ -109,6 +109,15 @@ subtest 'factor resolution and precedence levels' => sub {
     is $job_allowed->{sources}->{cpu_w}, 'job', 'source for job override is job';
     is $job_allowed->{sources}->{mem_w}, 'job', 'source for job override is job';
     is $job_allowed->{sources}->{pue}, 'default', 'source for rejected override remains default';
+
+    my $unprefixed = resolve_factors(
+        config => {allow_job_setting_overrides => 1},
+        job_settings => {PUE => 3, CURRENCY => 'USD', JOB_IMPACT_CPU_W => 25},
+    );
+    is $unprefixed->{cpu_w}, 25, 'prefixed job setting still overrides the factor';
+    is $unprefixed->{pue}, 1.5, 'job setting without the JOB_IMPACT_ prefix is not applied as a factor';
+    is $unprefixed->{currency}, 'EUR', 'job setting named like a factor without the prefix is ignored';
+    is $unprefixed->{sources}->{pue}, 'default', 'unprefixed job setting is not recorded as a source';
 };
 
 subtest 'resources parsing and default fallbacks' => sub {
