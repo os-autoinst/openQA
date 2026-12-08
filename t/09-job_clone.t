@@ -172,4 +172,18 @@ subtest 'auto_clone limits' => sub {
     $schema->txn_rollback;
 };
 
+subtest 'incomplete jobs failing due to missing storage are auto-restarted' => sub {
+    $schema->txn_begin;
+    my $storage_reason
+      = 'died: Not enough storage for requested HDDSIZEGB (requested 20 GiB, available keeping 20% free: 14 GiB, '
+      . 'generally available 20 GiB, total 25 GiB)';
+    my $job = $jobs->create({id => 99999, state => DONE, result => NONE, TEST => 'foo'});
+    my $restart = 0;
+    my %new;
+    $job->_compute_result_and_reason(\%new, 'incomplete', $storage_reason, \$restart);
+    is $restart, 1, 'restart true';
+    like $new{reason}, qr{Auto-restarting because.*auto_clone_regex}, '$reason is modified';
+    $schema->txn_rollback;
+};
+
 done_testing();
