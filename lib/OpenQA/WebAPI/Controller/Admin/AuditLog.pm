@@ -39,7 +39,9 @@ sub productlog_ajax ($self) {
     OpenQA::WebAPI::ServerSideDataTable::render_response(
         controller => $self,
         resultset => 'ScheduledProducts',
-        columns => [qw(me.id me.t_created me.status me.settings me.results), @searchable_columns],
+        # the order must mirror the columns of templates/webapi/admin/audit_log/productlog.html.ep
+        # because the DataTables request refers to the client column index
+        columns => [qw(me.id me.t_created triggered_by.nickname me.status), @searchable_columns],
         filter_conds => (@filter_conds ? \@filter_conds : undef),
         additional_params => {prefetch => 'triggered_by', cache => 1},
         prepare_data_function => sub {
