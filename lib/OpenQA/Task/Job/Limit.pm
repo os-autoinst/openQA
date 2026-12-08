@@ -32,7 +32,9 @@ sub _limit ($job, $args = undef) {
     my $ensure_task_retry_on_termination_signal_guard = OpenQA::Task::SignalGuard->new($job);
     my $dry_run = $args->{dry_run};
 
-    # prevent multiple limit_results_and_logs tasks and limit_screenshots_task/archive_job_results to run in parallel
+    # prevent multiple limit_results_and_logs tasks and limit_screenshots_task/archive_job_results to run in parallel;
+    # the cleanup lock comes first because a running cleanup holds 'process_job_results_task' for its whole run, so the
+    # reverse order made the skip below unreachable and a new cleanup retried every minute instead
     my $app = $job->app;
     my $archiving_cfg = $app->config->{archiving};
     my $min_free = $archiving_cfg->{archive_important_jobs_min_free_percentage};
@@ -46,10 +48,10 @@ sub _limit ($job, $args = undef) {
     return $job->fail("Configured archive_max_duration ($max_dur) is not a non-negative number")
       if !looks_like_number($max_dur) || $max_dur < 0;
 
-    return $job->retry({delay => ONE_MINUTE})
-      unless my $process_job_results_guard = $app->minion->guard('process_job_results_task', ONE_DAY);
     return $job->finish('Previous limit_results_and_logs job is still active')
       unless my $limit_results_and_logs_guard = $app->minion->guard('limit_results_and_logs_task', ONE_DAY);
+    return $job->retry({delay => ONE_MINUTE})
+      unless my $process_job_results_guard = $app->minion->guard('process_job_results_task', ONE_DAY);
     return $job->finish('Previous limit_screenshots_task job is still active')
       unless my $limit_screenshots_guard = $app->minion->guard('limit_screenshots_task', ONE_DAY);
 
