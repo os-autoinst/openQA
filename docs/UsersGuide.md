@@ -1894,6 +1894,8 @@ before moving each job's results. It stops immediately if:
 - The time budget for archiving is exhausted (`archive_max_duration`).
 - The free space on the results or archive file system cannot be determined (for
   example when the archive directory does not exist yet).
+- The configured archive marker file (`archive_marker`) does not exist in the
+  archive directory.
 - No further eligible important unarchived jobs are left in final states.
 
 > **NOTE:**
