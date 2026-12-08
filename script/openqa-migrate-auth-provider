@@ -107,10 +107,12 @@ for my $user (@users) {
         next;
     }
 
-    my $conflict = $users_rs->find({username => $new_username, provider => $to_provider});
-    if ($conflict && $conflict->id != $user->id) {
-        warn "Conflict: target account '$new_username' (provider '$to_provider') already exists (User ID: "
-          . $conflict->id . ")\n";
+    my $existing = $users_rs->search({username => $new_username})->first;
+    if ($existing && $existing->id != $user->id) {
+        warn "Conflict: username '$new_username' already belongs to an account with provider '"
+          . ($existing->provider || 'OpenID')
+          . "' (User ID: "
+          . $existing->id . ")\n";
         $conflicts++;
         next;
     }

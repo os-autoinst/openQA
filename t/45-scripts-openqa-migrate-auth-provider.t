@@ -223,4 +223,38 @@ subtest 'from-provider all selects users of every provider' => sub {
     unlike $filtered_output, qr/sentinel-openid/, 'an explicit provider excludes other providers';
 };
 
+subtest 'target username already belongs to another provider' => sub {
+    my $users = $schema->resultset('Users');
+
+    local $ENV{OPENQA_DATABASE} = 'test';
+    local $ENV{OPENQA_DATABASE_SEARCH_PATH} = $schema_name;
+
+    my $existing = $users->create_user('taken-name', provider => 'oauth2@example', email => 'taken@example.com');
+    my $legacy = $users->create_user(
+        'https://www.opensuse.org/openid/user/taken-name',
+        provider => 'legacy-example',
+        email => 'legacy@example.com',
+    );
+
+    my $dry_run_output
+      = qx{"$cmd" --from-provider "legacy-example" --to-provider "Local" --strip-prefix "^https://www.opensuse.org/openid/user/" 2>&1};
+    isnt $? >> 8, 0, 'dry-run reports the conflict through a non-zero exit code';
+    like $dry_run_output,
+      qr/Conflict: username 'taken-name' already belongs to an account with provider 'oauth2\@example'/,
+      'conflict names the provider that already holds the username';
+    like $dry_run_output, qr/0 account\(s\) ready to migrate, 0 skipped, 0 unchanged, 1 conflict\(s\)/,
+      'the colliding account is not scheduled for migration';
+
+    my $apply_output
+      = qx{"$cmd" --from-provider "legacy-example" --to-provider "Local" --strip-prefix "^https://www.opensuse.org/openid/user/" --password "test-password-1" --apply 2>&1};
+    isnt $? >> 8, 0, 'apply aborts on the cross-provider collision';
+    like $apply_output, qr/Aborting migration: 1 conflict\(s\)/, 'apply reports the conflict count';
+
+    is $users->find($existing->id)->provider, 'oauth2@example', 'the account of the other provider is untouched';
+    my $legacy_after = $users->find($legacy->id);
+    is $legacy_after->provider, 'legacy-example', 'the colliding account keeps its provider';
+    is $legacy_after->username, 'https://www.opensuse.org/openid/user/taken-name',
+      'the colliding account keeps its username';
+};
+
 done_testing;
