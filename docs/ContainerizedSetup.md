@@ -297,7 +297,8 @@ Most of these options do **not** apply to the docker-compose setup.
 ### Configuring OpenID provider (deprecated)
 
 Container setups use `Local` authentication by default. If using the deprecated
-OpenID method instead, the OpenID provider can be set by running:
+OpenID method instead, set `method = OpenID` in the `[auth]` section of
+`data/conf/openqa.ini` and then set the provider by running:
 
     podman exec -it openqa_data /scripts/set_openid
 
