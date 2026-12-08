@@ -789,6 +789,24 @@ subtest 'cleanup lock comes before the process lock' => sub {
 
     $archiving = $minion->guard('process_job_results_task', ONE_DAY, {limit => 5});
     ok $archiving, 'archiving job holds the process lock';
+    my $stuck_mock = Test::MockModule->new('Time::HiRes');
+    my $stuck_sleeps = 0;
+    $stuck_mock->redefine(sleep => sub { ++$stuck_sleeps });
+    combined_like { $info = run_gru_job $app, 'limit_results_and_logs' }
+      qr/Gave up after \d+ seconds waiting for running archiving jobs/,
+      'cleanup logged that it gave up waiting for the process lock';
+    $stuck_mock->unmock('sleep');
+    is $info->{state}, 'inactive', 'cleanup retried instead of waiting for a holder that never releases';
+    is $info->{retries}, 1, 'giving up is recorded as a retry';
+    is $stuck_sleeps, OpenQA::Task::Job::Limit::PROCESS_LOCK_WAIT_ATTEMPTS - 1,
+      'the wait stopped after the attempt bound';
+    is $info->{notes}->{archiving_wait_seconds},
+      $stuck_sleeps * OpenQA::Task::Job::Limit::PROCESS_LOCK_WAIT_INTERVAL_SECONDS,
+      'note records the seconds the cleanup waited';
+    undef $archiving;
+
+    $archiving = $minion->guard('process_job_results_task', ONE_DAY, {limit => 5});
+    ok $archiving, 'archiving job holds the process lock';
     my $df_mock = Test::MockModule->new('Filesys::Df', no_auto => 1);
     $df_mock->redefine(df => sub { {bavail => 99, blocks => 100} });
     local $limits->{result_cleanup_max_free_percentage} = 50;

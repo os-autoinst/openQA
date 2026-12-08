@@ -21,12 +21,30 @@ use Feature::Compat::Try;
 # define default parameters for batch processing
 use constant DEFAULT_SCREENSHOTS_PER_BATCH => 200000;
 use constant DEFAULT_BATCHES_PER_MINION_JOB => 450;
+use constant PROCESS_LOCK_WAIT_ATTEMPTS => 60;
+use constant PROCESS_LOCK_WAIT_INTERVAL_SECONDS => 5;
 
 sub register ($self, $app, @args) {
     my $minion = $app->minion;
     $minion->add_task(limit_results_and_logs => \&_limit);
     $minion->add_task(limit_screenshots => \&_limit_screenshots);
     $minion->add_task(ensure_results_below_threshold => \&_ensure_results_below_threshold);
+}
+
+# note: Bounded because a holder that died leaves its row until the ONE_DAY expiry and Minion only purges expired
+#       rows, so waiting without a cap would stall this cleanup and every archiving job retrying on the cleanup lock.
+sub _acquire_process_guard ($app) {
+    my $waited = 0;
+    for my $attempt (1 .. PROCESS_LOCK_WAIT_ATTEMPTS) {
+        my $guard = $app->minion->guard('process_job_results_task', ONE_DAY);
+        return ($guard, $waited) if $guard;
+        last if $attempt == PROCESS_LOCK_WAIT_ATTEMPTS;
+        log_info "Waiting for archiving jobs to release the process lock (attempt $attempt of "
+          . PROCESS_LOCK_WAIT_ATTEMPTS . ')';
+        Time::HiRes::sleep(PROCESS_LOCK_WAIT_INTERVAL_SECONDS);
+        $waited += PROCESS_LOCK_WAIT_INTERVAL_SECONDS;
+    }
+    return (undef, $waited);
 }
 
 sub _limit ($job, $args = undef) {
@@ -77,11 +95,11 @@ sub _limit ($job, $args = undef) {
     # note: Waiting in this run keeps the cleanup lock held, so an archiving job that starts in between takes a slot,
     #       sees the cleanup lock and releases the slot again. A retry released the cleanup lock for the whole delay, so
     #       those jobs kept archiving and every freed slot was taken before the retry saw the process lock free.
-    my $process_job_results_guard = $app->minion->guard('process_job_results_task', ONE_DAY);
-    while (!$process_job_results_guard) {
-        log_info 'Waiting for archiving jobs to release the process lock';
-        Time::HiRes::sleep(ONE_MINUTE);
-        $process_job_results_guard = $app->minion->guard('process_job_results_task', ONE_DAY);
+    my ($process_job_results_guard, $archiving_wait) = _acquire_process_guard($app);
+    $job->note(archiving_wait_seconds => $archiving_wait) if $archiving_wait;
+    unless ($process_job_results_guard) {
+        log_warning "Gave up after $archiving_wait seconds waiting for running archiving jobs";
+        return $job->retry({delay => ONE_MINUTE});
     }
 
     # note: Upfront archiving moves results into the archive dir and removes them from the results dir, so a dry run
