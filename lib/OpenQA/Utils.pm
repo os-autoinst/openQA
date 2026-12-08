@@ -209,7 +209,7 @@ sub archive_marker_error ($app = undef) {
     return undef unless defined $marker && length $marker;
     my $marker_path = File::Spec->file_name_is_absolute($marker) ? path($marker) : path(archivedir(), $marker);
     return undef if -e $marker_path;
-    return "Archive marker '$marker' not found. '$marker_path' does not exist.";
+    return "The archive is not available (marker '$marker_path' does not exist). Try again later.";
 }
 
 sub resultdir ($archived = 0) { ($archived ? archivedir() : prjdir()) . '/testresults' }

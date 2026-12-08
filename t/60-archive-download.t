@@ -328,23 +328,29 @@ subtest 'Accessing archived job files with archive_marker' => sub {
 
     # when marker is missing
     $t->get_ok('/tests/' . $job->id . '/file/test.txt')->status_is(424)
-      ->content_like(qr/Archive marker '\.test-archive-marker' not found/);
+      ->content_like(
+        qr/The archive is not available \(marker '.*\.test-archive-marker' does not exist\)\. Try again later\./);
     $t->get_ok('/tests/' . $job->id . '/images/thumb/thumb.png')->status_is(424)
-      ->content_like(qr/Archive marker '\.test-archive-marker' not found/);
+      ->content_like(
+        qr/The archive is not available \(marker '.*\.test-archive-marker' does not exist\)\. Try again later\./);
     $t->get_ok('/tests/' . $job->id . '/archive')->status_is(424)
-      ->content_like(qr/Archive marker '\.test-archive-marker' not found/);
+      ->content_like(
+        qr/The archive is not available \(marker '.*\.test-archive-marker' does not exist\)\. Try again later\./);
     $t->get_ok('/api/v1/jobs/' . $job->id . '/details')->status_is(424)
-      ->json_like('/error' => qr/Archive marker '\.test-archive-marker' not found/);
+      ->json_like('/error' =>
+          qr/The archive is not available \(marker '.*\.test-archive-marker' does not exist\)\. Try again later\./);
     $t->get_ok('/tests/' . $job->id . '/downloads_ajax')->status_is(200)
-      ->text_like('div.alert', qr/Archive marker '\.test-archive-marker' not found/);
+      ->text_like('div.alert',
+        qr/The archive is not available \(marker '.*\.test-archive-marker' does not exist\)\. Try again later\./);
 
     throws_ok { OpenQA::Archive::create_job_archive($job) }
-    qr/Failed to create archive: Archive marker '\.test-archive-marker' not found/,
+qr/Failed to create archive: The archive is not available \(marker '.*\.test-archive-marker' does not exist\)\. Try again later\./,
       'create_job_archive dies when marker missing for archived job';
 
     my $modules = OpenQA::Utils::read_test_modules($job);
     is_deeply $modules->{modules}, [], 'no modules returned when marker missing';
-    like $modules->{errors}->[0], qr/Archive marker '\.test-archive-marker' not found/,
+    like $modules->{errors}->[0],
+      qr/The archive is not available \(marker '.*\.test-archive-marker' does not exist\)\. Try again later\./,
       'returns error in modules hash when marker missing';
 
     # when marker is present

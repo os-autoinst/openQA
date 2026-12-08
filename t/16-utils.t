@@ -625,7 +625,8 @@ subtest 'archive marker check' => sub {
     my $tmp_dir = tempdir;
     local $ENV{OPENQA_BASEDIR} = $tmp_dir->to_string;
 
-    like archive_marker_error($mock_app), qr/Archive marker '\.openqa-archive' not found/,
+    like archive_marker_error($mock_app),
+      qr/The archive is not available \(marker '.*\.openqa-archive' does not exist\)\. Try again later\./,
       'reports error when marker is missing';
 
     my $marker = path(archivedir(), '.openqa-archive');
@@ -636,7 +637,8 @@ subtest 'archive marker check' => sub {
     # absolute path marker
     my $abs_marker = $tmp_dir->child('custom-marker');
     $config{archiving}->{archive_marker} = $abs_marker->to_string;
-    like archive_marker_error($mock_app), qr/Archive marker '.*custom-marker' not found/,
+    like archive_marker_error($mock_app),
+      qr/The archive is not available \(marker '.*custom-marker' does not exist\)\. Try again later\./,
       'reports error when absolute marker is missing';
     $abs_marker->spurt('ok');
     is archive_marker_error($mock_app), undef, 'no error when absolute marker exists';

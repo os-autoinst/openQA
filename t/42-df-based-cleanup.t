@@ -383,8 +383,7 @@ subtest 'archive cleanup skipped if archive marker is missing' => sub {
 
     my @expected_messages = (
         'Unable to cleanup enough results from results dir',
-        "Archive cleanup skipped: Archive marker '.test-archive-marker' not found. "
-          . "'${\archivedir()}/.test-archive-marker' does not exist.",
+"Archive cleanup skipped: The archive is not available (marker '${\archivedir()}/.test-archive-marker' does not exist). Try again later.",
     );
     my $job = job_log_like qr/
         Deleting\svideo\sof\sjob\s$unimportant_job_id.*
@@ -393,7 +392,8 @@ subtest 'archive cleanup skipped if archive marker is missing' => sub {
     /xs, 'cleanup steps in right order; archived job not deleted when archive marker is missing';
     is $job->{state}, 'failed', 'job considered failed';
     is $job->{result}, join("\n", @expected_messages), 'archive cleanup skipped due to missing marker';
-    like $job->{notes}->{archive_cleanup_skipped}, qr/Archive marker '\.test-archive-marker' not found/,
+    like $job->{notes}->{archive_cleanup_skipped},
+      qr/The archive is not available \(marker '.*\.test-archive-marker' does not exist\)/,
       'notes archive cleanup skipped';
 };
 
@@ -701,10 +701,11 @@ subtest 'upfront archiving in limit_results_and_logs' => sub {
 
         my $minion_job;
         combined_like { $minion_job = run_gru_job($app, limit_results_and_logs => []) }
-        qr/Upfront archiving skipped: Archive marker '\.test-archive-marker' not found/, 'logs missing archive marker';
+        qr/Upfront archiving skipped: The archive is not available/, 'logs missing archive marker';
         is_deeply \@archived_ids, [], 'no jobs archived when archive marker is missing';
         is $minion_job->{notes}->{archived_jobs}, 0, 'notes 0 archived jobs';
-        like $minion_job->{notes}->{archiving_stopped}, qr/Archive marker '\.test-archive-marker' not found/,
+        like $minion_job->{notes}->{archiving_stopped},
+          qr/The archive is not available \(marker '.*\.test-archive-marker' does not exist\)/,
           'notes missing archive marker';
 
         my $marker_path = path(archivedir(), '.test-archive-marker');
@@ -742,7 +743,7 @@ subtest 'upfront archiving in limit_results_and_logs' => sub {
         combined_like { $minion_job = run_gru_job($app, limit_results_and_logs => []) }
         qr/Archiving important job @{[$job_important->id]}/, 'archives first job before marker disappears';
         is_deeply \@archived_ids, [$job_important->id], 'only first job archived before marker disappeared';
-        like $minion_job->{notes}->{archiving_stopped}, qr/Archive marker.*not found/,
+        like $minion_job->{notes}->{archiving_stopped}, qr/The archive is not available/,
           'stopped because marker disappeared';
     };
 
