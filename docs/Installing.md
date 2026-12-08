@@ -613,8 +613,8 @@ is being decommissioned with no replacement for third-party services. Existing
 setups relying on it should migrate to an alternative authentication method
 (such as `OAuth2`).
 
-By default openQA uses OpenID with opensuse.org as OpenID provider.
-OpenID method has its own `openid` section in
+This method defaults to the openSUSE OpenID provider
+(`https://www.opensuse.org/openid/user/`). It has its own `openid` section in
 [the web UI configuration](GettingStarted.md#webui-configuration):
 
 ```ini
