@@ -23,7 +23,9 @@ function setupTemplateEditor() {
       mode: 'ace/mode/yaml',
       maxLines: Infinity,
       tabSize: 2,
-      useSoftTabs: true
+      useSoftTabs: true,
+      // ace's worker files cannot be served separately, see #7847
+      useWorker: false
     });
     editor.session.setUseWrapMode(true);
     document.getElementById('toggle-yaml-guide').onclick = function () {
@@ -140,7 +142,8 @@ function submitTemplateEditor(button) {
         const preview = ace.edit(previewElement, {
           mode: mode,
           readOnly: true,
-          maxLines: Infinity
+          maxLines: Infinity,
+          useWorker: false
         });
         editor.session.setUseWrapMode(true);
         result.append(previewElement);

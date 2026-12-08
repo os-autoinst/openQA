@@ -26,6 +26,7 @@ subtest 'navigation to form' => sub {
     $driver->title_is('openQA: Create example test', 'on page to create example test');
     unlike $driver->find_element('#flash-messages')->get_text, qr/request operator/,
       'no permission warning shown for operator users';
+    ok javascript_console_has_no_warnings_or_errors, 'no JavaScript problems';
 };
 
 subtest 'form is pre-filled' => sub {
