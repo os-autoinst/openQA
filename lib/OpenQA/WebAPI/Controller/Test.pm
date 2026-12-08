@@ -509,6 +509,10 @@ sub live ($self) {
 
 sub downloads ($self) {
     my $job = $self->_stash_job({prefetch => [qw(settings jobs_assets)]}) or return $self->reply->not_found;
+    if ($job->archived && (my $error = archive_marker_error($self->app))) {
+        $self->stash(error => $error, resultfiles => [], ulogs => []);
+        return $self->render('test/downloads');
+    }
     $self->stash(
         $job->result_dir
         ? {resultfiles => $job->test_resultfile_list, ulogs => $job->test_uploadlog_list}

@@ -487,6 +487,9 @@ sub show ($self) {
     return undef
       unless my $job = $self->find_job_or_render_not_found($job_id, $follow ? {prefetch => 'settings'} : {});
     $job = $job->latest_job if $follow;
+    if ($details && $job->archived && (my $error = archive_marker_error($self->app))) {
+        return $self->render(json => {error => $error}, status => 424);
+    }
     my $details_options;
     if ($details) {
         my $validation = $self->validation;

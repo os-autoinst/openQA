@@ -679,6 +679,10 @@ sub _restrict_needles ($details, $mode) {
 sub read_test_modules ($job, $options = {}) {
     return undef unless my $testresultdir = $job->result_dir;
 
+    if ($job->archived && (my $error = archive_marker_error())) {
+        return {modules => [], errors => [$error], has_parser_text_results => 0};
+    }
+
     my $has_parser_text_results = 0;
     my (@modlist, @errors);
     my $modules = $job->modules_with_job_prefetched;
