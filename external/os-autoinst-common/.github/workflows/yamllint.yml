@@ -3,6 +3,8 @@ name: 'YAML-lint'
 
 on: [push, pull_request]
 
+permissions: {}
+
 jobs:
   yaml-lint:
     runs-on: ubuntu-latest
