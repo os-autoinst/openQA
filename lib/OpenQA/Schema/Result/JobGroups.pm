@@ -10,7 +10,7 @@ use OpenQA::JobGroupDefaults;
 use OpenQA::Jobs::Constants;
 use Class::Method::Modifiers;
 use OpenQA::Log qw(log_debug);
-use OpenQA::Utils qw(parse_tags_from_comments regex_match);
+use OpenQA::Utils qw(parse_tags_from_comments regex_match archive_marker_error);
 use Date::Format 'time2str';
 use OpenQA::YAML 'dump_yaml';
 use OpenQA::Constants qw(BUILD_SORT_BY_NAME);
@@ -297,7 +297,12 @@ sub limit_results_and_logs ($self, $preserved_important_jobs_out = undef, $dry =
     my $preserved = $config->{archiving}->{archive_preserved_important_jobs} ? $preserved_important_jobs_out : undef;
     my %stats = (jobs_deleted => 0, results_bytes => 0, logs_bytes => 0, screenshots_bytes => 0);
 
-    my $expired_jobs = $self->find_expired_jobs($preserved);
+    my $archive_err = archive_marker_error();
+    my $filter_archived = sub ($jobs) {
+        return $archive_err ? [grep { !$_->archived } @$jobs] : $jobs;
+    };
+
+    my $expired_jobs = $filter_archived->($self->find_expired_jobs($preserved));
     $stats{jobs_deleted} = $dry ? scalar @$expired_jobs : grep { $_->delete } @$expired_jobs;
     # note: a regular run deletes these jobs and with them their result directory in this first pass, so the following
     #       passes never see them; a dry run keeps them, so skip them there to report the same bytes as a regular run.
@@ -308,7 +313,7 @@ sub limit_results_and_logs ($self, $preserved_important_jobs_out = undef, $dry =
     #       candidate linking it; a dry run keeps the links, so pass the already processed candidates to match that.
     #       The first pass removes its jobs with their screenshot links via cascading deletion, hence start with those.
     my @results_processed = keys %deleted_in_first_pass;
-    for my $job (@{$self->find_jobs_with_expired_results($preserved)}) {
+    for my $job (@{$filter_archived->($self->find_jobs_with_expired_results($preserved))}) {
         next if $deleted_in_first_pass{$job->id};
         my ($results_bytes, $screenshots_bytes) = $job->delete_results($dry, \@results_processed);
         $stats{results_bytes} += $results_bytes;
@@ -319,7 +324,7 @@ sub limit_results_and_logs ($self, $preserved_important_jobs_out = undef, $dry =
 
     # note: delete_results clears logs_present so a regular run drops these jobs from the logs candidates;
     #       a dry run keeps the flag, so skip them here to report the same bytes as a regular run.
-    my $jobs_with_expired_logs = $self->find_jobs_with_expired_logs($preserved);
+    my $jobs_with_expired_logs = $filter_archived->($self->find_jobs_with_expired_logs($preserved));
     for my $job (@$jobs_with_expired_logs) {
         next if $results_cleaned{$job->id} || $deleted_in_first_pass{$job->id};
         $stats{logs_bytes} += ($job->delete_logs($dry) // 0);

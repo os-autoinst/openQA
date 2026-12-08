@@ -8,7 +8,7 @@ use Fcntl;
 use OpenQA::Constants qw(WORKER_COMMAND_ABORT WORKER_COMMAND_CANCEL);
 use OpenQA::Log qw(log_trace log_debug log_info log_warning log_error redact_settings);
 use OpenQA::Utils (
-    qw(create_git_clone_list parse_assets_from_settings locate_asset),
+    qw(create_git_clone_list parse_assets_from_settings locate_asset archive_marker_error),
     qw(resultdir assetdir temp_chunk_folder_name read_test_modules find_bugref random_string effective_distri),
     qw(needledir testcasedir git_commit_url find_video_files)
 );
@@ -255,6 +255,10 @@ sub is_final ($self) { OpenQA::Jobs::Constants::meta_state($self->state) eq Open
 
 sub archive ($self, $signal_guard = undef) {
     return undef if $self->archived || !$self->is_final;
+
+    if (my $marker_error = archive_marker_error()) {
+        die "Cannot archive job @{[$self->id]}: $marker_error";
+    }
 
     # flag jobs without results as archived and return early
     my $normal_result_dir = $self->result_dir;

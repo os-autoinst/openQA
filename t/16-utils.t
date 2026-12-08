@@ -22,7 +22,7 @@ sub exit_code (&) {
 use FindBin;
 use lib "$FindBin::Bin/lib", "$FindBin::Bin/../external/os-autoinst-common/lib";
 use OpenQA::Utils (
-    qw(:DEFAULT prjdir sharedir resultdir assetdir imagesdir base_host random_string random_hex),
+    qw(:DEFAULT prjdir sharedir archivedir resultdir assetdir imagesdir base_host random_string random_hex),
     qw(download_rate download_speed usleep_backoff temp_chunk_folder_name map_error_to_avg)
 );
 use OpenQA::SignalBlocker;
@@ -638,6 +638,34 @@ subtest 'restrict needle candidates' => sub {
 
     OpenQA::Utils::_restrict_needles(\@steps, 'none');
     ok !exists $steps[0]{needles}, 'needles removed in none mode';
+};
+
+subtest 'archive marker check' => sub {
+    my $mock_app = Test::MockObject->new;
+    my %config = (archiving => {});
+    $mock_app->mock(config => sub { \%config });
+
+    is archive_marker_error($mock_app), undef, 'no error when marker is not configured';
+
+    $config{archiving}->{archive_marker} = '.openqa-archive';
+    my $tmp_dir = tempdir;
+    local $ENV{OPENQA_BASEDIR} = $tmp_dir->to_string;
+
+    like archive_marker_error($mock_app), qr/Archive marker '\.openqa-archive' not found/,
+      'reports error when marker is missing';
+
+    my $marker = path(archivedir(), '.openqa-archive');
+    path(archivedir())->make_path;
+    $marker->spurt('ok');
+    is archive_marker_error($mock_app), undef, 'no error when marker exists';
+
+    # absolute path marker
+    my $abs_marker = $tmp_dir->child('custom-marker');
+    $config{archiving}->{archive_marker} = $abs_marker->to_string;
+    like archive_marker_error($mock_app), qr/Archive marker '.*custom-marker' not found/,
+      'reports error when absolute marker is missing';
+    $abs_marker->spurt('ok');
+    is archive_marker_error($mock_app), undef, 'no error when absolute marker exists';
 };
 
 done_testing;

@@ -5,6 +5,8 @@ package OpenQA::Task::Job::ArchiveResults;
 use Mojo::Base 'Mojolicious::Plugin', -signatures;
 
 use Time::Seconds;
+use OpenQA::Log 'log_info';
+use OpenQA::Utils 'archive_marker_error';
 
 sub register ($self, $app, @args) {
     $app->minion->add_task(archive_job_results => \&_archive_results);
@@ -28,6 +30,11 @@ sub _archive_results ($minion_job, @args) {
 
     my $openqa_job = $app->schema->resultset('Jobs')->find($openqa_job_id);
     return $minion_job->finish("Job $openqa_job_id does not exist.") unless $openqa_job;
+    if (my $marker_error = archive_marker_error($app)) {
+        log_info "Postponing archiving of job $openqa_job_id: $marker_error";
+        $minion_job->note(archiving_postponed => $marker_error);
+        return $minion_job->retry({delay => ONE_MINUTE});
+    }
     $minion_job->note(archived_path => $openqa_job->archive($ensure_task_retry_on_termination_signal_guard));
 }
 
