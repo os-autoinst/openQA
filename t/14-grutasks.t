@@ -933,11 +933,12 @@ subtest 'download assets with correct permissions' => sub {
 
     my $repo_dest = "$cwd/t/data/openqa/share/factory/repo/newrepo";
     my $repo_source = "http://$local_domain/repo/newrepo";
-    subtest 'successful repo download with correct directory permissions' => sub {
+    subtest 'successful repo download fixes restrictive directory permissions' => sub {
         my $mock = Test::MockModule->new('OpenQA::Downloader');
         $mock->redefine(
             download => sub ($self, $url, $target, $options) {
                 path($target)->make_path;
+                chmod 0700, $target;
                 $options->{on_success}->();
                 return undef;
             });

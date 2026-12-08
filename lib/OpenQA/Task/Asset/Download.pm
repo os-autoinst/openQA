@@ -85,7 +85,9 @@ sub _download ($job, $url, $assetpaths, $do_extract) {
         extract => $do_extract,
         is_repo => $is_repo,
         on_success => sub {
-            -d $assetpath ? chmod 0755, $assetpath : chmod 0644, $assetpath;
+            # only repository directories need a fixed mode (traversable/readable by the test code);
+            # file downloads keep the configurable DOWNLOAD_PERMISSION applied by OpenQA::Downloader
+            chmod 0755, $assetpath if $is_repo;
             $ctx->debug(qq{Download of "$assetpath" successful});
         }
     };
