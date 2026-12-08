@@ -71,6 +71,16 @@ sub _download_repo ($self, $url, $target, $options) {
 
     my $url_obj = Mojo::URL->new($url);
     my $scheme = $url_obj->scheme // '';
+
+    # credentials directories left behind by runs killed before cleanup (SIGKILL, or the exit path
+    # of SignalGuard) must not outlive the download; sweep those whose worker process is gone while
+    # keeping the directories of concurrent downloads alive
+    my $tmpdir = path($self->tmpdir);
+    for my $stale ($tmpdir->list({dir => 1, hidden => 1})->each) {
+        next unless $stale->basename =~ /^\.credentials_(\d+)_\d+$/;
+        next if -e "/proc/$1";
+        $self->_remove_tree($stale);
+    }
     # report configuration errors with a non-retryable code so download() does not retry them
     if ($scheme !~ /^(?:rsync|https?|ftp)$/) {
         return (HTTP_BAD_REQUEST, qq{Unsupported URL scheme "$scheme" for repository download});
@@ -90,45 +100,49 @@ sub _download_repo ($self, $url, $target, $options) {
     # /proc/<pid>/cmdline and which is logged by run_cmd_with_log_return_error; wget reads them from
     # $HOME/.netrc, so wget gets a temporary home directory to keep them per-host scoped
     my ($user, $password) = split /:/, ($url_obj->userinfo // ''), 2;
-    my $credentials_dir;
-    my $credentials_file;
-    if (defined $password && length $password) {
-        $credentials_dir = path($self->tmpdir, ".credentials_${$}_" . int rand 1_000_000);
-        $credentials_dir->make_path({mode => 0700});
-        $credentials_file = $credentials_dir->child($scheme eq 'rsync' ? 'password' : '.netrc');
-        $credentials_file->spew(
-              $scheme eq 'rsync'
-            ? $password
-            : 'machine ' . $url_obj->host . ' login ' . ($user // '') . " password $password\n"
-        );
-        chmod 0600, $credentials_file;
+    my ($credentials_dir, $credentials_file, $res);
+    try {
+        if (defined $password && length $password) {
+            $credentials_dir = path($self->tmpdir, ".credentials_${$}_" . int rand 1_000_000);
+            $credentials_dir->make_path({mode => 0700});
+            $credentials_file = $credentials_dir->child($scheme eq 'rsync' ? 'password' : '.netrc');
+            $credentials_file->spew(
+                  $scheme eq 'rsync'
+                ? $password
+                : 'machine ' . $url_obj->host . ' login ' . ($user // '') . " password $password\n"
+            );
+            chmod 0600, $credentials_file;
+        }
+        if ($scheme eq 'rsync') {
+            my $rsync_url = $url_obj->clone->userinfo($user)->to_unsafe_string;
+            $rsync_url =~ s{([^/])$}{$1/};
+            my @cmd = (
+                qw(rsync -avH --delete),
+                ($credentials_file ? "--password-file=$credentials_file" : ()),
+                $rsync_url, $tmp_target->to_string . '/'
+            );
+            $res = OpenQA::Utils::run_cmd_with_log_return_error(\@cmd);
+        }
+        else {
+            my $http_url = $url_obj->clone->userinfo(undef)->to_string;
+            $http_url =~ s{([^/])$}{$1/};
+            my $cut_dirs = scalar @{$url_obj->path->parts};
+            my @cmd = (
+                qw(wget --mirror --no-parent --no-host-directories),
+                ($credentials_file ? '--netrc' : ()),
+                "--cut-dirs=$cut_dirs", qw(--reject index.html* --directory-prefix),
+                $tmp_target->to_string, $http_url
+            );
+            local $ENV{HOME} = $credentials_dir->to_string if $credentials_dir;
+            $res = OpenQA::Utils::run_cmd_with_log_return_error(\@cmd);
+        }
     }
-
-    my $res;
-    if ($scheme eq 'rsync') {
-        my $rsync_url = $url_obj->clone->userinfo($user)->to_unsafe_string;
-        $rsync_url =~ s{([^/])$}{$1/};
-        my @cmd = (
-            qw(rsync -avH --delete),
-            ($credentials_file ? "--password-file=$credentials_file" : ()),
-            $rsync_url, $tmp_target->to_string . '/'
-        );
-        $res = OpenQA::Utils::run_cmd_with_log_return_error(\@cmd);
+    catch ($e) {
+        # remove the credentials on every exit path so the password never outlives the download
+        $self->_remove_tree($credentials_dir) if $credentials_dir;
+        return (undef, "Repository download failed: $e");
     }
-    else {
-        my $http_url = $url_obj->clone->userinfo(undef)->to_string;
-        $http_url =~ s{([^/])$}{$1/};
-        my $cut_dirs = scalar @{$url_obj->path->parts};
-        my @cmd = (
-            qw(wget --mirror --no-parent --no-host-directories),
-            ($credentials_file ? '--netrc' : ()),
-            "--cut-dirs=$cut_dirs", qw(--reject index.html* --directory-prefix),
-            $tmp_target->to_string, $http_url
-        );
-        local $ENV{HOME} = $credentials_dir->to_string if $credentials_dir;
-        $res = OpenQA::Utils::run_cmd_with_log_return_error(\@cmd);
-    }
-    $credentials_dir->remove_tree if $credentials_dir;
+    $self->_remove_tree($credentials_dir) if $credentials_dir;
 
     if ($res->{status}) {
         # never replace an already-downloaded repo with an empty result (repo cleared on OBS);
