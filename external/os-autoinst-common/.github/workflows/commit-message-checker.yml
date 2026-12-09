@@ -8,6 +8,8 @@ on:
       # we must not fix commit messages when they already reached master
       - '!master'
 
+permissions: {}
+
 jobs:
   check-commit-message:
     permissions:

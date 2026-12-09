@@ -3,6 +3,8 @@ name: 'Perl static checks'
 
 on: [push, pull_request]
 
+permissions: {}
+
 jobs:
   perl-lint-checks:
     permissions:

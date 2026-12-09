@@ -3,6 +3,8 @@ name: 'Perl author tests'
 
 on: [push, pull_request]
 
+permissions: {}
+
 jobs:
   perl-author-tests:
     permissions:
