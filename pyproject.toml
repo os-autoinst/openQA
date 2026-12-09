@@ -3,7 +3,7 @@ name = "openQA"
 dynamic = ["version"]
 description = "Framework for automated system-level testing (web-frontend, scheduler and tools)"
 readme = "README.md"
-requires-python = ">=3.6"
+requires-python = ">=3.12"
 license = "GPL-2-or-later"
 authors = [
     { name = "SUSE LLC" },
@@ -20,12 +20,16 @@ Homepage = "https://open.qa"
 
 [dependency-groups]
 dev = [
+    "pytest",
+    "pytest-cov",
+    "pytest-mock",
     "ruff",
     "vulture",
-    "ty>=0.0.21",
+    "ty>=0.0.4",
 ]
 
 [tool.coverage.run]
+source = ["script", "tools"]
 branch = true
 
 [tool.coverage.report]
@@ -37,14 +41,13 @@ skip_covered = true
 addopts = "-p no:anyio -p no:doctest -p no:pastebin -p no:nose"
 testpaths = ["tests"]
 python_files = "test_*.py"
-markers = ["qem_behavior(mode): configure the fake_qem fixture behavior"]
 
 [tool.setuptools]
 include-package-data = true
 zip-safe = false
 
-[tool.setuptools.packages]
-find = {}
+[tool.setuptools.packages.find]
+exclude = ["tests*"]
 
 [tool.ruff]
 line-length = 120
@@ -58,7 +61,7 @@ preview = true
 # PL: Pylint
 extend-select =[
     "E", "F", "D", "Q", "PL",
-    "debugger", # https://docs.astral.sh/ruff/rules/#flake8-debugger-t10
+    "T10", # https://docs.astral.sh/ruff/rules/#flake8-debugger-t10
     "T2", # https://docs.astral.sh/ruff/rules/#flake8-print-t20
     "TD", # https://docs.astral.sh/ruff/rules/#flake8-todos-td
     "W",
@@ -67,7 +70,6 @@ extend-select =[
     "B",
     "SIM",
     "C4",
-    "T10",
     "FIX",
     "ISC",
     "ICN",
@@ -118,20 +120,40 @@ extend-select =[
 ]
 
 ignore = [
-    "incorrect-blank-line-before-class",
-    "len-test",
-    "multi-line-summary-second-line",
-    "too-many-public-methods",
-    "docstring-missing-returns",
-    "docstring-missing-exception",
-    "missing-trailing-comma",
+    # Rule codes instead of names: rule names (e.g. `too-many-public-methods`) were only
+    # introduced with `python3-ruff` 0.16, and `style_check_requires` has to keep accepting the
+    # 0.11.13 that Leap 16.0 ships.
+    "D203", # incorrect-blank-line-before-class
+    "PLC1802", # len-test
+    "D213", # multi-line-summary-second-line
+    "PLR0904", # too-many-public-methods
+    "DOC201", # docstring-missing-returns
+    "DOC501", # docstring-missing-exception
+    "COM812", # missing-trailing-comma
 ]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 9
 
 [tool.ruff.lint.per-file-ignores]
-"tests/*" = ["magic-value-comparison", "any-type", "too-many-arguments", "assert", "hardcoded-password-string", "hardcoded-password-func-arg", "too-many-positional-arguments", "undocumented-public-function"]
+# File-scoped and `# noqa`-free on purpose: `script/openqa-label-all` shells out to `openqa-cli` with
+# fixed argument lists, so it needs `subprocess` (S404, S603) and its module-level CLI state
+# (PLW0603). Line-scoped `ruff: ignore[...]` comments cannot be used because `python3-ruff` >= 0.16
+# (RUF105, preview) rejects `noqa` while the 0.11.13 of Leap 16.0 rejects rule names.
+"script/openqa-label-all" = ["S404", "S603", "PLW0603"]
+"tests/*" = [
+    "PLR2004", # magic-value-comparison
+    "ANN401", # any-type
+    "PLR0913", # too-many-arguments
+    "S101", # assert
+    "S105", # hardcoded-password-string
+    "S106", # hardcoded-password-func-arg
+    "PLR0917", # too-many-positional-arguments
+    "D103", # undocumented-public-function
+    "SLF001", # private-member-access
+    "S404", # suspicious-subprocess-import: tests drive `make` and scripts
+    "S603", # subprocess-without-shell-equals-true
+]
 
 [tool.ruff.format]
 # Enable reformatting of code snippets in docstrings.
