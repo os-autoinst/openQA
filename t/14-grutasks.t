@@ -569,6 +569,15 @@ subtest 'archiving and labeling jobs to be considered important' => sub {
         $job->update({t_created => time2str('%Y-%m-%d %H:%M:%S', time - ONE_DAY * 55, 'UTC'), logs_present => 0});
         $job->group->update({keep_results_in_days => 50, keep_important_results_in_days => 0});
         $job->comments->create({text => 'label:linked from test.domain', user_id => $user->id});
+
+        # verify no archiving job is enqueued while marker is missing
+        {
+            local $app->config->{archiving}->{archive_marker} = '.test-archive-marker';
+            run_gru_job($app, 'limit_results_and_logs');
+            is $minion->jobs({tasks => ['archive_job_results']})->total, 1,
+              'no archiving job enqueued while archive marker is missing';
+        }
+
         run_gru_job($app, 'limit_results_and_logs');
         perform_minion_jobs($minion);
         my $minion_jobs = $minion->jobs({tasks => ['archive_job_results']});

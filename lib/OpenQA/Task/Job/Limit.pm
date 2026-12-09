@@ -170,7 +170,7 @@ sub _limit ($job, $args = undef) {
         $cleanup_stats{$_} += $stats->{$_} for keys %$stats;
 
         # archive openQA jobs that were preserved because they are important
-        if (!$dry_run) {
+        if (!$dry_run && !archive_marker_error($app)) {
             $gru->enqueue(archive_job_results => [$_->id], \%options) for @preserved_important_jobs;
         }
 
