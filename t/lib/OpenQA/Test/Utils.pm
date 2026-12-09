@@ -157,11 +157,23 @@ sub fake_asset_server () {
               if $filename =~ /sle-12-SP3-x86_64-0368-500/;
             return $c->render(status => 503, text => 'Move along, nothing to see here')
               if $filename =~ /sle-12-SP3-x86_64-0368-503/;
+            return $c->render(status => 507, text => 'Move along, nothing to see here')
+              if $filename =~ /sle-12-SP3-x86_64-0368-507/;
 
             if ($filename =~ /sle-12-SP3-x86_64-0368-589/) {
                 $c->res->headers->content_length(10);
                 $c->res->headers->content_type('text/plain');
                 $c->res->body('Six!!!');
+                return $c->rendered(200);
+            }
+
+            # HEAD responses without a size the downloader could check its space against
+            if (my ($quirk) = ($filename =~ /sle-12-SP3-x86_64-0368-200_(no_head|no_content_length)\@/)) {
+                my $is_head = $c->req->method eq 'HEAD';
+                return $c->render(status => 405, text => 'HEAD is not supported') if $is_head && $quirk eq 'no_head';
+                $c->res->headers->header('Transfer-Encoding' => 'chunked') if $is_head;
+                $c->res->headers->content_type('text/plain');
+                $c->res->body($is_head ? '' : "\0" x 1024);
                 return $c->rendered(200);
             }
 
