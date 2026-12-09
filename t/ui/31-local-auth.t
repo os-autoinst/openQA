@@ -41,12 +41,17 @@ sub forge_session_for ($username) {
     $c->req->cookies($cookie);
     $t->app->sessions->load($c);
     $c->session->{user} = $username;
+    $c->session->{user_id} = $schema->resultset('Users')->find({username => $username})->id;
     $t->app->sessions->store($c);
     $cookie->value($c->res->cookie($t->app->sessions->cookie_name)->value);
     return $c->csrf_token;
 }
 
-sub csrf_from ($path) { $t->get_ok($path)->tx->res->dom->at('input[name="csrf_token"]')->attr('value') }
+sub csrf_from_client ($client, $path) {
+    return $client->get_ok($path)->tx->res->dom->at('input[name="csrf_token"]')->attr('value');
+}
+
+sub csrf_from ($path) { csrf_from_client($t, $path) }
 
 subtest 'auth_setup initialization hook' => sub {
     is OpenQA::WebAPI::Auth::Local::auth_setup($t->app), undef,
@@ -686,6 +691,54 @@ subtest 'admin deleting another user account' => sub {
         form => {username => "deleted-user-$target_id", password => 'targetsecret1', csrf_token => csrf_from('/login')})
       ->status_is(403, 'login with anonymized username rejected')
       ->content_is('Invalid username or password', 'authentication failure message');
+};
+
+subtest 'deleted account session does not become valid for a new account of the same name' => sub {
+    my $reused_user = $schema->resultset('Users')->create_user(
+        'reuseduser',
+        provider => 'Local',
+        password => hash_password('reusedpass123'),
+    );
+    my $reused_id = $reused_user->id;
+
+    my $user_client = Test::Mojo->new($t->app);
+    $user_client->post_ok(
+        '/login',
+        form => {
+            username => 'reuseduser',
+            password => 'reusedpass123',
+            csrf_token => csrf_from_client($user_client, '/login')}
+    )->status_is(302, 'login as the account that is about to be deleted succeeds');
+    my $user_action = OpenQA::Test::Case::trim_whitespace(
+        $user_client->get_ok('/tests')->status_is(200)->tx->res->dom->at('#user-action')->all_text);
+    like $user_action, qr/^Logged in as reuseduser/, 'session is active before the deletion';
+
+    $t->post_ok('/login',
+        form => {username => 'firstadmin', password => 'secureadminpass', csrf_token => csrf_from('/login')})
+      ->status_is(302, 'login as admin succeeds');
+    my $admin_csrf = $t->get_ok('/admin/users')->status_is(200, 'admin users page accessible')
+      ->tx->res->dom->at('input[name="csrf_token"]')->attr('value');
+    $t->post_ok("/admin/users/$reused_id/delete", form => {csrf_token => $admin_csrf})
+      ->status_is(302, 'admin delete of the account succeeds');
+
+    $user_action
+      = OpenQA::Test::Case::trim_whitespace(
+        $user_client->get_ok('/tests')->status_is(200, 'request with the session of the deleted account succeeds')
+          ->tx->res->dom->at('#user-action')->all_text);
+    is $user_action, 'Login', 'deletion invalidates the session of the deleted account';
+
+    my $replacement = $schema->resultset('Users')->create_user(
+        'reuseduser',
+        provider => 'Local',
+        password => hash_password('replacementpass'),
+    );
+    isnt $replacement->id, $reused_id, 'replacement account gets a new id';
+
+    $user_action
+      = OpenQA::Test::Case::trim_whitespace(
+        $user_client->get_ok('/tests')->status_is(200, 'request with the stale session succeeds')
+          ->tx->res->dom->at('#user-action')->all_text);
+    is $user_action, 'Login', 'stale session of the deleted account does not authenticate as the replacement account';
 };
 
 subtest 'admin managing local user roles and permissions' => sub {
