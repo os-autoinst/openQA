@@ -163,6 +163,7 @@
 < ../node_modules/anser/lib/index.js
 
 ! test_result.js
+< ../node_modules/diff/dist/diff.js
 < javascripts/test_result.js
 < javascripts/needlediff.js
 < javascripts/running.js
