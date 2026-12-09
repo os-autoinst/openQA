@@ -604,6 +604,7 @@ subtest 'archiving and labeling jobs to be considered important' => sub {
 
         subtest 'archiving postponed when archive marker is missing' => sub {
             local $app->config->{archiving}->{archive_marker} = '.test-archive-marker';
+            local $app->config->{archiving}->{archive_retries} = 2;
             my $job = $jobs->find(99936);
             $job->update({archived => 0});
             throws_ok { $job->archive } qr/Cannot archive job 99936: The archive is not available/,
@@ -616,6 +617,14 @@ subtest 'archiving and labeling jobs to be considered important' => sub {
             like $minion_job->info->{notes}->{archiving_postponed},
               qr/The archive is not available/,
               'minion archiving task notes reason';
+
+            # Force run the delayed job: retry with delay 0 increments retries to 2 (reaching archive_retries)
+            $minion_job->retry({delay => 0});
+            is $minion_job->info->{retries}, 2, 'retry counter incremented to 2';
+            perform_minion_jobs($minion);
+            is $minion_job->info->{state}, 'failed', 'task fails when max retries reached';
+            like $minion_job->info->{result}, qr/Cannot archive job 99936: The archive is not available/,
+              'task reports marker error on final failure';
         };
 
         subtest 'important jobs are archived upfront while results storage is low' => sub {
