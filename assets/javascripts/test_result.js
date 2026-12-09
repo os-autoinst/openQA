@@ -1271,7 +1271,7 @@ function renderInvestigationTab(response) {
 
     const valueElement = document.createElement('td');
 
-    let textLinesRest;
+    let moreContent;
 
     if (type === 'link') {
       const html = document.createElement('a');
@@ -1327,22 +1327,32 @@ function renderInvestigationTab(response) {
             }
           }
         }
+      } else if (/^diff_/.test(key) && typeof value === 'string') {
+        // groups are shown as a whole so a pair of changed lines is never split by "Show more"
+        const groups = diffLineGroups(sortDiffLines(value ? value.split('\n') : []));
+        let shown = 0;
+        let count = 0;
+        while (shown < groups.length && count < DISPLAY_LINE_LIMIT) count += groups[shown++].length;
+        preElement.appendChild(renderDiffGroups(groups.slice(0, shown)));
+        if (shown < groups.length) moreContent = renderDiffGroups(groups.slice(shown));
       } else {
         let textLines = typeof value === 'string' ? value.split('\n') : [value];
+        let textLinesRest;
 
         if (textLines.length > DISPLAY_LINE_LIMIT) {
           textLinesRest = textLines.slice(DISPLAY_LINE_LIMIT, textLines.length);
           textLines = textLines.slice(0, DISPLAY_LINE_LIMIT);
         }
         preElement.appendChild(document.createTextNode(textLines.join('\n')));
+        if (textLinesRest) moreContent = document.createTextNode(textLinesRest.join('\n'));
       }
 
       valueElement.appendChild(preElement);
 
-      if (textLinesRest) {
+      if (moreContent) {
         enable_more = true;
         preElementMore = document.createElement('pre');
-        preElementMore.appendChild(document.createTextNode(textLinesRest.join('\n')));
+        preElementMore.appendChild(moreContent);
       }
       if (enable_more) {
         preElementMore.style = 'display: none';
@@ -1377,6 +1387,110 @@ function renderInvestigationTab(response) {
   }
   tabPanelElement.appendChild(tableElement);
   tabPanelElement.dataset.initialized = true;
+}
+
+// returns the package name or settings key of a diff line, which is the whole line for anything else
+function diffLineKey(line) {
+  const settings = /^[-+]\s*"([^"]+)"/.exec(line);
+  if (settings) return settings[1];
+  const pkg = /^[-+](.+)-[^-]+-[^-]+$/.exec(line);
+  return pkg ? pkg[1] : line;
+}
+
+// sorts diff lines by key with "-" before "+" for the same key
+function sortDiffLines(lines) {
+  const entries = lines.map(line => [diffLineKey(line), line.charAt(0), line]);
+  entries.sort((a, b) => {
+    for (let i = 0; i < 3; i++) {
+      if (a[i] === b[i]) continue;
+      const order = a[i] < b[i] ? -1 : 1;
+      return i === 1 ? -order : order;
+    }
+    return 0;
+  });
+  return entries.map(entry => entry[2]);
+}
+
+function mergeDiffParts(parts) {
+  return parts.reduce((merged, part) => {
+    const last = merged[merged.length - 1];
+    if (last && last[0] === part[0]) last[1] += part[1];
+    else merged.push([...part]);
+    return merged;
+  }, []);
+}
+
+// parts of two similar lines with replaced tokens marked as "changed" and tokens without counterpart as "missing"
+function diffLineParts(oldText, newText) {
+  const components = Diff.diffWordsWithSpace(oldText, newText);
+  const oldParts = [];
+  const newParts = [];
+  let common = 0;
+  components.forEach((part, index) => {
+    if (!part.added && !part.removed) {
+      common += part.value.length;
+      oldParts.push(['', part.value]);
+      newParts.push(['', part.value]);
+      return;
+    }
+    const changed = part.removed
+      ? Boolean(components.slice(index + 1).find(other => !other.removed)?.added)
+      : Boolean(
+          components
+            .slice(0, index)
+            .reverse()
+            .find(other => !other.added)?.removed
+        );
+    (part.removed ? oldParts : newParts).push([changed ? 'changed' : 'missing', part.value]);
+  });
+  if (common * 2 <= Math.max(oldText.length, newText.length)) return null;
+  return [mergeDiffParts(oldParts), mergeDiffParts(newParts)];
+}
+
+// pairs "-" and "+" lines with the same key and similar text, any other line is a group of one
+function diffLineGroups(lines) {
+  const byKey = new Map();
+  lines.forEach(line => {
+    const key = diffLineKey(line);
+    let buckets = byKey.get(key);
+    if (!buckets) byKey.set(key, (buckets = {'-': [], '+': [], '': []}));
+    buckets[/^[-+]/.test(line) ? line.charAt(0) : ''].push(line);
+  });
+  const line = (sign, text) => ({sign, parts: Array.isArray(text) ? text : [['', text]]});
+  const groups = [];
+  for (const buckets of byKey.values()) {
+    buckets[''].forEach(text => groups.push([line('', text)]));
+    while (buckets['-'].length && buckets['+'].length) {
+      const removed = buckets['-'].shift();
+      const added = buckets['+'].shift();
+      const parts = diffLineParts(removed.slice(1), added.slice(1));
+      if (parts) groups.push([line('-', parts[0]), line('+', parts[1])]);
+      else groups.push([line('-', removed.slice(1))], [line('+', added.slice(1))]);
+    }
+    buckets['-'].forEach(text => groups.push([line('-', text.slice(1))]));
+    buckets['+'].forEach(text => groups.push([line('+', text.slice(1))]));
+  }
+  return groups;
+}
+
+function createDiffLine({sign, parts}) {
+  const line = document.createElement('span');
+  line.className = 'diff-line' + (sign === '+' ? ' diff-add' : sign === '-' ? ' diff-del' : '');
+  line.appendChild(document.createTextNode(sign));
+  parts.forEach(([kind, text]) => {
+    if (!kind) return line.appendChild(document.createTextNode(text));
+    const element = document.createElement(kind === 'changed' ? 'b' : 'i');
+    element.className = 'diff-' + kind;
+    element.textContent = text;
+    line.appendChild(element);
+  });
+  return line;
+}
+
+function renderDiffGroups(groups) {
+  const fragment = document.createDocumentFragment();
+  groups.forEach(group => group.forEach(line => fragment.appendChild(createDiffLine(line))));
+  return fragment;
 }
 
 function toggleSign(elem) {

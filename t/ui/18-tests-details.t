@@ -1109,6 +1109,82 @@ subtest 'helper functions of investigation tab' => sub {
     is $html->('Fix foo (#42)', 'https://github.com/o/r/'), 'Fix foo (#42)', 'no link for unexpected URL';
     is $html->('Fix foo (#42)', 'undefined'), 'Fix foo (#42)', 'no link without repository URL';
     is $html->('Fix foo', 'https://github.com/o/r/commit/'), 'Fix foo', 'message without pull request unchanged';
+
+    is_deeply $driver->execute_script(
+        'return sortDiffLines(arguments[0]);',
+        [qw(-b-1-1.x -grub2-2.12-2.1.x +grub2-2.12-1.1.x +a-1-1.x odd)]
+      ),
+      [qw(+a-1-1.x -b-1-1.x -grub2-2.12-2.1.x +grub2-2.12-1.1.x odd)],
+      'sorted by package name, "-" before "+"'
+      or always_explain $driver->execute_script('return sortDiffLines(arguments[0]);',
+        [qw(-b-1-1.x -grub2-2.12-2.1.x +grub2-2.12-1.1.x +a-1-1.x odd)]);
+    is_deeply $driver->execute_script(
+        'return sortDiffLines(arguments[0]);',
+        [q{-   "B" : 1,}, q{+   "B" : 2,}, q{-   "A" : 1,}]
+      ),
+      [q{-   "A" : 1,}, q{-   "B" : 1,}, q{+   "B" : 2,}],
+      'settings sorted by key';
+
+    my $line = sub ($sign, @parts) {
+        {sign => $sign, parts => [map { ref $_ ? $_ : ['', $_] } @parts]}
+    };
+    my $groups = sub (@lines) { $driver->execute_script('return diffLineGroups(arguments[0]);', [@lines]) };
+    is_deeply $groups->('-C-1-1.x', '-D-1-1.x', '+D-2-1.x'),
+      [
+        [$line->('-', 'C-1-1.x')],
+        [$line->('-', 'D-', [changed => '1'], '-1.x'), $line->('+', 'D-', [changed => '2'], '-1.x')]
+      ],
+      'lines are paired by key, an unmatched line before the pair does not shift it'
+      or always_explain $groups->('-C-1-1.x', '-D-1-1.x', '+D-2-1.x');
+    is_deeply $groups->('-a-1-1.x.z', '+a-1-1.x'),
+      [[$line->('-', 'a-1-1.x', [missing => '.z']), $line->('+', 'a-1-1.x')]],
+      'token without counterpart is missing';
+    is_deeply $groups->('-a-1-1.x', '+a-1-1.x.y.z'),
+      [[$line->('-', 'a-1-1.x'), $line->('+', 'a-1-1.x', [missing => '.y.z'])]], 'missing tokens in new line';
+    is_deeply $groups->('-a-1-1', '+a-2-1'),
+      [[$line->('-', 'a-', [changed => '1'], '-1'), $line->('+', 'a-', [changed => '2'], '-1')]],
+      'similar line just above the threshold is paired';
+    is_deeply $groups->('-a-12-1', '+a-34-5'), [[$line->('-', 'a-12-1')], [$line->('+', 'a-34-5')]],
+      'dissimilar line just below the threshold is not paired';
+    is_deeply $groups->('-k-1-1', '-k-2-1', '+k-3-1'),
+      [
+        [$line->('-', 'k-', [changed => '1'], '-1'), $line->('+', 'k-', [changed => '3'], '-1')],
+        [$line->('-', 'k-2-1')]
+      ],
+      'unequal runs of the same key leave the rest unpaired';
+    is_deeply $groups->('plain'), [[$line->('', 'plain')]], 'other lines are a group of one';
+
+    is $driver->execute_script(
+        'const d = document.createElement("div"); d.appendChild(renderDiffGroups(arguments[0])); return d.innerHTML;',
+        [
+            [
+                {sign => '-', parts => [['', 'a-'], ['changed', '40'], ['', '-1.x'], ['missing', '.z']]},
+                {sign => '+', parts => [['', 'a-<b>'], ['changed', '37'], ['', '-1.x']]}
+            ],
+            [{sign => '', parts => [['', 'plain <i>&']]}]]
+      ),
+      '<span class="diff-line diff-del">-a-<b class="diff-changed">40</b>-1.x<i class="diff-missing">.z</i></span>'
+      . '<span class="diff-line diff-add">+a-&lt;b&gt;<b class="diff-changed">37</b>-1.x</span>'
+      . '<span class="diff-line">plain &lt;i&gt;&amp;</span>',
+      'groups rendered as lines with marked tokens and escaped text';
+
+    my $render = sub ($response) {
+        $driver->execute_script(
+            'const el = document.createElement("div"); renderInvestigationTab.call({panelElement: el}, arguments[0]);'
+              . 'const pres = [...el.querySelectorAll("pre")];'
+              . 'return [pres.map(p => p.querySelectorAll(".diff-line").length), el.querySelectorAll("tbody tr").length,'
+              . ' el.querySelectorAll("a").length, pres.map(p => p.textContent)];',
+            $response
+        );
+    };
+    my $diff = join "\n", '-single', (map { ("-p$_-1-1", "+p$_-1-2") } 1 .. 6);
+    my $res = $render->({diff_x => $diff, other => '-x'});
+    is_deeply [@$res[0 .. 2]], [[11, 2, 0], 2, 1],
+      'line limit does not split a pair, "Show more" has the rest, other values stay text'
+      or always_explain $res;
+    $res = $render->({diff_x => "-a-1-1\n+b-1-1", diff_y => 'Diff of packages not available'});
+    is_deeply $res->[3], ['-a-1-1+b-1-1', 'Diff of packages not available'], 'diff lines rendered as marked lines'
+      or always_explain $res;
 };
 
 subtest 'additional investigation notes provided on new failed' => sub {

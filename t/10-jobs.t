@@ -480,6 +480,12 @@ subtest 'carry over, including soft-fails' => sub {
         like $inv->{diff_packages_to_last_good}, qr/^\+python/m, 'diff packages for job is shown';
         is $inv->{test_log}, $fake_git_log, 'test git log is evaluated';
         is $inv->{needles_log}, $fake_git_log, 'needles git log is evaluated';
+        my $global = $t->app->config->{global};
+        {
+            local $global->{job_investigate_ignore} = '';
+            ok $inv = $job->investigate, 'job investigation ok without ignore pattern';
+            like $inv->{diff_to_last_good}, qr/^\+.*BUILD.*669/m, 'empty ignore pattern does not drop all lines';
+        }
         $fake_git_log = '';
         ok $inv = $job->investigate, 'job investigation ok for no test changes';
         is $inv->{test_log}, 'No test changes recorded, test regression unlikely', 'git log with no test changes';
