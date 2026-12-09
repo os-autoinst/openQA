@@ -1725,6 +1725,33 @@ updates and if it does it will upgrade the whole system. This approach is
 independent of `openQA-auto-update` but can be used complementary. The
 configuration is analogous to `openQA-auto-update`.
 
+### PostgreSQL updates
+
+If PostgreSQL runs on the same host, it is recommended to add `plpgsql` to
+`shared_preload_libraries` in the PostgreSQL configuration. Automatic package
+updates may replace the `plpgsql` shared object while the running postmaster
+still executes the old PostgreSQL server binary. Backends forked from that
+postmaster then might fail to load the new library due to potential ABI
+mismatches, breaking statements that use `plpgsql`, for example:
+
+```
+DBD::Pg::st execute failed: ERROR:  could not load library "/usr/lib/postgresql18/lib64/plpgsql.so": /usr/lib/postgresql18/lib64/plpgsql.so: undefined symbol: heap_datum_update_type
+```
+
+This affects Minion's `minion_lock()` function and its notification trigger.
+Preloading `plpgsql` makes newly forked backends inherit the already loaded
+library instead of loading the replaced file. The mismatch is thereby avoided
+until the deferred PostgreSQL restart at the end of the package transaction.
+
+Append `plpgsql` to the existing value of `shared_preload_libraries` in
+`postgresql.conf` or a `conf.d` file, preserving any existing entries:
+
+```ini
+shared_preload_libraries = 'plpgsql'
+```
+
+A PostgreSQL restart is required for the setting to take effect.
+
 ## Migrating from older databases
 
 For older versions of openQA, you can migrate from SQLite to PostgreSQL
