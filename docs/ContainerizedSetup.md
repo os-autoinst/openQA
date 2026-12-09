@@ -298,11 +298,10 @@ Most of these options do **not** apply to the docker-compose setup.
 
 Container setups use `Local` authentication by default. If using the deprecated
 OpenID method instead, set `method = OpenID` in the `[auth]` section of
-`data/conf/openqa.ini` and then set the provider by running:
-
-    podman exec -it openqa_data /scripts/set_openid
-
-and entering the provider's URL.
+`data/conf/openqa.ini` and uncomment the `provider` line in its `[openid]`
+section, replacing the example URL with yours. `podman exec -it openqa_data
+/scripts/set_openid` only rewrites that line once it is uncommented; on a stock
+container it leaves the file unchanged.
 
 ### Adding workers on other hosts
 
