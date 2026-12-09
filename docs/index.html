@@ -630,7 +630,9 @@ padding: 20px;
       up development of tests</a></li>
       <li><a href="#defining-a-custom-test-schedule-or-custom-test-modules" id="toc-defining-a-custom-test-schedule-or-custom-test-modules"><span class="toc-section-number">4.7.4</span> Defining a custom test
       schedule or custom test modules</a></li>
-      <li><a href="#triggering-tests-based-on-an-any-remote-git-refspec-or-open-github-pull-request" id="toc-triggering-tests-based-on-an-any-remote-git-refspec-or-open-github-pull-request"><span class="toc-section-number">4.7.5</span> Triggering tests based on
+      <li><a href="#running-a-custom-test" id="toc-running-a-custom-test"><span class="toc-section-number">4.7.5</span> Running a custom
+      test</a></li>
+      <li><a href="#triggering-tests-based-on-an-any-remote-git-refspec-or-open-github-pull-request" id="toc-triggering-tests-based-on-an-any-remote-git-refspec-or-open-github-pull-request"><span class="toc-section-number">4.7.6</span> Triggering tests based on
       an any remote Git refspec or open GitHub pull request</a></li>
       </ul></li>
       <li><a href="#running-openqa-jobs-as-ci-checks" id="toc-running-openqa-jobs-as-ci-checks"><span class="toc-section-number">4.8</span> Running openQA jobs as CI
@@ -7294,8 +7296,90 @@ test modules which are hard to test locally. The section <a href="#asset-handlin
 assets can be specified. It is important to note that the specified
 asset is only downloaded once. New versions must be supplied as new,
 unambiguous download target file names.</p>
+<h3 data-number="4.7.5" id="running-a-custom-test"><span class="header-section-number">4.7.5</span> Running a custom test</h3>
+<p>Common use cases for running test code quickly, without adding it to
+a test distribution, are trying out test modules, checking a fix or
+running a <em>reproducer</em> provided in a bug report, that is a script
+or a list of commands which trigger the problem.</p>
+<p>Select <em>Create … → Custom test</em> in the navigation bar or
+<em>Run custom test</em> in the actions of a job&#39;s details page. The
+form allows entering the URL of a script or executable which is
+downloaded and executed, shell commands executed before and after, and
+optionally custom test module code in Perl, Python or Lua. The
+<em>Preview</em> button shows the settings of the job to be created and
+the generic test module as a starting point for custom code.</p>
+<p>The test distribution providing the test modules and needles, the
+pre-installed image to boot and further defaults are configured per
+instance in the <code>[custom_test]</code> section of
+<code>openqa.ini</code>. Defaults point to the example test
+distribution; an instance sets the values matching its product,
+e.g.:</p>
+<pre><code>[custom_test]
+casedir = https://example.org/my-tests.git
+needles_dir = https://example.org/my-needles.git
+hdd = my-product.qcow2
+schedule = tests/boot/boot_to_desktop</code></pre>
+<p>A boot test module is needed for most images so that the system is up
+when the custom test starts. <code>console</code> and
+<code>qemucpu</code> depend on the image, e.g. a text-mode image may
+only provide the root shell on <code>root-console</code> and may need
+<code>qemucpu = host</code> instead of the default CPU model. Instead of
+relying on those defaults, a base job can be specified. Its settings and
+assets are inherited, e.g. a job which booted a pre-installed image.
+Publishing, dependency, job group, priority and <code>RETRY</code>
+settings are not inherited unless given explicitly and job done hooks
+are disabled as a failure is usually the expected outcome, so custom
+test jobs do not skew the results of the base job&#39;s group. Pass e.g.
+<code>_GROUP_ID=42</code> to place a job in a group.</p>
+<p>The generic test module is controlled by the following settings:</p>
+<ul>
+<li><code>CUSTOM_TEST_URL</code>: URL of a script or executable which is
+downloaded with <code>curl</code> and executed; its output is uploaded
+as <code>custom_test.log</code></li>
+<li><code>CUSTOM_TEST_PRE_COMMANDS</code>: shell commands, one per line,
+executed before the test, e.g. to install packages</li>
+<li><code>CUSTOM_TEST_POST_COMMANDS</code>: shell commands, one per
+line, executed after the test also when it failed, e.g. to collect logs;
+a tested script that times out aborts the test module before the
+commands run</li>
+<li><code>CUSTOM_TEST_CONSOLE</code>: console to use, defaults to
+<code>user-console</code>; it needs to provide a Bash shell</li>
+<li><code>CUSTOM_TEST_TIMEOUT</code>: timeout in seconds for each
+command, defaults to <code>300</code></li>
+</ul>
+<p>If any configured command or the tested script fails or times out,
+the job fails and the log shows which step failed, e.g.
+<code>custom_test.log</code> for the output of the script. So for a
+reproducer from a bug report a failed job usually means the problem
+reproduces and a passed job means the fix works; a failure to download
+the script is reported as such and is not a reproduced problem. The
+generic test module is written in Python, so workers need Python test
+module support in os-autoinst (<code>Inline::Python</code>).
+Alternatively a test distribution can provide its own generic test
+module via the <code>module</code> setting of the
+<code>[custom_test]</code> config section, e.g.
+<code>module = tests/console/custom_test</code>.</p>
+<p>The same is possible via the API where additional parameters in upper
+case override settings, e.g. to set a job group:</p>
+<pre><code>openqa-cli api --host https://openqa.opensuse.org -X POST custom_tests \
+  CUSTOM_TEST_URL=https://example.org/bsc1234/reproducer.sh \
+  CUSTOM_TEST_POST_COMMANDS=&#39;journalctl -b --no-pager&#39; _GROUP_ID=42</code></pre>
+<p>Use <code>schedule=…</code> to specify boot test modules,
+<code>code=…</code> together with <code>language=perl</code>,
+<code>language=python</code> or <code>language=lua</code> for custom
+test module code and <code>dry_run=1</code> to only show the resulting
+settings. Use <code>job=&lt;id&gt;</code> to base the job on an existing
+job instead of the configured defaults. A generated test module is
+stored as <code>ASSET_&lt;NR&gt;</code> of the job using the mechanism
+described in the previous section, so <code>openqa-clone-job</code> can
+clone such jobs as well. It is served by the instance&#39;s asset download
+route, so do not put credentials or other secrets into custom test
+module code unless assets require authentication. Loading the generated
+module requires the os-autoinst fix from <a href="https://github.com/os-autoinst/os-autoinst/pull/3149">https://github.com/os-autoinst/os-autoinst/pull/3149</a>
+(absolute path for test modules provided as assets), so workers need a
+version containing it.</p>
 <p><a id="triggering_tests_based_on_an_any_remote_git_refspec_or_open_github_pull_request"></a></p>
-<h3 data-number="4.7.5" id="triggering-tests-based-on-an-any-remote-git-refspec-or-open-github-pull-request"><span class="header-section-number">4.7.5</span> Triggering tests based on an
+<h3 data-number="4.7.6" id="triggering-tests-based-on-an-any-remote-git-refspec-or-open-github-pull-request"><span class="header-section-number">4.7.6</span> Triggering tests based on an
 any remote Git refspec or open GitHub pull request</h3>
 <p>openQA also supports to trigger tests using test code from a pull
 request or any branch or Git refspec. That means that code changes that
@@ -7530,8 +7614,8 @@ generated.</p>
 <p>From within a common openQA test distribution, a developer can use
 <code>parse_extra_log</code> to upload a text file that contains a
 supported test output:</p>
-<div class="sourceCode" id="cb237"><pre class="sourceCode perl"><code class="sourceCode perl"><span id="cb237-1"><a href="#cb237-1" aria-hidden="true" tabindex="-1"></a>script_run(<span class="ot">&#39;</span><span class="ss">prove --verbose --formatter=TAP::Formatter::JUnit t/28-logging.t &gt; junit-logging.xml</span><span class="ot">&#39;</span>);</span>
-<span id="cb237-2"><a href="#cb237-2" aria-hidden="true" tabindex="-1"></a>parse_extra_log(<span class="ot">&#39;</span><span class="ss">XUnit</span><span class="ot">&#39;</span>,<span class="ot">&#39;</span><span class="ss">junit-logging.xml</span><span class="ot">&#39;</span>);</span></code></pre></div>
+<div class="sourceCode" id="cb239"><pre class="sourceCode perl"><code class="sourceCode perl"><span id="cb239-1"><a href="#cb239-1" aria-hidden="true" tabindex="-1"></a>script_run(<span class="ot">&#39;</span><span class="ss">prove --verbose --formatter=TAP::Formatter::JUnit t/28-logging.t &gt; junit-logging.xml</span><span class="ot">&#39;</span>);</span>
+<span id="cb239-2"><a href="#cb239-2" aria-hidden="true" tabindex="-1"></a>parse_extra_log(<span class="ot">&#39;</span><span class="ss">XUnit</span><span class="ot">&#39;</span>,<span class="ot">&#39;</span><span class="ss">junit-logging.xml</span><span class="ot">&#39;</span>);</span></code></pre></div>
 <p><a id="parser-formats"></a></p>
 <h2 data-number="5.3" id="available-parser-formats"><span class="header-section-number">5.3</span> Available parser formats</h2>
 <p>Current parser formats:</p>
@@ -7560,44 +7644,44 @@ to be parsed like hash of hashes, array of hashes, they would need to
 subclass <code>OpenQA::Parser::Result</code> or
 <code>OpenQA::Parser::Results</code> respectively.</p>
 <p>As an example, JUnit format can be parsed this way:</p>
-<div class="sourceCode" id="cb238"><pre class="sourceCode perl"><code class="sourceCode perl"><span id="cb238-1"><a href="#cb238-1" aria-hidden="true" tabindex="-1"></a><span class="im">use</span><span class="co"> </span>OpenQA::Parser::Format::JUnit;</span>
-<span id="cb238-2"><a href="#cb238-2" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb238-3"><a href="#cb238-3" aria-hidden="true" tabindex="-1"></a><span class="kw">my</span> <span class="dt">$parser_result</span> <span class="op">=</span> <span class="fu">OpenQA::Parser</span>::<span class="fu">Format</span>::<span class="fu">JUnit</span><span class="op">-&gt;</span>new<span class="op">-&gt;</span>load(<span class="ot">&quot;</span><span class="st">file.xml</span><span class="ot">&quot;</span>);</span>
-<span id="cb238-4"><a href="#cb238-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb238-5"><a href="#cb238-5" aria-hidden="true" tabindex="-1"></a><span class="co"># Now we can access to parsed tests as seen by openQA:</span></span>
-<span id="cb238-6"><a href="#cb238-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb238-7"><a href="#cb238-7" aria-hidden="true" tabindex="-1"></a><span class="dt">$parser_result</span>-&gt;<span class="dt">tests</span>-&gt;<span class="dt">each</span>(<span class="kw">sub </span>{</span>
-<span id="cb238-8"><a href="#cb238-8" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb238-9"><a href="#cb238-9" aria-hidden="true" tabindex="-1"></a>   <span class="kw">my</span> <span class="dt">$test</span> <span class="op">=</span> <span class="fu">shift</span>;</span>
-<span id="cb238-10"><a href="#cb238-10" aria-hidden="true" tabindex="-1"></a>   <span class="fu">print</span> <span class="ot">&quot;</span><span class="st">Test name: </span><span class="ot">&quot;</span>.<span class="dt">$test</span>-&gt;<span class="dt">name</span>;</span>
-<span id="cb238-11"><a href="#cb238-11" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb238-12"><a href="#cb238-12" aria-hidden="true" tabindex="-1"></a>});</span>
-<span id="cb238-13"><a href="#cb238-13" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb238-14"><a href="#cb238-14" aria-hidden="true" tabindex="-1"></a><span class="kw">my</span> <span class="dt">@all</span> <span class="op">=</span> <span class="dt">$parser_result</span>-&gt;<span class="dt">tests</span>-&gt;<span class="dt">each</span>;</span>
-<span id="cb238-15"><a href="#cb238-15" aria-hidden="true" tabindex="-1"></a><span class="kw">my</span> <span class="dt">@tests</span> <span class="op">=</span> <span class="dt">$parser</span>-&gt;<span class="dt">tests</span>-&gt;<span class="dt">search</span>(name <span class="op">=&gt;</span> <span class="ot">qr/1_running_upstream_tests/</span>);</span>
-<span id="cb238-16"><a href="#cb238-16" aria-hidden="true" tabindex="-1"></a><span class="kw">my</span> <span class="dt">$first</span> <span class="op">=</span> <span class="dt">$parser</span>-&gt;<span class="dt">tests</span>-&gt;<span class="dt">search</span>(name <span class="op">=&gt;</span> <span class="ot">qr/1_running_upstream_tests/</span>)<span class="op">-&gt;</span>first();</span>
-<span id="cb238-17"><a href="#cb238-17" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb238-18"><a href="#cb238-18" aria-hidden="true" tabindex="-1"></a><span class="kw">my</span> <span class="dt">$binary_data</span> <span class="op">=</span> <span class="dt">$parser</span>-&gt;<span class="dt">serialize</span>();</span>
-<span id="cb238-19"><a href="#cb238-19" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb238-20"><a href="#cb238-20" aria-hidden="true" tabindex="-1"></a><span class="co"># Now, we can also store $binary_data and retrieve it later.</span></span>
-<span id="cb238-21"><a href="#cb238-21" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb238-22"><a href="#cb238-22" aria-hidden="true" tabindex="-1"></a><span class="kw">my</span> <span class="dt">$new_parser_from_binary</span> <span class="op">=</span> <span class="fu">OpenQA::Parser</span>::<span class="fu">Format</span>::<span class="fu">JUnit</span><span class="op">-&gt;</span>new<span class="op">-&gt;</span>deserialize(<span class="dt">$binary_data</span>);</span>
-<span id="cb238-23"><a href="#cb238-23" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb238-24"><a href="#cb238-24" aria-hidden="true" tabindex="-1"></a><span class="co"># thus this works as expected:</span></span>
-<span id="cb238-25"><a href="#cb238-25" aria-hidden="true" tabindex="-1"></a><span class="dt">$new_parser_from_binary</span>-&gt;<span class="dt">tests</span>-&gt;<span class="dt">each</span>( <span class="kw">sub </span>{</span>
-<span id="cb238-26"><a href="#cb238-26" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb238-27"><a href="#cb238-27" aria-hidden="true" tabindex="-1"></a>   <span class="kw">my</span> <span class="dt">$test</span> <span class="op">=</span> <span class="fu">shift</span>;</span>
-<span id="cb238-28"><a href="#cb238-28" aria-hidden="true" tabindex="-1"></a>   <span class="fu">print</span> <span class="ot">&quot;</span><span class="st">Test name: </span><span class="ot">&quot;</span>.<span class="dt">$test</span>-&gt;<span class="dt">name</span>;</span>
-<span id="cb238-29"><a href="#cb238-29" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb238-30"><a href="#cb238-30" aria-hidden="true" tabindex="-1"></a>});</span>
-<span id="cb238-31"><a href="#cb238-31" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb238-32"><a href="#cb238-32" aria-hidden="true" tabindex="-1"></a><span class="co"># We can also serialize all to JSON</span></span>
-<span id="cb238-33"><a href="#cb238-33" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb238-34"><a href="#cb238-34" aria-hidden="true" tabindex="-1"></a><span class="kw">my</span> <span class="dt">$json_serialization</span> <span class="op">=</span> <span class="dt">$parser</span>-&gt;<span class="dt">to_json</span>;</span>
-<span id="cb238-35"><a href="#cb238-35" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb238-36"><a href="#cb238-36" aria-hidden="true" tabindex="-1"></a><span class="co"># save it and access it later</span></span>
-<span id="cb238-37"><a href="#cb238-37" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb238-38"><a href="#cb238-38" aria-hidden="true" tabindex="-1"></a><span class="kw">my</span> <span class="dt">$from_json</span> <span class="op">=</span> <span class="fu">OpenQA::Parser</span>::<span class="fu">Format</span>::<span class="fu">JUnit</span><span class="op">-&gt;</span>from_json(<span class="dt">$json_serialization</span>);</span></code></pre></div>
+<div class="sourceCode" id="cb240"><pre class="sourceCode perl"><code class="sourceCode perl"><span id="cb240-1"><a href="#cb240-1" aria-hidden="true" tabindex="-1"></a><span class="im">use</span><span class="co"> </span>OpenQA::Parser::Format::JUnit;</span>
+<span id="cb240-2"><a href="#cb240-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb240-3"><a href="#cb240-3" aria-hidden="true" tabindex="-1"></a><span class="kw">my</span> <span class="dt">$parser_result</span> <span class="op">=</span> <span class="fu">OpenQA::Parser</span>::<span class="fu">Format</span>::<span class="fu">JUnit</span><span class="op">-&gt;</span>new<span class="op">-&gt;</span>load(<span class="ot">&quot;</span><span class="st">file.xml</span><span class="ot">&quot;</span>);</span>
+<span id="cb240-4"><a href="#cb240-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb240-5"><a href="#cb240-5" aria-hidden="true" tabindex="-1"></a><span class="co"># Now we can access to parsed tests as seen by openQA:</span></span>
+<span id="cb240-6"><a href="#cb240-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb240-7"><a href="#cb240-7" aria-hidden="true" tabindex="-1"></a><span class="dt">$parser_result</span>-&gt;<span class="dt">tests</span>-&gt;<span class="dt">each</span>(<span class="kw">sub </span>{</span>
+<span id="cb240-8"><a href="#cb240-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb240-9"><a href="#cb240-9" aria-hidden="true" tabindex="-1"></a>   <span class="kw">my</span> <span class="dt">$test</span> <span class="op">=</span> <span class="fu">shift</span>;</span>
+<span id="cb240-10"><a href="#cb240-10" aria-hidden="true" tabindex="-1"></a>   <span class="fu">print</span> <span class="ot">&quot;</span><span class="st">Test name: </span><span class="ot">&quot;</span>.<span class="dt">$test</span>-&gt;<span class="dt">name</span>;</span>
+<span id="cb240-11"><a href="#cb240-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb240-12"><a href="#cb240-12" aria-hidden="true" tabindex="-1"></a>});</span>
+<span id="cb240-13"><a href="#cb240-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb240-14"><a href="#cb240-14" aria-hidden="true" tabindex="-1"></a><span class="kw">my</span> <span class="dt">@all</span> <span class="op">=</span> <span class="dt">$parser_result</span>-&gt;<span class="dt">tests</span>-&gt;<span class="dt">each</span>;</span>
+<span id="cb240-15"><a href="#cb240-15" aria-hidden="true" tabindex="-1"></a><span class="kw">my</span> <span class="dt">@tests</span> <span class="op">=</span> <span class="dt">$parser</span>-&gt;<span class="dt">tests</span>-&gt;<span class="dt">search</span>(name <span class="op">=&gt;</span> <span class="ot">qr/1_running_upstream_tests/</span>);</span>
+<span id="cb240-16"><a href="#cb240-16" aria-hidden="true" tabindex="-1"></a><span class="kw">my</span> <span class="dt">$first</span> <span class="op">=</span> <span class="dt">$parser</span>-&gt;<span class="dt">tests</span>-&gt;<span class="dt">search</span>(name <span class="op">=&gt;</span> <span class="ot">qr/1_running_upstream_tests/</span>)<span class="op">-&gt;</span>first();</span>
+<span id="cb240-17"><a href="#cb240-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb240-18"><a href="#cb240-18" aria-hidden="true" tabindex="-1"></a><span class="kw">my</span> <span class="dt">$binary_data</span> <span class="op">=</span> <span class="dt">$parser</span>-&gt;<span class="dt">serialize</span>();</span>
+<span id="cb240-19"><a href="#cb240-19" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb240-20"><a href="#cb240-20" aria-hidden="true" tabindex="-1"></a><span class="co"># Now, we can also store $binary_data and retrieve it later.</span></span>
+<span id="cb240-21"><a href="#cb240-21" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb240-22"><a href="#cb240-22" aria-hidden="true" tabindex="-1"></a><span class="kw">my</span> <span class="dt">$new_parser_from_binary</span> <span class="op">=</span> <span class="fu">OpenQA::Parser</span>::<span class="fu">Format</span>::<span class="fu">JUnit</span><span class="op">-&gt;</span>new<span class="op">-&gt;</span>deserialize(<span class="dt">$binary_data</span>);</span>
+<span id="cb240-23"><a href="#cb240-23" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb240-24"><a href="#cb240-24" aria-hidden="true" tabindex="-1"></a><span class="co"># thus this works as expected:</span></span>
+<span id="cb240-25"><a href="#cb240-25" aria-hidden="true" tabindex="-1"></a><span class="dt">$new_parser_from_binary</span>-&gt;<span class="dt">tests</span>-&gt;<span class="dt">each</span>( <span class="kw">sub </span>{</span>
+<span id="cb240-26"><a href="#cb240-26" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb240-27"><a href="#cb240-27" aria-hidden="true" tabindex="-1"></a>   <span class="kw">my</span> <span class="dt">$test</span> <span class="op">=</span> <span class="fu">shift</span>;</span>
+<span id="cb240-28"><a href="#cb240-28" aria-hidden="true" tabindex="-1"></a>   <span class="fu">print</span> <span class="ot">&quot;</span><span class="st">Test name: </span><span class="ot">&quot;</span>.<span class="dt">$test</span>-&gt;<span class="dt">name</span>;</span>
+<span id="cb240-29"><a href="#cb240-29" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb240-30"><a href="#cb240-30" aria-hidden="true" tabindex="-1"></a>});</span>
+<span id="cb240-31"><a href="#cb240-31" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb240-32"><a href="#cb240-32" aria-hidden="true" tabindex="-1"></a><span class="co"># We can also serialize all to JSON</span></span>
+<span id="cb240-33"><a href="#cb240-33" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb240-34"><a href="#cb240-34" aria-hidden="true" tabindex="-1"></a><span class="kw">my</span> <span class="dt">$json_serialization</span> <span class="op">=</span> <span class="dt">$parser</span>-&gt;<span class="dt">to_json</span>;</span>
+<span id="cb240-35"><a href="#cb240-35" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb240-36"><a href="#cb240-36" aria-hidden="true" tabindex="-1"></a><span class="co"># save it and access it later</span></span>
+<span id="cb240-37"><a href="#cb240-37" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb240-38"><a href="#cb240-38" aria-hidden="true" tabindex="-1"></a><span class="kw">my</span> <span class="dt">$from_json</span> <span class="op">=</span> <span class="fu">OpenQA::Parser</span>::<span class="fu">Format</span>::<span class="fu">JUnit</span><span class="op">-&gt;</span>from_json(<span class="dt">$json_serialization</span>);</span></code></pre></div>
 <h3 data-number="5.4.3" id="openqa-internal-test-result-storage"><span class="header-section-number">5.4.3</span> openQA internal test result
 storage</h3>
 <p>It is important to know that openQA&#39;s internal mapping for test
@@ -7618,11 +7702,11 @@ complete overview of its capabilities. To get started all you need is an
 openQA instance with a few jobs and <code>curl</code>. Just replace
 <code>openqa.example.com</code> in the examples below with the hostname
 of your openQA instance.</p>
-<div class="sourceCode" id="cb239"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb239-1"><a href="#cb239-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> http://openqa.example.com/api/v1/jobs/overview</span></code></pre></div>
+<div class="sourceCode" id="cb241"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb241-1"><a href="#cb241-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> http://openqa.example.com/api/v1/jobs/overview</span></code></pre></div>
 <p>That one-liner will show you the latest jobs from the overview in
 JSON format. You could also append various query parameters to filter
 the jobs further.</p>
-<div class="sourceCode" id="cb240"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb240-1"><a href="#cb240-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> http://openqa.example.com/api/v1/jobs/overview<span class="pp">?</span>result=failed</span></code></pre></div>
+<div class="sourceCode" id="cb242"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb242-1"><a href="#cb242-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> http://openqa.example.com/api/v1/jobs/overview<span class="pp">?</span>result=failed</span></code></pre></div>
 <p>But using <code>curl</code> directly can also get a bit clunky when
 the data you need to submit is more complex, you want to store host and
 authentication information in config files, or just get the returned
@@ -7631,7 +7715,7 @@ JSON pretty printed.</p>
 with that. It is called <code>openqa-cli</code> and can usually be
 installed with an <code>openQA-client</code> package (the name will vary
 depending on your Linux distribution).</p>
-<div class="sourceCode" id="cb241"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb241-1"><a href="#cb241-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com jobs/overview result=failed</span></code></pre></div>
+<div class="sourceCode" id="cb243"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb243-1"><a href="#cb243-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com jobs/overview result=failed</span></code></pre></div>
 <p>Our example above is quickly translated. The <code>api</code>
 subcommand of <code>openqa-cli</code> allows you to perform arbitrary
 HTTP requests against the REST API. The path will automatically get the
@@ -7642,11 +7726,11 @@ parameters can be passed along as <code>key=value</code> pairs.</p>
 more will be added over time. To get a complete list of all currently
 available subcommands you can use the <code>--help</code> option or
 <code>man</code>.</p>
-<div class="sourceCode" id="cb242"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb242-1"><a href="#cb242-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> <span class="at">--help</span></span>
-<span id="cb242-2"><a href="#cb242-2" aria-hidden="true" tabindex="-1"></a><span class="fu">man</span> openqa-cli</span></code></pre></div>
+<div class="sourceCode" id="cb244"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb244-1"><a href="#cb244-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> <span class="at">--help</span></span>
+<span id="cb244-2"><a href="#cb244-2" aria-hidden="true" tabindex="-1"></a><span class="fu">man</span> openqa-cli</span></code></pre></div>
 <p>And each subcommand also contains descriptions for all its available
 options, as well as many common usage examples.</p>
-<div class="sourceCode" id="cb243"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb243-1"><a href="#cb243-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--help</span></span></code></pre></div>
+<div class="sourceCode" id="cb245"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb245-1"><a href="#cb245-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--help</span></span></code></pre></div>
 <p>See also the <a href="https://manpages.opensuse.org/Tumbleweed/openQA-client/openqa-cli.1">online
 manpage</a>.</p>
 <h2 data-number="6.2" id="authentication-1"><span class="header-section-number">6.2</span> Authentication</h2>
@@ -7660,16 +7744,16 @@ config files <code>openqa-cli</code> will try, the global
 <code>/etc/openqa/client.conf</code>, and your personal
 <code>~/.config/openqa/client.conf</code>. The format is the same for
 both.</p>
-<div class="sourceCode" id="cb244"><pre class="sourceCode ini"><code class="sourceCode ini"><span id="cb244-1"><a href="#cb244-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[openqa.example.com]</span></span>
-<span id="cb244-2"><a href="#cb244-2" aria-hidden="true" tabindex="-1"></a><span class="dt">key </span><span class="ot">=</span><span class="st"> 1234567890ABCDEF</span></span>
-<span id="cb244-3"><a href="#cb244-3" aria-hidden="true" tabindex="-1"></a><span class="dt">secret </span><span class="ot">=</span><span class="st"> ABCDEF1234567890</span></span></code></pre></div>
+<div class="sourceCode" id="cb246"><pre class="sourceCode ini"><code class="sourceCode ini"><span id="cb246-1"><a href="#cb246-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[openqa.example.com]</span></span>
+<span id="cb246-2"><a href="#cb246-2" aria-hidden="true" tabindex="-1"></a><span class="dt">key </span><span class="ot">=</span><span class="st"> 1234567890ABCDEF</span></span>
+<span id="cb246-3"><a href="#cb246-3" aria-hidden="true" tabindex="-1"></a><span class="dt">secret </span><span class="ot">=</span><span class="st"> ABCDEF1234567890</span></span></code></pre></div>
 <p>Alternatively specify key and secret in environment variables
 <code>OPENQA_API_KEY</code> and <code>OPENQA_API_SECRET</code>. For
 ad-hoc use all <code>openqa-cli</code> subcommands use the
 <code>--apikey</code> and <code>--apisecret</code> options which will
 override whatever the environment or config files may contain.</p>
-<div class="sourceCode" id="cb245"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb245-1"><a href="#cb245-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com <span class="at">--apikey</span> 1234567890ABCDEF <span class="dt">\</span></span>
-<span id="cb245-2"><a href="#cb245-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">--apisecret</span> ABCDEF1234567890 <span class="at">-X</span> POST jobs/2/comments text=hello</span></code></pre></div>
+<div class="sourceCode" id="cb247"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb247-1"><a href="#cb247-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com <span class="at">--apikey</span> 1234567890ABCDEF <span class="dt">\</span></span>
+<span id="cb247-2"><a href="#cb247-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">--apisecret</span> ABCDEF1234567890 <span class="at">-X</span> POST jobs/2/comments text=hello</span></code></pre></div>
 <h3 data-number="6.2.1" id="personal-access-token"><span class="header-section-number">6.2.1</span> Personal access token</h3>
 <p>The authentication mechanism used by <code>openqa-cli</code> was
 specifically designed to allow secure access to the REST API even via
@@ -7684,17 +7768,17 @@ uses. All you have to do is combine them as
 <code>USERNAME:KEY:SECRET</code> and you can use <code>curl</code> to
 access operator and admin REST endpoints (depending on user privileges
 of course).</p>
-<div class="sourceCode" id="cb246"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb246-1"><a href="#cb246-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-u</span> arthur:1234567890ABCDEF:ABCDEF1234567890 <span class="at">-X</span> DELETE <span class="dt">\</span></span>
-<span id="cb246-2"><a href="#cb246-2" aria-hidden="true" tabindex="-1"></a>    https://openqa.example.com/api/v1/assets/1</span></code></pre></div>
+<div class="sourceCode" id="cb248"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb248-1"><a href="#cb248-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-u</span> arthur:1234567890ABCDEF:ABCDEF1234567890 <span class="at">-X</span> DELETE <span class="dt">\</span></span>
+<span id="cb248-2"><a href="#cb248-2" aria-hidden="true" tabindex="-1"></a>    https://openqa.example.com/api/v1/assets/1</span></code></pre></div>
 <p>And for HTTP clients that don&#39;t support Basic authentication or where
 the use of plain HTTP headers might be more convenient, you can also
 send the personal access token in the form of a Bearer token.</p>
-<div class="sourceCode" id="cb247"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb247-1"><a href="#cb247-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-H</span> <span class="st">&#39;Authorization: Bearer arthur:1234567890ABCDEF:ABCDEF1234567890&#39;</span><span class="dt">\</span></span>
-<span id="cb247-2"><a href="#cb247-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">-X</span> DELETE https://openqa.example.com/api/v1/assets/1</span></code></pre></div>
+<div class="sourceCode" id="cb249"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb249-1"><a href="#cb249-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-H</span> <span class="st">&#39;Authorization: Bearer arthur:1234567890ABCDEF:ABCDEF1234567890&#39;</span><span class="dt">\</span></span>
+<span id="cb249-2"><a href="#cb249-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">-X</span> DELETE https://openqa.example.com/api/v1/assets/1</span></code></pre></div>
 <p>When using <code>curl</code> or <code>wget</code> one can utilise the
 <code>~/.netrc</code> file to automatically add those credentials. See
 the following template for openqa.example.com and the user arthur</p>
-<div class="sourceCode" id="cb248"><pre class="sourceCode txt"><code class="sourceCode default"><span id="cb248-1"><a href="#cb248-1" aria-hidden="true" tabindex="-1"></a>machine openqa.example.com login arthur password 1234567890ABCDEF:ABCDEF1234567890</span></code></pre></div>
+<div class="sourceCode" id="cb250"><pre class="sourceCode txt"><code class="sourceCode default"><span id="cb250-1"><a href="#cb250-1" aria-hidden="true" tabindex="-1"></a>machine openqa.example.com login arthur password 1234567890ABCDEF:ABCDEF1234567890</span></code></pre></div>
 <p>For <code>curl</code> one needs to use <code>curl --netrc</code>. For
 <code>wget</code> it&#39;s <code>wget --auth-no-challenge</code> so that
 <code>wget</code> will provide the access credentials without being
@@ -7711,30 +7795,30 @@ allows you to change the HTTP request method from <code>GET</code> to
 something else. In the openQA API you will most commonly encounter
 <code>POST</code>, <code>PUT</code> and <code>DELETE</code>. For example
 to start testing a new ISO image you would use <code>POST</code>.</p>
-<div class="sourceCode" id="cb249"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb249-1"><a href="#cb249-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com <span class="at">-X</span> POST isos <span class="dt">\</span></span>
-<span id="cb249-2"><a href="#cb249-2" aria-hidden="true" tabindex="-1"></a>    ISO=openSUSE-Factory-NET-x86_64-Build0053-Media.iso DISTRI=opensuse <span class="dt">\</span></span>
-<span id="cb249-3"><a href="#cb249-3" aria-hidden="true" tabindex="-1"></a>    VERSION=Factory FLAVOR=NET ARCH=x86_64 BUILD=0053</span></code></pre></div>
+<div class="sourceCode" id="cb251"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb251-1"><a href="#cb251-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com <span class="at">-X</span> POST isos <span class="dt">\</span></span>
+<span id="cb251-2"><a href="#cb251-2" aria-hidden="true" tabindex="-1"></a>    ISO=openSUSE-Factory-NET-x86_64-Build0053-Media.iso DISTRI=opensuse <span class="dt">\</span></span>
+<span id="cb251-3"><a href="#cb251-3" aria-hidden="true" tabindex="-1"></a>    VERSION=Factory FLAVOR=NET ARCH=x86_64 BUILD=0053</span></code></pre></div>
 <h3 data-number="6.3.2" id="http-headers"><span class="header-section-number">6.3.2</span> HTTP Headers</h3>
 <p>With the <code>--header</code> option (or <code>-a</code> for short)
 you can add one or more custom HTTP headers to your request. This
 feature is currently not used much, but can be handy if for example the
 REST endpoint you are using supports content negotiation.</p>
-<div class="sourceCode" id="cb250"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb250-1"><a href="#cb250-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com <span class="at">-a</span> <span class="st">&#39;Accept: application/json&#39;</span> <span class="dt">\</span></span>
-<span id="cb250-2"><a href="#cb250-2" aria-hidden="true" tabindex="-1"></a>    jobs/overview</span></code></pre></div>
+<div class="sourceCode" id="cb252"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb252-1"><a href="#cb252-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com <span class="at">-a</span> <span class="st">&#39;Accept: application/json&#39;</span> <span class="dt">\</span></span>
+<span id="cb252-2"><a href="#cb252-2" aria-hidden="true" tabindex="-1"></a>    jobs/overview</span></code></pre></div>
 <h3 data-number="6.3.3" id="http-body"><span class="header-section-number">6.3.3</span> HTTP Body</h3>
 <p>To change the HTTP request body there are multiple options available.
 The simplest being <code>--data</code> (or <code>-d</code> for short),
 which allows you to use a plain string as request body. This can be
 useful for example to change the group id of a job.</p>
-<div class="sourceCode" id="cb251"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb251-1"><a href="#cb251-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com <span class="at">-X</span> PUT jobs/1 <span class="dt">\</span></span>
-<span id="cb251-2"><a href="#cb251-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">--data</span> <span class="st">&#39;{&quot;group_id&quot;:2}&#39;</span></span></code></pre></div>
+<div class="sourceCode" id="cb253"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb253-1"><a href="#cb253-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com <span class="at">-X</span> PUT jobs/1 <span class="dt">\</span></span>
+<span id="cb253-2"><a href="#cb253-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">--data</span> <span class="st">&#39;{&quot;group_id&quot;:2}&#39;</span></span></code></pre></div>
 <p>With the <code>--data-file</code> option (or <code>-D</code> for
 short) you can also use a file instead.</p>
-<div class="sourceCode" id="cb252"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb252-1"><a href="#cb252-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com <span class="at">-X</span> PUT jobs/1 <span class="dt">\</span></span>
-<span id="cb252-2"><a href="#cb252-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">--data-file</span> ./test.json</span></code></pre></div>
+<div class="sourceCode" id="cb254"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb254-1"><a href="#cb254-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com <span class="at">-X</span> PUT jobs/1 <span class="dt">\</span></span>
+<span id="cb254-2"><a href="#cb254-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">--data-file</span> ./test.json</span></code></pre></div>
 <p>Or just pipe the data to <code>openqa-cli</code>.</p>
-<div class="sourceCode" id="cb253"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb253-1"><a href="#cb253-1" aria-hidden="true" tabindex="-1"></a><span class="bu">echo</span> <span class="st">&#39;{&quot;group_id&quot;:2}&#39;</span> <span class="kw">|</span> <span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com <span class="at">-X</span> PUT <span class="dt">\</span></span>
-<span id="cb253-2"><a href="#cb253-2" aria-hidden="true" tabindex="-1"></a>    jobs/1</span></code></pre></div>
+<div class="sourceCode" id="cb255"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb255-1"><a href="#cb255-1" aria-hidden="true" tabindex="-1"></a><span class="bu">echo</span> <span class="st">&#39;{&quot;group_id&quot;:2}&#39;</span> <span class="kw">|</span> <span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com <span class="at">-X</span> PUT <span class="dt">\</span></span>
+<span id="cb255-2"><a href="#cb255-2" aria-hidden="true" tabindex="-1"></a>    jobs/1</span></code></pre></div>
 <h3 data-number="6.3.4" id="forms"><span class="header-section-number">6.3.4</span> Forms</h3>
 <p>Most data you pass to the openQA API will be key/value form
 parameters. Either in the query string, or encoded as
@@ -7744,67 +7828,67 @@ you don&#39;t have to worry about this too much, because
 automatically, you just provide the key/value pairs.</p>
 <p>Form parameters are most commonly passed as additional arguments
 after the path. For example to post a comment to a job.</p>
-<div class="sourceCode" id="cb254"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb254-1"><a href="#cb254-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com <span class="at">-X</span> POST jobs/2/comments text=abc</span></code></pre></div>
+<div class="sourceCode" id="cb256"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb256-1"><a href="#cb256-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com <span class="at">-X</span> POST jobs/2/comments text=abc</span></code></pre></div>
 <p>This value can also be quoted to include whitespace characters.</p>
-<div class="sourceCode" id="cb255"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb255-1"><a href="#cb255-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com <span class="at">-X</span> POST jobs/2/comments <span class="dt">\</span></span>
-<span id="cb255-2"><a href="#cb255-2" aria-hidden="true" tabindex="-1"></a>    text=<span class="st">&quot;Hello openQA!&quot;</span></span></code></pre></div>
+<div class="sourceCode" id="cb257"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb257-1"><a href="#cb257-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com <span class="at">-X</span> POST jobs/2/comments <span class="dt">\</span></span>
+<span id="cb257-2"><a href="#cb257-2" aria-hidden="true" tabindex="-1"></a>    text=<span class="st">&quot;Hello openQA!&quot;</span></span></code></pre></div>
 <p>And you can use interpolation to include files.</p>
-<div class="sourceCode" id="cb256"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb256-1"><a href="#cb256-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com <span class="at">-X</span> POST jobs/2/comments <span class="dt">\</span></span>
-<span id="cb256-2"><a href="#cb256-2" aria-hidden="true" tabindex="-1"></a>    text=<span class="st">&quot;</span><span class="va">$(</span><span class="fu">cat</span> ./comment.markdown<span class="va">)</span><span class="st">&quot;</span></span></code></pre></div>
+<div class="sourceCode" id="cb258"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb258-1"><a href="#cb258-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com <span class="at">-X</span> POST jobs/2/comments <span class="dt">\</span></span>
+<span id="cb258-2"><a href="#cb258-2" aria-hidden="true" tabindex="-1"></a>    text=<span class="st">&quot;</span><span class="va">$(</span><span class="fu">cat</span> ./comment.markdown<span class="va">)</span><span class="st">&quot;</span></span></code></pre></div>
 <p>Alternatively you can also use the <code>--form</code> option (or
 <code>-f</code> for short) to provide all form parameters in JSON
 format. Here you would reuse the HTTP body options, such as
 <code>--data</code> and <code>--data-file</code>, to pass the JSON
 document to be turned into form parameters.</p>
-<div class="sourceCode" id="cb257"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb257-1"><a href="#cb257-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com <span class="at">--form</span> <span class="at">--data</span> <span class="st">&#39;{&quot;text&quot;:&quot;abc&quot;}&#39;</span> <span class="dt">\</span></span>
-<span id="cb257-2"><a href="#cb257-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">-X</span> POST jobs/2/comments</span></code></pre></div>
+<div class="sourceCode" id="cb259"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb259-1"><a href="#cb259-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com <span class="at">--form</span> <span class="at">--data</span> <span class="st">&#39;{&quot;text&quot;:&quot;abc&quot;}&#39;</span> <span class="dt">\</span></span>
+<span id="cb259-2"><a href="#cb259-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">-X</span> POST jobs/2/comments</span></code></pre></div>
 <h3 data-number="6.3.5" id="json"><span class="header-section-number">6.3.5</span> JSON</h3>
 <p>The primary data exchange format in the openQA API is JSON. And you
 will even see error messages in JSON format most of the time.</p>
-<div class="sourceCode" id="cb258"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb258-1"><a href="#cb258-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span><span class="dt">&quot;error&quot;</span><span class="fu">:</span> <span class="st">&quot;no api key&quot;</span><span class="fu">,</span> <span class="dt">&quot;error_status&quot;</span><span class="fu">:</span> <span class="dv">403</span><span class="fu">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb260"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb260-1"><a href="#cb260-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span><span class="dt">&quot;error&quot;</span><span class="fu">:</span> <span class="st">&quot;no api key&quot;</span><span class="fu">,</span> <span class="dt">&quot;error_status&quot;</span><span class="fu">:</span> <span class="dv">403</span><span class="fu">}</span></span></code></pre></div>
 <p>By default the returned JSON is often compressed, for better
 performance, and can be hard to read if the response gets larger. But if
 you add the <code>--pretty</code> option (or <code>-p</code> for short),
 <code>openqa-cli</code> can reformat it for you.</p>
-<div class="sourceCode" id="cb259"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb259-1"><a href="#cb259-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com <span class="at">--pretty</span> jobs/overview</span></code></pre></div>
+<div class="sourceCode" id="cb261"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb261-1"><a href="#cb261-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com <span class="at">--pretty</span> jobs/overview</span></code></pre></div>
 <p>The JSON will be re-encoded with newlines and indentation for much
 better readability.</p>
-<div class="sourceCode" id="cb260"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb260-1"><a href="#cb260-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span></span>
-<span id="cb260-2"><a href="#cb260-2" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;error&quot;</span><span class="fu">:</span> <span class="st">&quot;no api key&quot;</span><span class="fu">,</span></span>
-<span id="cb260-3"><a href="#cb260-3" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;error_status&quot;</span><span class="fu">:</span> <span class="dv">403</span></span>
-<span id="cb260-4"><a href="#cb260-4" aria-hidden="true" tabindex="-1"></a><span class="fu">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb262"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb262-1"><a href="#cb262-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span></span>
+<span id="cb262-2"><a href="#cb262-2" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;error&quot;</span><span class="fu">:</span> <span class="st">&quot;no api key&quot;</span><span class="fu">,</span></span>
+<span id="cb262-3"><a href="#cb262-3" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;error_status&quot;</span><span class="fu">:</span> <span class="dv">403</span></span>
+<span id="cb262-4"><a href="#cb262-4" aria-hidden="true" tabindex="-1"></a><span class="fu">}</span></span></code></pre></div>
 <p>The <code>--json</code> option (or <code>-j</code> for short) can be
 used to set a <code>Content-Type: application/json</code> request
 header. Whenever you need to upload a JSON document.</p>
-<div class="sourceCode" id="cb261"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb261-1"><a href="#cb261-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com <span class="at">-X</span> PUT jobs/1 <span class="at">--json</span> <span class="dt">\</span></span>
-<span id="cb261-2"><a href="#cb261-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">--data</span> <span class="st">&#39;{&quot;group_id&quot;:2}&#39;</span></span></code></pre></div>
+<div class="sourceCode" id="cb263"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb263-1"><a href="#cb263-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com <span class="at">-X</span> PUT jobs/1 <span class="at">--json</span> <span class="dt">\</span></span>
+<span id="cb263-2"><a href="#cb263-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">--data</span> <span class="st">&#39;{&quot;group_id&quot;:2}&#39;</span></span></code></pre></div>
 <h3 data-number="6.3.6" id="unicode"><span class="header-section-number">6.3.6</span> Unicode</h3>
 <p>Just use a UTF-8 locale for your terminal and Unicode will pretty
 much just work.</p>
-<div class="sourceCode" id="cb262"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb262-1"><a href="#cb262-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com <span class="at">-X</span> POST jobs/2/comments <span class="dt">\</span></span>
-<span id="cb262-2"><a href="#cb262-2" aria-hidden="true" tabindex="-1"></a>    text=<span class="st">&quot;I ♥ Unicode&quot;</span></span></code></pre></div>
+<div class="sourceCode" id="cb264"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb264-1"><a href="#cb264-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com <span class="at">-X</span> POST jobs/2/comments <span class="dt">\</span></span>
+<span id="cb264-2"><a href="#cb264-2" aria-hidden="true" tabindex="-1"></a>    text=<span class="st">&quot;I ♥ Unicode&quot;</span></span></code></pre></div>
 <p>JSON documents are always expected to be UTF-8 encoded.</p>
-<div class="sourceCode" id="cb263"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb263-1"><a href="#cb263-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com <span class="at">--form</span> <span class="dt">\</span></span>
-<span id="cb263-2"><a href="#cb263-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">--data</span> <span class="st">&#39;{&quot;text&quot;:&quot;I ♥ Unicode&quot;}&#39;</span> <span class="at">-X</span> POST jobobs/407/comments <span class="dt">\</span></span>
-<span id="cb263-3"><a href="#cb263-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">-X</span> POST jobs/2/comments</span></code></pre></div>
+<div class="sourceCode" id="cb265"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb265-1"><a href="#cb265-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com <span class="at">--form</span> <span class="dt">\</span></span>
+<span id="cb265-2"><a href="#cb265-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">--data</span> <span class="st">&#39;{&quot;text&quot;:&quot;I ♥ Unicode&quot;}&#39;</span> <span class="at">-X</span> POST jobobs/407/comments <span class="dt">\</span></span>
+<span id="cb265-3"><a href="#cb265-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">-X</span> POST jobs/2/comments</span></code></pre></div>
 <h3 data-number="6.3.7" id="host-shortcuts"><span class="header-section-number">6.3.7</span> Host shortcuts</h3>
 <p>Aside from the <code>--host</code> option, there are also a few
 shortcuts available. If you leave out the <code>--host</code> option
 completely, the default value will be <a href="http://localhost"><code>http://localhost</code></a>, which is very
 convenient for debugging purposes.</p>
-<div class="sourceCode" id="cb264"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb264-1"><a href="#cb264-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api jobs/overview</span></code></pre></div>
+<div class="sourceCode" id="cb266"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb266-1"><a href="#cb266-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api jobs/overview</span></code></pre></div>
 <p>And organisations that contribute to openQA and are invested in the
 project can also get their very own personalised shortcuts. Currently we
 have <code>--osd</code> for <a href="http://openqa.suse.de"><code>http://openqa.suse.de</code></a>, and
 <code>--o3</code> for <code>openqa.opensuse.org</code>.</p>
-<div class="sourceCode" id="cb265"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb265-1"><a href="#cb265-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--o3</span> jobs/overview</span></code></pre></div>
+<div class="sourceCode" id="cb267"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb267-1"><a href="#cb267-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--o3</span> jobs/overview</span></code></pre></div>
 <h3 data-number="6.3.8" id="debugging"><span class="header-section-number">6.3.8</span> Debugging</h3>
 <p>Often times just seeing the HTTP response body might not be enough to
 debug a problem. With the <code>--verbose</code> option (or
 <code>-v</code> for short) you can also get additional information
 printed.</p>
-<div class="sourceCode" id="cb266"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb266-1"><a href="#cb266-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com <span class="at">--verbose</span> <span class="at">-X</span> POST <span class="dt">\</span></span>
-<span id="cb266-2"><a href="#cb266-2" aria-hidden="true" tabindex="-1"></a>    jobs/407/comments text=<span class="st">&quot;Hello openQA!&quot;</span></span></code></pre></div>
+<div class="sourceCode" id="cb268"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb268-1"><a href="#cb268-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com <span class="at">--verbose</span> <span class="at">-X</span> POST <span class="dt">\</span></span>
+<span id="cb268-2"><a href="#cb268-2" aria-hidden="true" tabindex="-1"></a>    jobs/407/comments text=<span class="st">&quot;Hello openQA!&quot;</span></span></code></pre></div>
 <p>This includes the HTTP response status line, as well as headers.</p>
 <pre><code>HTTP/1.1 403 Forbidden
 Content-Type: application/json;charset=UTF-8
@@ -7816,8 +7900,8 @@ Date: Wed, 29 Apr 2020 12:03:11 GMT
 {&quot;error&quot;:&quot;no api key&quot;,&quot;error_status&quot;:403}</code></pre>
 <p>And if that is not enough, you can experiment with the
 <code>MOJO_CLIENT_DEBUG</code> environment variable.</p>
-<div class="sourceCode" id="cb268"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb268-1"><a href="#cb268-1" aria-hidden="true" tabindex="-1"></a><span class="va">MOJO_CLIENT_DEBUG</span><span class="op">=</span>1 <span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com <span class="at">-X</span> POST <span class="dt">\</span></span>
-<span id="cb268-2"><a href="#cb268-2" aria-hidden="true" tabindex="-1"></a>    jobs/407/comments text=<span class="st">&quot;Hello openQA!&quot;</span></span></code></pre></div>
+<div class="sourceCode" id="cb270"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb270-1"><a href="#cb270-1" aria-hidden="true" tabindex="-1"></a><span class="va">MOJO_CLIENT_DEBUG</span><span class="op">=</span>1 <span class="ex">openqa-cli</span> api <span class="at">--host</span> http://openqa.example.com <span class="at">-X</span> POST <span class="dt">\</span></span>
+<span id="cb270-2"><a href="#cb270-2" aria-hidden="true" tabindex="-1"></a>    jobs/407/comments text=<span class="st">&quot;Hello openQA!&quot;</span></span></code></pre></div>
 <p>It will activate a debug feature in the Mojolicious framework, which
 openQA uses internally, and show everything that is being sent or
 received.</p>
@@ -7918,12 +8002,12 @@ postgreSQL database according to the <a href="#setup-postgresql">postgreSQL setu
 <p>To migrate api keys run following commands:</p>
 <ul>
 <li><p>Export data from the SQlite db:</p>
-<div class="sourceCode" id="cb272"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb272-1"><a href="#cb272-1" aria-hidden="true" tabindex="-1"></a><span class="ex">sqlite3</span> db.sqlite <span class="at">-csv</span> <span class="at">-separator</span> <span class="st">&#39;,&#39;</span> <span class="st">&#39;select * from api_keys;&#39;</span> <span class="op">&gt;</span> apikeys.csv</span></code></pre></div>
+<div class="sourceCode" id="cb274"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb274-1"><a href="#cb274-1" aria-hidden="true" tabindex="-1"></a><span class="ex">sqlite3</span> db.sqlite <span class="at">-csv</span> <span class="at">-separator</span> <span class="st">&#39;,&#39;</span> <span class="st">&#39;select * from api_keys;&#39;</span> <span class="op">&gt;</span> apikeys.csv</span></code></pre></div>
 <p>Note: SQlite database file is located in
 <code>/var/lib/openqa/db</code> by default.</p></li>
 <li><p>Import data to the postgreSQL</p>
-<div class="sourceCode" id="cb273"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb273-1"><a href="#cb273-1" aria-hidden="true" tabindex="-1"></a><span class="co"># openqa is the postgreSQL database name and apikeys.csv is api keys export file</span></span>
-<span id="cb273-2"><a href="#cb273-2" aria-hidden="true" tabindex="-1"></a><span class="ex">psql</span> <span class="at">-U</span> postgres <span class="at">-d</span> openqa <span class="at">-c</span> <span class="st">&quot;copy api_keys from &#39;apikeys.csv&#39; with (format csv);&quot;</span></span></code></pre></div></li>
+<div class="sourceCode" id="cb275"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb275-1"><a href="#cb275-1" aria-hidden="true" tabindex="-1"></a><span class="co"># openqa is the postgreSQL database name and apikeys.csv is api keys export file</span></span>
+<span id="cb275-2"><a href="#cb275-2" aria-hidden="true" tabindex="-1"></a><span class="ex">psql</span> <span class="at">-U</span> postgres <span class="at">-d</span> openqa <span class="at">-c</span> <span class="st">&quot;copy api_keys from &#39;apikeys.csv&#39; with (format csv);&quot;</span></span></code></pre></div></li>
 </ul>
 <p>In case you need to migrate job groups, test suites, use
 openqa-dump-templates and openqa-load-templates scripts accordingly.</p>
@@ -8016,10 +8100,10 @@ set to &quot;tap&quot; + ($worker_instance - 1), i.e. worker1 uses tap0, worker 
 uses tap1 and so on.</p>
 <p>For multiple networks per job (see <code>NETWORKS</code> variable),
 the following numbering scheme is used:</p>
-<div class="sourceCode" id="cb274"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb274-1"><a href="#cb274-1" aria-hidden="true" tabindex="-1"></a><span class="ex">worker1:</span> tap0 tap64 tap128 ...</span>
-<span id="cb274-2"><a href="#cb274-2" aria-hidden="true" tabindex="-1"></a><span class="ex">worker2:</span> tap1 tap65 tap129 ...</span>
-<span id="cb274-3"><a href="#cb274-3" aria-hidden="true" tabindex="-1"></a><span class="ex">worker3:</span> tap2 tap66 tap130 ...</span>
-<span id="cb274-4"><a href="#cb274-4" aria-hidden="true" tabindex="-1"></a><span class="ex">...</span></span></code></pre></div>
+<div class="sourceCode" id="cb276"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb276-1"><a href="#cb276-1" aria-hidden="true" tabindex="-1"></a><span class="ex">worker1:</span> tap0 tap64 tap128 ...</span>
+<span id="cb276-2"><a href="#cb276-2" aria-hidden="true" tabindex="-1"></a><span class="ex">worker2:</span> tap1 tap65 tap129 ...</span>
+<span id="cb276-3"><a href="#cb276-3" aria-hidden="true" tabindex="-1"></a><span class="ex">worker3:</span> tap2 tap66 tap130 ...</span>
+<span id="cb276-4"><a href="#cb276-4" aria-hidden="true" tabindex="-1"></a><span class="ex">...</span></span></code></pre></div>
 <p>The MAC address of each virtual NIC is controlled by the
 <code>NICMAC</code> variable or automatically computed from
 <code>$worker_id</code> if not set.</p>
@@ -8050,8 +8134,8 @@ tunnels (that are explained in the next section).</p>
 </blockquote>
 <p>The script <code>os-autoinst-setup-multi-machine</code> can be run
 like this:</p>
-<div class="sourceCode" id="cb275"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb275-1"><a href="#cb275-1" aria-hidden="true" tabindex="-1"></a><span class="co"># specify the number of test VMs to run on this host</span></span>
-<span id="cb275-2"><a href="#cb275-2" aria-hidden="true" tabindex="-1"></a><span class="va">instances</span><span class="op">=</span>30 <span class="fu">bash</span> <span class="at">-x</span> <span class="va">$(</span><span class="fu">which</span> os-autoinst-setup-multi-machine<span class="va">)</span></span></code></pre></div>
+<div class="sourceCode" id="cb277"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb277-1"><a href="#cb277-1" aria-hidden="true" tabindex="-1"></a><span class="co"># specify the number of test VMs to run on this host</span></span>
+<span id="cb277-2"><a href="#cb277-2" aria-hidden="true" tabindex="-1"></a><span class="va">instances</span><span class="op">=</span>30 <span class="fu">bash</span> <span class="at">-x</span> <span class="va">$(</span><span class="fu">which</span> os-autoinst-setup-multi-machine<span class="va">)</span></span></code></pre></div>
 <h4 data-number="8.2.1.1" id="what-os-autoinst-setup-multi-machine-does"><span class="header-section-number">8.2.1.1</span> What
 os-autoinst-setup-multi-machine does</h4>
 <h5 data-number="8.2.1.1.1" id="set-up-open-vswitch"><span class="header-section-number">8.2.1.1.1</span> Set up Open vSwitch</h5>
@@ -8097,8 +8181,8 @@ interfaces present.</p>
 <p>The required firewall rules for masquerading (NAT) and zone
 configuration for the trusted zone will be set up. The bridge devices
 will be added to the zone. IP-Forwarding will be enabled.</p>
-<div class="sourceCode" id="cb276"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb276-1"><a href="#cb276-1" aria-hidden="true" tabindex="-1"></a><span class="co"># show the firewall configuration</span></span>
-<span id="cb276-2"><a href="#cb276-2" aria-hidden="true" tabindex="-1"></a><span class="ex">firewall-cmd</span> <span class="at">--list-all-zones</span></span></code></pre></div>
+<div class="sourceCode" id="cb278"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb278-1"><a href="#cb278-1" aria-hidden="true" tabindex="-1"></a><span class="co"># show the firewall configuration</span></span>
+<span id="cb278-2"><a href="#cb278-2" aria-hidden="true" tabindex="-1"></a><span class="ex">firewall-cmd</span> <span class="at">--list-all-zones</span></span></code></pre></div>
 <h4 data-number="8.2.1.2" id="what-is-left-to-do-after-running-os-autoinst-setup-multi-machine"><span class="header-section-number">8.2.1.2</span> What is left to do after
 running os-autoinst-setup-multi-machine</h4>
 <p><a id="gre-tunnels"></a></p>
@@ -8111,17 +8195,17 @@ the network must be connected. See Open vSwitch <a href="http://openvswitch.org/
 for details.</p>
 <p>Create a gre_tunnel_preup script (change the <code>remote_ip</code>
 value correspondingly on both hosts):</p>
-<div class="sourceCode" id="cb277"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb277-1"><a href="#cb277-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cat</span> <span class="op">&gt;</span> /etc/wicked/scripts/gre_tunnel_preup.sh <span class="op">&lt;&lt;EOF</span></span>
-<span id="cb277-2"><a href="#cb277-2" aria-hidden="true" tabindex="-1"></a><span class="st">#!/bin/sh</span></span>
-<span id="cb277-3"><a href="#cb277-3" aria-hidden="true" tabindex="-1"></a><span class="st">action=&quot;</span><span class="va">$1</span><span class="st">&quot;</span></span>
-<span id="cb277-4"><a href="#cb277-4" aria-hidden="true" tabindex="-1"></a><span class="st">bridge=&quot;</span><span class="va">$2</span><span class="st">&quot;</span></span>
-<span id="cb277-5"><a href="#cb277-5" aria-hidden="true" tabindex="-1"></a><span class="st">ovs-vsctl set bridge </span><span class="va">$bridge</span><span class="st"> rstp_enable=true</span></span>
-<span id="cb277-6"><a href="#cb277-6" aria-hidden="true" tabindex="-1"></a><span class="st">ovs-vsctl --may-exist add-port </span><span class="va">$bridge</span><span class="st"> gre1 -- set interface gre1 type=gre options:remote_ip=&lt;IP address of other host&gt;</span></span>
-<span id="cb277-7"><a href="#cb277-7" aria-hidden="true" tabindex="-1"></a><span class="op">EOF</span></span></code></pre></div>
+<div class="sourceCode" id="cb279"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb279-1"><a href="#cb279-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cat</span> <span class="op">&gt;</span> /etc/wicked/scripts/gre_tunnel_preup.sh <span class="op">&lt;&lt;EOF</span></span>
+<span id="cb279-2"><a href="#cb279-2" aria-hidden="true" tabindex="-1"></a><span class="st">#!/bin/sh</span></span>
+<span id="cb279-3"><a href="#cb279-3" aria-hidden="true" tabindex="-1"></a><span class="st">action=&quot;</span><span class="va">$1</span><span class="st">&quot;</span></span>
+<span id="cb279-4"><a href="#cb279-4" aria-hidden="true" tabindex="-1"></a><span class="st">bridge=&quot;</span><span class="va">$2</span><span class="st">&quot;</span></span>
+<span id="cb279-5"><a href="#cb279-5" aria-hidden="true" tabindex="-1"></a><span class="st">ovs-vsctl set bridge </span><span class="va">$bridge</span><span class="st"> rstp_enable=true</span></span>
+<span id="cb279-6"><a href="#cb279-6" aria-hidden="true" tabindex="-1"></a><span class="st">ovs-vsctl --may-exist add-port </span><span class="va">$bridge</span><span class="st"> gre1 -- set interface gre1 type=gre options:remote_ip=&lt;IP address of other host&gt;</span></span>
+<span id="cb279-7"><a href="#cb279-7" aria-hidden="true" tabindex="-1"></a><span class="op">EOF</span></span></code></pre></div>
 <p>And call it by PRE_UP_SCRIPT=&quot;wicked:gre_tunnel_preup.sh&quot; entry:</p>
-<div class="sourceCode" id="cb278"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb278-1"><a href="#cb278-1" aria-hidden="true" tabindex="-1"></a><span class="co"># /etc/sysconfig/network/ifcfg-br1</span></span>
-<span id="cb278-2"><a href="#cb278-2" aria-hidden="true" tabindex="-1"></a><span class="op">&lt;</span>..<span class="op">&gt;</span></span>
-<span id="cb278-3"><a href="#cb278-3" aria-hidden="true" tabindex="-1"></a><span class="va">PRE_UP_SCRIPT</span><span class="op">=</span><span class="st">&quot;wicked:gre_tunnel_preup.sh&quot;</span></span></code></pre></div>
+<div class="sourceCode" id="cb280"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb280-1"><a href="#cb280-1" aria-hidden="true" tabindex="-1"></a><span class="co"># /etc/sysconfig/network/ifcfg-br1</span></span>
+<span id="cb280-2"><a href="#cb280-2" aria-hidden="true" tabindex="-1"></a><span class="op">&lt;</span>..<span class="op">&gt;</span></span>
+<span id="cb280-3"><a href="#cb280-3" aria-hidden="true" tabindex="-1"></a><span class="va">PRE_UP_SCRIPT</span><span class="op">=</span><span class="st">&quot;wicked:gre_tunnel_preup.sh&quot;</span></span></code></pre></div>
 <p>Ensure to make gre_tunnel_preup.sh executable.</p>
 <blockquote>
 <p><strong>NOTE:</strong> When using GRE tunnels keep in mind that
@@ -8134,8 +8218,8 @@ as well.</p>
 <h5 data-number="8.2.1.2.2" id="configure-openqa-workers"><span class="header-section-number">8.2.1.2.2</span> Configure openQA
 workers</h5>
 <p>Allow worker instances to run multi-machine jobs by modifying <a href="#webui-configuration">the worker configuration</a>:</p>
-<div class="sourceCode" id="cb279"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb279-1"><a href="#cb279-1" aria-hidden="true" tabindex="-1"></a><span class="ex">[global]</span></span>
-<span id="cb279-2"><a href="#cb279-2" aria-hidden="true" tabindex="-1"></a><span class="ex">WORKER_CLASS</span> = qemu_x86_64,tap</span></code></pre></div>
+<div class="sourceCode" id="cb281"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb281-1"><a href="#cb281-1" aria-hidden="true" tabindex="-1"></a><span class="ex">[global]</span></span>
+<span id="cb281-2"><a href="#cb281-2" aria-hidden="true" tabindex="-1"></a><span class="ex">WORKER_CLASS</span> = qemu_x86_64,tap</span></code></pre></div>
 <blockquote>
 <p><strong>NOTE:</strong> The number of tap devices should correspond to
 the number of the running worker instances. For example, if you have set
@@ -8151,7 +8235,7 @@ the check fails, the worker is reported as broken. Set
 <code>REQUIRED_TAP_DEVS = tap0,tap64</code>) to check different devices
 instead, preferably in the section of the specific worker instance.</p>
 <p>Enable worker instances to be started on system boot:</p>
-<div class="sourceCode" id="cb280"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb280-1"><a href="#cb280-1" aria-hidden="true" tabindex="-1"></a><span class="ex">systemctl</span> enable openqa-worker@<span class="dt">{</span><span class="dv">1</span><span class="dt">..</span><span class="dv">3</span><span class="dt">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb282"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb282-1"><a href="#cb282-1" aria-hidden="true" tabindex="-1"></a><span class="ex">systemctl</span> enable openqa-worker@<span class="dt">{</span><span class="dv">1</span><span class="dt">..</span><span class="dv">3</span><span class="dt">}</span></span></code></pre></div>
 <h3 data-number="8.2.2" id="verify-the-setup"><span class="header-section-number">8.2.2</span> Verify the setup</h3>
 <p>Simply run a MM test scenario. For openSUSE, you can find many
 relevant tests on <a href="https://openqa.opensuse.org">o3</a>, e.g.
@@ -8161,14 +8245,14 @@ look for networking-related tests like
 <p>To test GRE tunnels, you may want to change the jobs worker classes
 so the different jobs are executed on different workers. So you could
 call <code>openqa-clone-job</code> like this:</p>
-<div class="sourceCode" id="cb281"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb281-1"><a href="#cb281-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-clone-job</span> <span class="dt">\</span></span>
-<span id="cb281-2"><a href="#cb281-2" aria-hidden="true" tabindex="-1"></a>--skip-chained-deps <span class="dt">\</span></span>
-<span id="cb281-3"><a href="#cb281-3" aria-hidden="true" tabindex="-1"></a>--max-depth 0 <span class="dt">\</span></span>
-<span id="cb281-4"><a href="#cb281-4" aria-hidden="true" tabindex="-1"></a>--within-instance <span class="dt">\</span></span>
-<span id="cb281-5"><a href="#cb281-5" aria-hidden="true" tabindex="-1"></a>https://openqa.opensuse.org/tests/3886213 <span class="dt">\</span></span>
-<span id="cb281-6"><a href="#cb281-6" aria-hidden="true" tabindex="-1"></a>_GROUP=0 BUILD+=test-mm-setup <span class="dt">\</span></span>
-<span id="cb281-7"><a href="#cb281-7" aria-hidden="true" tabindex="-1"></a>WORKER_CLASS:wicked_basic_ref+=,worker_foo <span class="dt">\</span></span>
-<span id="cb281-8"><a href="#cb281-8" aria-hidden="true" tabindex="-1"></a>WORKER_CLASS:wicked_basic_sut+=,worker_bar</span></code></pre></div>
+<div class="sourceCode" id="cb283"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb283-1"><a href="#cb283-1" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-clone-job</span> <span class="dt">\</span></span>
+<span id="cb283-2"><a href="#cb283-2" aria-hidden="true" tabindex="-1"></a>--skip-chained-deps <span class="dt">\</span></span>
+<span id="cb283-3"><a href="#cb283-3" aria-hidden="true" tabindex="-1"></a>--max-depth 0 <span class="dt">\</span></span>
+<span id="cb283-4"><a href="#cb283-4" aria-hidden="true" tabindex="-1"></a>--within-instance <span class="dt">\</span></span>
+<span id="cb283-5"><a href="#cb283-5" aria-hidden="true" tabindex="-1"></a>https://openqa.opensuse.org/tests/3886213 <span class="dt">\</span></span>
+<span id="cb283-6"><a href="#cb283-6" aria-hidden="true" tabindex="-1"></a>_GROUP=0 BUILD+=test-mm-setup <span class="dt">\</span></span>
+<span id="cb283-7"><a href="#cb283-7" aria-hidden="true" tabindex="-1"></a>WORKER_CLASS:wicked_basic_ref+=,worker_foo <span class="dt">\</span></span>
+<span id="cb283-8"><a href="#cb283-8" aria-hidden="true" tabindex="-1"></a>WORKER_CLASS:wicked_basic_sut+=,worker_bar</span></code></pre></div>
 <p>Also be sure to reboot the worker host to make sure the setup is
 actually persistent.</p>
 <h4 data-number="8.2.2.1" id="start-test-vms-manually"><span class="header-section-number">8.2.2.1</span> Start test VMs
@@ -8176,11 +8260,11 @@ manually</h4>
 <p>You may also start VMs manually to verify the setup.</p>
 <p>First, download a suitable image and launch a VM in the same way
 <code>os-autoinst</code> would do for MM jobs:</p>
-<div class="sourceCode" id="cb282"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb282-1"><a href="#cb282-1" aria-hidden="true" tabindex="-1"></a><span class="fu">wget</span> https://download.opensuse.org/tumbleweed/appliances/openSUSE-Tumbleweed-Minimal-VM.x86_64-Cloud.qcow2</span>
-<span id="cb282-2"><a href="#cb282-2" aria-hidden="true" tabindex="-1"></a><span class="ex">qemu-system-x86_64</span> <span class="at">-m</span> 2048 <span class="at">-enable-kvm</span> <span class="at">-vnc</span> :42 <span class="at">-snapshot</span> <span class="dt">\</span></span>
-<span id="cb282-3"><a href="#cb282-3" aria-hidden="true" tabindex="-1"></a>-netdev tap,id=qanet0,ifname=tap40,script=no,downscript=no <span class="dt">\</span></span>
-<span id="cb282-4"><a href="#cb282-4" aria-hidden="true" tabindex="-1"></a>-device virtio-net,netdev=qanet0,mac=52:54:00:13:0b:4a <span class="dt">\</span></span>
-<span id="cb282-5"><a href="#cb282-5" aria-hidden="true" tabindex="-1"></a>openSUSE-Tumbleweed-Minimal-VM.x86_64-Cloud.qcow2</span></code></pre></div>
+<div class="sourceCode" id="cb284"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb284-1"><a href="#cb284-1" aria-hidden="true" tabindex="-1"></a><span class="fu">wget</span> https://download.opensuse.org/tumbleweed/appliances/openSUSE-Tumbleweed-Minimal-VM.x86_64-Cloud.qcow2</span>
+<span id="cb284-2"><a href="#cb284-2" aria-hidden="true" tabindex="-1"></a><span class="ex">qemu-system-x86_64</span> <span class="at">-m</span> 2048 <span class="at">-enable-kvm</span> <span class="at">-vnc</span> :42 <span class="at">-snapshot</span> <span class="dt">\</span></span>
+<span id="cb284-3"><a href="#cb284-3" aria-hidden="true" tabindex="-1"></a>-netdev tap,id=qanet0,ifname=tap40,script=no,downscript=no <span class="dt">\</span></span>
+<span id="cb284-4"><a href="#cb284-4" aria-hidden="true" tabindex="-1"></a>-device virtio-net,netdev=qanet0,mac=52:54:00:13:0b:4a <span class="dt">\</span></span>
+<span id="cb284-5"><a href="#cb284-5" aria-hidden="true" tabindex="-1"></a>openSUSE-Tumbleweed-Minimal-VM.x86_64-Cloud.qcow2</span></code></pre></div>
 <p>The image used here is of course just an example. You need to make
 sure to assign a unique MAC address (e.g. by adjusting the last two
 figures in the example; this will not conflict with MAC addresses used
@@ -8239,28 +8323,28 @@ assignment</li>
 </ol>
 <p>The configuration and operation can be checked with the following
 commands:</p>
-<div class="sourceCode" id="cb284"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb284-1"><a href="#cb284-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cat</span> /proc/sys/net/ipv4/conf/<span class="dt">{br1</span><span class="op">,</span><span class="dt">eth0}</span>/forwarding <span class="co"># check whether IP forwarding is enabled</span></span>
-<span id="cb284-2"><a href="#cb284-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ovs-vsctl</span> show <span class="co"># shows the bridge br1, the tap devices are assigned to it</span></span>
-<span id="cb284-3"><a href="#cb284-3" aria-hidden="true" tabindex="-1"></a><span class="ex">ovs-ofctl</span> dump-flows br1 <span class="co"># shows the rules installed by os-autoinst-openvswitch in table=0</span></span>
-<span id="cb284-4"><a href="#cb284-4" aria-hidden="true" tabindex="-1"></a><span class="ex">ovs-dpctl</span> show <span class="co"># show basic info on all datapaths</span></span>
-<span id="cb284-5"><a href="#cb284-5" aria-hidden="true" tabindex="-1"></a><span class="ex">ovs-dpctl</span> dump-flows <span class="co"># displays flows in datapaths</span></span>
-<span id="cb284-6"><a href="#cb284-6" aria-hidden="true" tabindex="-1"></a><span class="ex">ovs-appctl</span> rstp/show <span class="co"># show rstp information</span></span>
-<span id="cb284-7"><a href="#cb284-7" aria-hidden="true" tabindex="-1"></a><span class="ex">ovs-appctl</span> fdb/show br1 <span class="co"># show MAC address table</span></span></code></pre></div>
+<div class="sourceCode" id="cb286"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb286-1"><a href="#cb286-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cat</span> /proc/sys/net/ipv4/conf/<span class="dt">{br1</span><span class="op">,</span><span class="dt">eth0}</span>/forwarding <span class="co"># check whether IP forwarding is enabled</span></span>
+<span id="cb286-2"><a href="#cb286-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ovs-vsctl</span> show <span class="co"># shows the bridge br1, the tap devices are assigned to it</span></span>
+<span id="cb286-3"><a href="#cb286-3" aria-hidden="true" tabindex="-1"></a><span class="ex">ovs-ofctl</span> dump-flows br1 <span class="co"># shows the rules installed by os-autoinst-openvswitch in table=0</span></span>
+<span id="cb286-4"><a href="#cb286-4" aria-hidden="true" tabindex="-1"></a><span class="ex">ovs-dpctl</span> show <span class="co"># show basic info on all datapaths</span></span>
+<span id="cb286-5"><a href="#cb286-5" aria-hidden="true" tabindex="-1"></a><span class="ex">ovs-dpctl</span> dump-flows <span class="co"># displays flows in datapaths</span></span>
+<span id="cb286-6"><a href="#cb286-6" aria-hidden="true" tabindex="-1"></a><span class="ex">ovs-appctl</span> rstp/show <span class="co"># show rstp information</span></span>
+<span id="cb286-7"><a href="#cb286-7" aria-hidden="true" tabindex="-1"></a><span class="ex">ovs-appctl</span> fdb/show br1 <span class="co"># show MAC address table</span></span></code></pre></div>
 <p>When everything is ok and the machines are able to communicate, the
 ovs-vsctl should show something like the following:</p>
-<div class="sourceCode" id="cb285"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb285-1"><a href="#cb285-1" aria-hidden="true" tabindex="-1"></a><span class="ex">Bridge</span> <span class="st">&quot;br0&quot;</span></span>
-<span id="cb285-2"><a href="#cb285-2" aria-hidden="true" tabindex="-1"></a>    <span class="ex">Port</span> <span class="st">&quot;br0&quot;</span></span>
-<span id="cb285-3"><a href="#cb285-3" aria-hidden="true" tabindex="-1"></a>        <span class="ex">Interface</span> <span class="st">&quot;br0&quot;</span></span>
-<span id="cb285-4"><a href="#cb285-4" aria-hidden="true" tabindex="-1"></a>            <span class="ex">type:</span> internal</span>
-<span id="cb285-5"><a href="#cb285-5" aria-hidden="true" tabindex="-1"></a>    <span class="ex">Port</span> <span class="st">&quot;tap0&quot;</span></span>
-<span id="cb285-6"><a href="#cb285-6" aria-hidden="true" tabindex="-1"></a>        <span class="ex">Interface</span> <span class="st">&quot;tap0&quot;</span></span>
-<span id="cb285-7"><a href="#cb285-7" aria-hidden="true" tabindex="-1"></a>    <span class="ex">Port</span> <span class="st">&quot;tap1&quot;</span></span>
-<span id="cb285-8"><a href="#cb285-8" aria-hidden="true" tabindex="-1"></a>        <span class="ex">tag:</span> 1</span>
-<span id="cb285-9"><a href="#cb285-9" aria-hidden="true" tabindex="-1"></a>        <span class="ex">Interface</span> <span class="st">&quot;tap1&quot;</span></span>
-<span id="cb285-10"><a href="#cb285-10" aria-hidden="true" tabindex="-1"></a>    <span class="ex">Port</span> <span class="st">&quot;tap2&quot;</span></span>
-<span id="cb285-11"><a href="#cb285-11" aria-hidden="true" tabindex="-1"></a>        <span class="ex">tag:</span> 1</span>
-<span id="cb285-12"><a href="#cb285-12" aria-hidden="true" tabindex="-1"></a>        <span class="ex">Interface</span> <span class="st">&quot;tap2&quot;</span></span>
-<span id="cb285-13"><a href="#cb285-13" aria-hidden="true" tabindex="-1"></a>  <span class="ex">ovs_version:</span> <span class="st">&quot;2.11.1&quot;</span></span></code></pre></div>
+<div class="sourceCode" id="cb287"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb287-1"><a href="#cb287-1" aria-hidden="true" tabindex="-1"></a><span class="ex">Bridge</span> <span class="st">&quot;br0&quot;</span></span>
+<span id="cb287-2"><a href="#cb287-2" aria-hidden="true" tabindex="-1"></a>    <span class="ex">Port</span> <span class="st">&quot;br0&quot;</span></span>
+<span id="cb287-3"><a href="#cb287-3" aria-hidden="true" tabindex="-1"></a>        <span class="ex">Interface</span> <span class="st">&quot;br0&quot;</span></span>
+<span id="cb287-4"><a href="#cb287-4" aria-hidden="true" tabindex="-1"></a>            <span class="ex">type:</span> internal</span>
+<span id="cb287-5"><a href="#cb287-5" aria-hidden="true" tabindex="-1"></a>    <span class="ex">Port</span> <span class="st">&quot;tap0&quot;</span></span>
+<span id="cb287-6"><a href="#cb287-6" aria-hidden="true" tabindex="-1"></a>        <span class="ex">Interface</span> <span class="st">&quot;tap0&quot;</span></span>
+<span id="cb287-7"><a href="#cb287-7" aria-hidden="true" tabindex="-1"></a>    <span class="ex">Port</span> <span class="st">&quot;tap1&quot;</span></span>
+<span id="cb287-8"><a href="#cb287-8" aria-hidden="true" tabindex="-1"></a>        <span class="ex">tag:</span> 1</span>
+<span id="cb287-9"><a href="#cb287-9" aria-hidden="true" tabindex="-1"></a>        <span class="ex">Interface</span> <span class="st">&quot;tap1&quot;</span></span>
+<span id="cb287-10"><a href="#cb287-10" aria-hidden="true" tabindex="-1"></a>    <span class="ex">Port</span> <span class="st">&quot;tap2&quot;</span></span>
+<span id="cb287-11"><a href="#cb287-11" aria-hidden="true" tabindex="-1"></a>        <span class="ex">tag:</span> 1</span>
+<span id="cb287-12"><a href="#cb287-12" aria-hidden="true" tabindex="-1"></a>        <span class="ex">Interface</span> <span class="st">&quot;tap2&quot;</span></span>
+<span id="cb287-13"><a href="#cb287-13" aria-hidden="true" tabindex="-1"></a>  <span class="ex">ovs_version:</span> <span class="st">&quot;2.11.1&quot;</span></span></code></pre></div>
 <blockquote>
 <p><strong>NOTE:</strong> Notice the tag numbers are assigned to tap1
 and tap2. They should have the same number.</p>
@@ -8280,9 +8364,9 @@ setting <code>FirewallBackend</code> in
 <code>/etc/firewalld/firewalld.conf</code>. SuSEfirewall2 is always
 using <code>iptables</code>.</p>
 </blockquote>
-<div class="sourceCode" id="cb286"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb286-1"><a href="#cb286-1" aria-hidden="true" tabindex="-1"></a><span class="ex">nft</span> list tables           <span class="co"># list all tables</span></span>
-<span id="cb286-2"><a href="#cb286-2" aria-hidden="true" tabindex="-1"></a><span class="ex">nft</span> list table firewalld  <span class="co"># list all rules in the specified table</span></span></code></pre></div>
-<div class="sourceCode" id="cb287"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb287-1"><a href="#cb287-1" aria-hidden="true" tabindex="-1"></a><span class="ex">iptables</span> <span class="at">--list</span> <span class="at">--verbose</span> <span class="co"># list all rules with package counts</span></span></code></pre></div>
+<div class="sourceCode" id="cb288"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb288-1"><a href="#cb288-1" aria-hidden="true" tabindex="-1"></a><span class="ex">nft</span> list tables           <span class="co"># list all tables</span></span>
+<span id="cb288-2"><a href="#cb288-2" aria-hidden="true" tabindex="-1"></a><span class="ex">nft</span> list table firewalld  <span class="co"># list all rules in the specified table</span></span></code></pre></div>
+<div class="sourceCode" id="cb289"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb289-1"><a href="#cb289-1" aria-hidden="true" tabindex="-1"></a><span class="ex">iptables</span> <span class="at">--list</span> <span class="at">--verbose</span> <span class="co"># list all rules with package counts</span></span></code></pre></div>
 <p>Check the flow of packets over the network:</p>
 <ul>
 <li>packets from tapX to br1 create additional rules in table=1</li>
@@ -8305,12 +8389,12 @@ to existing rules</a>).</p>
 sizes</h3>
 <h4 data-number="8.2.4.1" id="initial-setup-for-all-experiments"><span class="header-section-number">8.2.4.1</span> Initial setup for all
 experiments</h4>
-<div class="sourceCode" id="cb288"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb288-1"><a href="#cb288-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Enable ip forwarding</span></span>
-<span id="cb288-2"><a href="#cb288-2" aria-hidden="true" tabindex="-1"></a><span class="ex">sysctl</span> <span class="at">-w</span> net.ipv4.ip_forward=1</span>
-<span id="cb288-3"><a href="#cb288-3" aria-hidden="true" tabindex="-1"></a><span class="ex">sysctl</span> <span class="at">-w</span> net.ipv6.conf.all.forwarding=1</span>
-<span id="cb288-4"><a href="#cb288-4" aria-hidden="true" tabindex="-1"></a><span class="co"># Install and enable openvswitch</span></span>
-<span id="cb288-5"><a href="#cb288-5" aria-hidden="true" tabindex="-1"></a><span class="ex">zypper</span> in openvswitch3</span>
-<span id="cb288-6"><a href="#cb288-6" aria-hidden="true" tabindex="-1"></a><span class="ex">systemctl</span> enable <span class="at">--now</span> openvswitch</span></code></pre></div>
+<div class="sourceCode" id="cb290"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb290-1"><a href="#cb290-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Enable ip forwarding</span></span>
+<span id="cb290-2"><a href="#cb290-2" aria-hidden="true" tabindex="-1"></a><span class="ex">sysctl</span> <span class="at">-w</span> net.ipv4.ip_forward=1</span>
+<span id="cb290-3"><a href="#cb290-3" aria-hidden="true" tabindex="-1"></a><span class="ex">sysctl</span> <span class="at">-w</span> net.ipv6.conf.all.forwarding=1</span>
+<span id="cb290-4"><a href="#cb290-4" aria-hidden="true" tabindex="-1"></a><span class="co"># Install and enable openvswitch</span></span>
+<span id="cb290-5"><a href="#cb290-5" aria-hidden="true" tabindex="-1"></a><span class="ex">zypper</span> in openvswitch3</span>
+<span id="cb290-6"><a href="#cb290-6" aria-hidden="true" tabindex="-1"></a><span class="ex">systemctl</span> enable <span class="at">--now</span> openvswitch</span></code></pre></div>
 <table>
 <thead>
 <tr>
@@ -8343,31 +8427,31 @@ benefit of not needing explicit route assignment).</p>
 <h4 data-number="8.2.4.2" id="simple-scenario"><span class="header-section-number">8.2.4.2</span> Simple scenario</h4>
 <p>Two servers with a single bridge on each side connected with GRE
 tunnel.</p>
-<div class="sourceCode" id="cb289"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb289-1"><a href="#cb289-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Create bridge and tunnel</span></span>
-<span id="cb289-2"><a href="#cb289-2" aria-hidden="true" tabindex="-1"></a><span class="ex">nmcli</span> con add type bridge con.int br0 bridge.stp yes ipv4.method manual ipv4.address <span class="st">&quot;</span><span class="va">$bridge_address</span><span class="st">&quot;</span> ipv4.routes 192.168.42.0/23</span>
-<span id="cb289-3"><a href="#cb289-3" aria-hidden="true" tabindex="-1"></a><span class="ex">nmcli</span> con add type ip-tunnel mode gretap con.int gre1 master br0 remote <span class="st">&quot;</span><span class="va">$remote_ip</span><span class="st">&quot;</span></span>
-<span id="cb289-4"><a href="#cb289-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb289-5"><a href="#cb289-5" aria-hidden="true" tabindex="-1"></a><span class="co"># Test the tunnel with ping</span></span>
-<span id="cb289-6"><a href="#cb289-6" aria-hidden="true" tabindex="-1"></a><span class="co">#   -M do   -- prohibit fragmentation</span></span>
-<span id="cb289-7"><a href="#cb289-7" aria-hidden="true" tabindex="-1"></a><span class="co">#   -s xxxx -- set packet size</span></span>
-<span id="cb289-8"><a href="#cb289-8" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb289-9"><a href="#cb289-9" aria-hidden="true" tabindex="-1"></a><span class="fu">ping</span> <span class="at">-c</span> 3 <span class="at">-M</span> do <span class="at">-s</span> 1300 192.168.42.1</span>
-<span id="cb289-10"><a href="#cb289-10" aria-hidden="true" tabindex="-1"></a><span class="fu">ping</span> <span class="at">-c</span> 3 <span class="at">-M</span> do <span class="at">-s</span> 1300 192.168.43.1</span></code></pre></div>
+<div class="sourceCode" id="cb291"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb291-1"><a href="#cb291-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Create bridge and tunnel</span></span>
+<span id="cb291-2"><a href="#cb291-2" aria-hidden="true" tabindex="-1"></a><span class="ex">nmcli</span> con add type bridge con.int br0 bridge.stp yes ipv4.method manual ipv4.address <span class="st">&quot;</span><span class="va">$bridge_address</span><span class="st">&quot;</span> ipv4.routes 192.168.42.0/23</span>
+<span id="cb291-3"><a href="#cb291-3" aria-hidden="true" tabindex="-1"></a><span class="ex">nmcli</span> con add type ip-tunnel mode gretap con.int gre1 master br0 remote <span class="st">&quot;</span><span class="va">$remote_ip</span><span class="st">&quot;</span></span>
+<span id="cb291-4"><a href="#cb291-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb291-5"><a href="#cb291-5" aria-hidden="true" tabindex="-1"></a><span class="co"># Test the tunnel with ping</span></span>
+<span id="cb291-6"><a href="#cb291-6" aria-hidden="true" tabindex="-1"></a><span class="co">#   -M do   -- prohibit fragmentation</span></span>
+<span id="cb291-7"><a href="#cb291-7" aria-hidden="true" tabindex="-1"></a><span class="co">#   -s xxxx -- set packet size</span></span>
+<span id="cb291-8"><a href="#cb291-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb291-9"><a href="#cb291-9" aria-hidden="true" tabindex="-1"></a><span class="fu">ping</span> <span class="at">-c</span> 3 <span class="at">-M</span> do <span class="at">-s</span> 1300 192.168.42.1</span>
+<span id="cb291-10"><a href="#cb291-10" aria-hidden="true" tabindex="-1"></a><span class="fu">ping</span> <span class="at">-c</span> 3 <span class="at">-M</span> do <span class="at">-s</span> 1300 192.168.43.1</span></code></pre></div>
 <h4 data-number="8.2.4.3" id="scenario-with-openvswitch"><span class="header-section-number">8.2.4.3</span> Scenario with
 openvswitch</h4>
 <p>Two servers with a one virtual bridge connected with GRE tunnel.</p>
-<div class="sourceCode" id="cb290"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb290-1"><a href="#cb290-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Create bridge, port and interface</span></span>
-<span id="cb290-2"><a href="#cb290-2" aria-hidden="true" tabindex="-1"></a><span class="ex">nmcli</span> con add type ovs-bridge con.int br0 ovs-bridge.rstp-enable yes</span>
-<span id="cb290-3"><a href="#cb290-3" aria-hidden="true" tabindex="-1"></a><span class="ex">nmcli</span> con add type ovs-port con.int br0 con.master br0</span>
-<span id="cb290-4"><a href="#cb290-4" aria-hidden="true" tabindex="-1"></a><span class="ex">nmcli</span> con add type ovs-interface con.int br0 con.master br0 ipv4.method manual ipv4.address <span class="st">&quot;</span><span class="va">$bridge_address</span><span class="st">&quot;</span> ipv4.routes 192.168.42.0/23</span>
-<span id="cb290-5"><a href="#cb290-5" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb290-6"><a href="#cb290-6" aria-hidden="true" tabindex="-1"></a><span class="co"># Create GRE tunnel</span></span>
-<span id="cb290-7"><a href="#cb290-7" aria-hidden="true" tabindex="-1"></a><span class="ex">nmcli</span> con add type ovs-port con.int gre1 con.master br0</span>
-<span id="cb290-8"><a href="#cb290-8" aria-hidden="true" tabindex="-1"></a><span class="ex">nmcli</span> con add type ip-tunnel mode gretap con.int gre1 master gre1 remote <span class="st">&quot;</span><span class="va">$remote_ip</span><span class="st">&quot;</span></span>
-<span id="cb290-9"><a href="#cb290-9" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb290-10"><a href="#cb290-10" aria-hidden="true" tabindex="-1"></a><span class="co"># Test the tunnel</span></span>
-<span id="cb290-11"><a href="#cb290-11" aria-hidden="true" tabindex="-1"></a><span class="fu">ping</span> <span class="at">-c</span> 3 <span class="at">-M</span> do <span class="at">-s</span> 1300 192.168.42.1</span>
-<span id="cb290-12"><a href="#cb290-12" aria-hidden="true" tabindex="-1"></a><span class="fu">ping</span> <span class="at">-c</span> 3 <span class="at">-M</span> do <span class="at">-s</span> 1300 192.168.43.1</span></code></pre></div>
+<div class="sourceCode" id="cb292"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb292-1"><a href="#cb292-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Create bridge, port and interface</span></span>
+<span id="cb292-2"><a href="#cb292-2" aria-hidden="true" tabindex="-1"></a><span class="ex">nmcli</span> con add type ovs-bridge con.int br0 ovs-bridge.rstp-enable yes</span>
+<span id="cb292-3"><a href="#cb292-3" aria-hidden="true" tabindex="-1"></a><span class="ex">nmcli</span> con add type ovs-port con.int br0 con.master br0</span>
+<span id="cb292-4"><a href="#cb292-4" aria-hidden="true" tabindex="-1"></a><span class="ex">nmcli</span> con add type ovs-interface con.int br0 con.master br0 ipv4.method manual ipv4.address <span class="st">&quot;</span><span class="va">$bridge_address</span><span class="st">&quot;</span> ipv4.routes 192.168.42.0/23</span>
+<span id="cb292-5"><a href="#cb292-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb292-6"><a href="#cb292-6" aria-hidden="true" tabindex="-1"></a><span class="co"># Create GRE tunnel</span></span>
+<span id="cb292-7"><a href="#cb292-7" aria-hidden="true" tabindex="-1"></a><span class="ex">nmcli</span> con add type ovs-port con.int gre1 con.master br0</span>
+<span id="cb292-8"><a href="#cb292-8" aria-hidden="true" tabindex="-1"></a><span class="ex">nmcli</span> con add type ip-tunnel mode gretap con.int gre1 master gre1 remote <span class="st">&quot;</span><span class="va">$remote_ip</span><span class="st">&quot;</span></span>
+<span id="cb292-9"><a href="#cb292-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb292-10"><a href="#cb292-10" aria-hidden="true" tabindex="-1"></a><span class="co"># Test the tunnel</span></span>
+<span id="cb292-11"><a href="#cb292-11" aria-hidden="true" tabindex="-1"></a><span class="fu">ping</span> <span class="at">-c</span> 3 <span class="at">-M</span> do <span class="at">-s</span> 1300 192.168.42.1</span>
+<span id="cb292-12"><a href="#cb292-12" aria-hidden="true" tabindex="-1"></a><span class="fu">ping</span> <span class="at">-c</span> 3 <span class="at">-M</span> do <span class="at">-s</span> 1300 192.168.43.1</span></code></pre></div>
 <pre><code>#  ovs-vsctl show
 de1f31e9-1b51-4cc3-954a-4e037191ac07
     Bridge br0
@@ -8383,17 +8467,17 @@ openvswitch</h4>
 <p>openvswitch uses flow-based GRE tunneling, i.e. one interface
 <code>gre_sys</code> for all tunnels, the tunnel can be created by
 <code>ovs-vsctl</code>. After that, everything works as expected.</p>
-<div class="sourceCode" id="cb292"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb292-1"><a href="#cb292-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Create bridge, port and interface</span></span>
-<span id="cb292-2"><a href="#cb292-2" aria-hidden="true" tabindex="-1"></a><span class="ex">nmcli</span> con add type ovs-bridge con.int br0 ovs-bridge.rstp-enable yes</span>
-<span id="cb292-3"><a href="#cb292-3" aria-hidden="true" tabindex="-1"></a><span class="ex">nmcli</span> con add type ovs-port con.int br0 con.master br0</span>
-<span id="cb292-4"><a href="#cb292-4" aria-hidden="true" tabindex="-1"></a><span class="ex">nmcli</span> con add type ovs-interface con.int br0 con.master br0 ipv4.method manual ipv4.address <span class="st">&quot;</span><span class="va">$bridge_address</span><span class="st">&quot;</span> ipv4.routes 192.168.42.0/23</span>
-<span id="cb292-5"><a href="#cb292-5" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb292-6"><a href="#cb292-6" aria-hidden="true" tabindex="-1"></a><span class="co"># Create GRE tunnel</span></span>
-<span id="cb292-7"><a href="#cb292-7" aria-hidden="true" tabindex="-1"></a><span class="ex">ovs-vsctl</span> add-port br0 gre1 <span class="at">--</span> set interface gre1 type=gre options:remote_ip=<span class="st">&quot;</span><span class="va">$remote_ip</span><span class="st">&quot;</span></span>
-<span id="cb292-8"><a href="#cb292-8" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb292-9"><a href="#cb292-9" aria-hidden="true" tabindex="-1"></a><span class="co"># Test the tunnel</span></span>
-<span id="cb292-10"><a href="#cb292-10" aria-hidden="true" tabindex="-1"></a><span class="fu">ping</span> <span class="at">-c</span> 3 <span class="at">-M</span> do <span class="at">-s</span> 1300 192.168.42.1</span>
-<span id="cb292-11"><a href="#cb292-11" aria-hidden="true" tabindex="-1"></a><span class="fu">ping</span> <span class="at">-c</span> 3 <span class="at">-M</span> do <span class="at">-s</span> 1300 192.168.43.1</span></code></pre></div>
+<div class="sourceCode" id="cb294"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb294-1"><a href="#cb294-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Create bridge, port and interface</span></span>
+<span id="cb294-2"><a href="#cb294-2" aria-hidden="true" tabindex="-1"></a><span class="ex">nmcli</span> con add type ovs-bridge con.int br0 ovs-bridge.rstp-enable yes</span>
+<span id="cb294-3"><a href="#cb294-3" aria-hidden="true" tabindex="-1"></a><span class="ex">nmcli</span> con add type ovs-port con.int br0 con.master br0</span>
+<span id="cb294-4"><a href="#cb294-4" aria-hidden="true" tabindex="-1"></a><span class="ex">nmcli</span> con add type ovs-interface con.int br0 con.master br0 ipv4.method manual ipv4.address <span class="st">&quot;</span><span class="va">$bridge_address</span><span class="st">&quot;</span> ipv4.routes 192.168.42.0/23</span>
+<span id="cb294-5"><a href="#cb294-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb294-6"><a href="#cb294-6" aria-hidden="true" tabindex="-1"></a><span class="co"># Create GRE tunnel</span></span>
+<span id="cb294-7"><a href="#cb294-7" aria-hidden="true" tabindex="-1"></a><span class="ex">ovs-vsctl</span> add-port br0 gre1 <span class="at">--</span> set interface gre1 type=gre options:remote_ip=<span class="st">&quot;</span><span class="va">$remote_ip</span><span class="st">&quot;</span></span>
+<span id="cb294-8"><a href="#cb294-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb294-9"><a href="#cb294-9" aria-hidden="true" tabindex="-1"></a><span class="co"># Test the tunnel</span></span>
+<span id="cb294-10"><a href="#cb294-10" aria-hidden="true" tabindex="-1"></a><span class="fu">ping</span> <span class="at">-c</span> 3 <span class="at">-M</span> do <span class="at">-s</span> 1300 192.168.42.1</span>
+<span id="cb294-11"><a href="#cb294-11" aria-hidden="true" tabindex="-1"></a><span class="fu">ping</span> <span class="at">-c</span> 3 <span class="at">-M</span> do <span class="at">-s</span> 1300 192.168.43.1</span></code></pre></div>
 <pre><code>#  ovs-vsctl show
 de1f31e9-1b51-4cc3-954a-4e037191ac07
     Bridge br0
@@ -8421,8 +8505,8 @@ create a machine with the following settings:</p>
 <li><p><code>NICVLAN=0</code></p></li>
 </ul>
 <p>Start the switch and user mode networking:</p>
-<div class="sourceCode" id="cb294"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb294-1"><a href="#cb294-1" aria-hidden="true" tabindex="-1"></a><span class="ex">systemctl</span> enable <span class="at">--now</span> openqa-vde_switch</span>
-<span id="cb294-2"><a href="#cb294-2" aria-hidden="true" tabindex="-1"></a><span class="ex">systemctl</span> enable <span class="at">--now</span> openqa-slirpvde</span></code></pre></div>
+<div class="sourceCode" id="cb296"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb296-1"><a href="#cb296-1" aria-hidden="true" tabindex="-1"></a><span class="ex">systemctl</span> enable <span class="at">--now</span> openqa-vde_switch</span>
+<span id="cb296-2"><a href="#cb296-2" aria-hidden="true" tabindex="-1"></a><span class="ex">systemctl</span> enable <span class="at">--now</span> openqa-slirpvde</span></code></pre></div>
 <p>With this setting all jobs on the same host would be in the same
 network and share the same SLIRP instance.</p>
 <h1 data-number="9" id="contributing"><span class="header-section-number">9</span> Contributing</h1>
@@ -8482,7 +8566,7 @@ and are the right way to contribute improvements and fixes.</p>
 <li>Every commit is checked in <a href="https://circleci.com/dashboard">CI</a> as soon as you create a
 pull request, but you <strong>should</strong> run the tidy scripts
 locally, i.e. before every commit call:
-<div class="sourceCode" id="cb295"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb295-1"><a href="#cb295-1" aria-hidden="true" tabindex="-1"></a><span class="fu">make</span> tidy</span></code></pre></div>
+<div class="sourceCode" id="cb297"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb297-1"><a href="#cb297-1" aria-hidden="true" tabindex="-1"></a><span class="fu">make</span> tidy</span></code></pre></div>
 This ensures your Perl, JavaScript and Python code changes are
 consistent with the style rules (see <a href="#javascript-and-css">JavaScript and CSS</a> for installing Node.js
 tooling like <code>prettier</code>).</li>
@@ -8645,7 +8729,7 @@ development.</p>
 minimal runtime environment.</p>
 <h3 data-number="9.6.2" id="development-dependencies"><span class="header-section-number">9.6.2</span> Development Dependencies</h3>
 <p>For openSUSE:</p>
-<div class="sourceCode" id="cb296"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb296-1"><a href="#cb296-1" aria-hidden="true" tabindex="-1"></a><span class="ex">zypper</span> install openQA-devel</span></code></pre></div>
+<div class="sourceCode" id="cb298"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb298-1"><a href="#cb298-1" aria-hidden="true" tabindex="-1"></a><span class="ex">zypper</span> install openQA-devel</span></code></pre></div>
 <p>For distributions without those packages, look into
 <code>dependencies.yaml</code> or <code>dist/rpm/openQA.spec</code> like
 above. The <code>devel_*requires</code> sections/definitions list
@@ -8673,28 +8757,28 @@ existing tests or start the daemons manually.</p>
 Dependencies</a> first.</p>
 <h3 data-number="9.7.1" id="conducting-tests"><span class="header-section-number">9.7.1</span> Conducting tests</h3>
 <p>To execute all existing checks and tests simply call:</p>
-<div class="sourceCode" id="cb297"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb297-1"><a href="#cb297-1" aria-hidden="true" tabindex="-1"></a><span class="fu">make</span> test</span></code></pre></div>
+<div class="sourceCode" id="cb299"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb299-1"><a href="#cb299-1" aria-hidden="true" tabindex="-1"></a><span class="fu">make</span> test</span></code></pre></div>
 <p>for style checks, unit and integration tests.</p>
 <p>To execute single tests call <code>make</code> with the selected
 tests in the <code>TESTS</code> variable specified as a white-space
 separated list, for example:</p>
-<div class="sourceCode" id="cb298"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb298-1"><a href="#cb298-1" aria-hidden="true" tabindex="-1"></a><span class="fu">make</span> test TESTS=t/config.t</span></code></pre></div>
+<div class="sourceCode" id="cb300"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb300-1"><a href="#cb300-1" aria-hidden="true" tabindex="-1"></a><span class="fu">make</span> test TESTS=t/config.t</span></code></pre></div>
 <p>or</p>
-<div class="sourceCode" id="cb299"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb299-1"><a href="#cb299-1" aria-hidden="true" tabindex="-1"></a><span class="fu">make</span> test TESTS=<span class="st">&quot;t/foo.t t/bar.t&quot;</span></span></code></pre></div>
+<div class="sourceCode" id="cb301"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb301-1"><a href="#cb301-1" aria-hidden="true" tabindex="-1"></a><span class="fu">make</span> test TESTS=<span class="st">&quot;t/foo.t t/bar.t&quot;</span></span></code></pre></div>
 <p>To run only unit tests without other tests (perltidy or database
 tests):</p>
-<div class="sourceCode" id="cb300"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb300-1"><a href="#cb300-1" aria-hidden="true" tabindex="-1"></a><span class="fu">make</span> test-unit-and-integration TESTS=t/foo.t</span></code></pre></div>
+<div class="sourceCode" id="cb302"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb302-1"><a href="#cb302-1" aria-hidden="true" tabindex="-1"></a><span class="fu">make</span> test-unit-and-integration TESTS=t/foo.t</span></code></pre></div>
 <p>Or use <code>prove</code> after pointing to a local test database in
 the environment variable <code>TEST_PG</code>. Also, If you set a custom
 base directory, be sure to unset it when running tests. Example:</p>
-<div class="sourceCode" id="cb301"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb301-1"><a href="#cb301-1" aria-hidden="true" tabindex="-1"></a><span class="va">TEST_PG</span><span class="op">=</span><span class="st">&#39;DBI:Pg:dbname=openqa_test;host=/dev/shm/tpg&#39;</span> <span class="va">OPENQA_BASEDIR</span><span class="op">=</span> <span class="va">LC_ALL</span><span class="op">=</span>C.utf8 <span class="va">LANGUAGE</span><span class="op">=</span> <span class="ex">prove</span> <span class="at">-v</span> t/14-grutasks.t</span></code></pre></div>
+<div class="sourceCode" id="cb303"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb303-1"><a href="#cb303-1" aria-hidden="true" tabindex="-1"></a><span class="va">TEST_PG</span><span class="op">=</span><span class="st">&#39;DBI:Pg:dbname=openqa_test;host=/dev/shm/tpg&#39;</span> <span class="va">OPENQA_BASEDIR</span><span class="op">=</span> <span class="va">LC_ALL</span><span class="op">=</span>C.utf8 <span class="va">LANGUAGE</span><span class="op">=</span> <span class="ex">prove</span> <span class="at">-v</span> t/14-grutasks.t</span></code></pre></div>
 <p>In the case of wanting to tweak the tests as above, to speed up the
 test initialization, start PostgreSQL using
 <code>t/test_postgresql</code> instead of using the system service.
 E.g.</p>
-<div class="sourceCode" id="cb302"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb302-1"><a href="#cb302-1" aria-hidden="true" tabindex="-1"></a><span class="ex">t/test_postgresql</span></span></code></pre></div>
+<div class="sourceCode" id="cb304"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb304-1"><a href="#cb304-1" aria-hidden="true" tabindex="-1"></a><span class="ex">t/test_postgresql</span></span></code></pre></div>
 <p>To check the coverage by individual test files easily call e.g.</p>
-<div class="sourceCode" id="cb303"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb303-1"><a href="#cb303-1" aria-hidden="true" tabindex="-1"></a><span class="fu">make</span> coverage TESTS=t/24-worker-engine.t</span></code></pre></div>
+<div class="sourceCode" id="cb305"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb305-1"><a href="#cb305-1" aria-hidden="true" tabindex="-1"></a><span class="fu">make</span> coverage TESTS=t/24-worker-engine.t</span></code></pre></div>
 <p>and take a look into the generated coverage HTML report in
 <code>cover_db/coverage.html</code>.</p>
 <p>We use annotations in some places to mark &quot;uncoverable&quot; code such as
@@ -8708,7 +8792,7 @@ test if there is unhandled output. This is useful to avoid having
 unhandled output in tests. To run tests directly with
 <code>prove</code>, set the <code>PROVE</code> variable when invoking
 <code>make</code>, e.g.:</p>
-<div class="sourceCode" id="cb305"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb305-1"><a href="#cb305-1" aria-hidden="true" tabindex="-1"></a><span class="va">PROVE</span><span class="op">=</span>prove <span class="fu">make</span> test TESTS=t/foo.t</span></code></pre></div>
+<div class="sourceCode" id="cb307"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb307-1"><a href="#cb307-1" aria-hidden="true" tabindex="-1"></a><span class="va">PROVE</span><span class="op">=</span>prove <span class="fu">make</span> test TESTS=t/foo.t</span></code></pre></div>
 <p>There are some ways to save some time when executing local tests:</p>
 <ul>
 <li><p>One option is selecting individual tests to run as explained
@@ -8752,8 +8836,8 @@ to <code>Fake</code> and increase the log level
 <p>To avoid these changes getting in your Git workflow, copy them to a
 new directory and set the environment variable
 <code>OPENQA_CONFIG</code>:</p>
-<div class="sourceCode" id="cb306"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb306-1"><a href="#cb306-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cp</span> <span class="at">-ar</span> etc/openqa etc/mine</span>
-<span id="cb306-2"><a href="#cb306-2" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">OPENQA_CONFIG</span><span class="op">=</span><span class="va">$PWD</span>/etc/mine</span></code></pre></div>
+<div class="sourceCode" id="cb308"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb308-1"><a href="#cb308-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cp</span> <span class="at">-ar</span> etc/openqa etc/mine</span>
+<span id="cb308-2"><a href="#cb308-2" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">OPENQA_CONFIG</span><span class="op">=</span><span class="va">$PWD</span>/etc/mine</span></code></pre></div>
 <blockquote>
 <p><strong>NOTE:</strong> <code>OPENQA_CONFIG</code> needs to point to
 the <strong>directory</strong> containing <code>openqa.ini</code>,
@@ -8787,7 +8871,7 @@ startup.</li>
 <p>The script <code>openqa-setup-db</code> can be used to conduct step 4
 and 5. You must still specify the user and database name and run it as
 user <code>postgres</code>:</p>
-<div class="sourceCode" id="cb307"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb307-1"><a href="#cb307-1" aria-hidden="true" tabindex="-1"></a><span class="fu">sudo</span> sudo <span class="at">-u</span> postgres openqa-setup-db your_username openqa-local</span></code></pre></div>
+<div class="sourceCode" id="cb309"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb309-1"><a href="#cb309-1" aria-hidden="true" tabindex="-1"></a><span class="fu">sudo</span> sudo <span class="at">-u</span> postgres openqa-setup-db your_username openqa-local</span></code></pre></div>
 <blockquote>
 <p><strong>NOTE:</strong> To remove the database again, you can use e.g.
 <code>dropdb openqa-local</code> as your regular user.</p>
@@ -8826,10 +8910,10 @@ retention settings and the important-build tags. Skipping the
 multi-gigabyte tables such as <code>screenshots</code> and
 <code>screenshot_links</code> shortens the restore from hours to
 minutes:</p>
-<div class="sourceCode" id="cb308"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb308-1"><a href="#cb308-1" aria-hidden="true" tabindex="-1"></a><span class="va">tables</span><span class="op">=</span><span class="st">&#39;users|job_group_parents|job_groups|jobs|comments|dbix_class_deploymenthandler_versions&#39;</span></span>
-<span id="cb308-2"><a href="#cb308-2" aria-hidden="true" tabindex="-1"></a><span class="ex">pg_restore</span> <span class="at">-d</span> openqa-dump <span class="at">--schema-only</span> path/to/dump</span>
-<span id="cb308-3"><a href="#cb308-3" aria-hidden="true" tabindex="-1"></a><span class="ex">pg_restore</span> <span class="at">-l</span> path/to/dump <span class="kw">|</span> <span class="fu">grep</span> <span class="at">-E</span> <span class="st">&quot;TABLE DATA public (</span><span class="va">$tables</span><span class="st">) |SEQUENCE SET public (</span><span class="va">$tables</span><span class="st">)_id_seq &quot;</span> <span class="op">&gt;</span> whitelist.lst</span>
-<span id="cb308-4"><a href="#cb308-4" aria-hidden="true" tabindex="-1"></a><span class="ex">pg_restore</span> <span class="at">-d</span> openqa-dump <span class="at">--data-only</span> <span class="at">-L</span> whitelist.lst path/to/dump</span></code></pre></div>
+<div class="sourceCode" id="cb310"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb310-1"><a href="#cb310-1" aria-hidden="true" tabindex="-1"></a><span class="va">tables</span><span class="op">=</span><span class="st">&#39;users|job_group_parents|job_groups|jobs|comments|dbix_class_deploymenthandler_versions&#39;</span></span>
+<span id="cb310-2"><a href="#cb310-2" aria-hidden="true" tabindex="-1"></a><span class="ex">pg_restore</span> <span class="at">-d</span> openqa-dump <span class="at">--schema-only</span> path/to/dump</span>
+<span id="cb310-3"><a href="#cb310-3" aria-hidden="true" tabindex="-1"></a><span class="ex">pg_restore</span> <span class="at">-l</span> path/to/dump <span class="kw">|</span> <span class="fu">grep</span> <span class="at">-E</span> <span class="st">&quot;TABLE DATA public (</span><span class="va">$tables</span><span class="st">) |SEQUENCE SET public (</span><span class="va">$tables</span><span class="st">)_id_seq &quot;</span> <span class="op">&gt;</span> whitelist.lst</span>
+<span id="cb310-4"><a href="#cb310-4" aria-hidden="true" tabindex="-1"></a><span class="ex">pg_restore</span> <span class="at">-d</span> openqa-dump <span class="at">--data-only</span> <span class="at">-L</span> whitelist.lst path/to/dump</span></code></pre></div>
 <p>Without <code>screenshot_links</code> records no job reaches the
 exclusive-screenshot deletion in <code>delete_results</code>, so this
 restore validates the candidate filters and the results and logs
@@ -8848,9 +8932,9 @@ dropped by a candidate filter and that jobs with
 <li><p>Compare the statements a cleanup run issues per job group. Wrap
 the run in a transaction and roll it back so the restored data stays
 untouched:</p>
-<div class="sourceCode" id="cb309"><pre class="sourceCode perl"><code class="sourceCode perl"><span id="cb309-1"><a href="#cb309-1" aria-hidden="true" tabindex="-1"></a><span class="dt">$schema</span>-&gt;<span class="dt">txn_begin</span>;</span>
-<span id="cb309-2"><a href="#cb309-2" aria-hidden="true" tabindex="-1"></a><span class="kw">my</span> <span class="dt">$stats</span> <span class="op">=</span> <span class="dt">$job_group</span>-&gt;<span class="dt">limit_results_and_logs</span>(<span class="fu">undef</span>, <span class="dv">1</span>);    <span class="co"># 1 = dry run</span></span>
-<span id="cb309-3"><a href="#cb309-3" aria-hidden="true" tabindex="-1"></a><span class="dt">$schema</span>-&gt;<span class="dt">txn_rollback</span>;</span></code></pre></div>
+<div class="sourceCode" id="cb311"><pre class="sourceCode perl"><code class="sourceCode perl"><span id="cb311-1"><a href="#cb311-1" aria-hidden="true" tabindex="-1"></a><span class="dt">$schema</span>-&gt;<span class="dt">txn_begin</span>;</span>
+<span id="cb311-2"><a href="#cb311-2" aria-hidden="true" tabindex="-1"></a><span class="kw">my</span> <span class="dt">$stats</span> <span class="op">=</span> <span class="dt">$job_group</span>-&gt;<span class="dt">limit_results_and_logs</span>(<span class="fu">undef</span>, <span class="dv">1</span>);    <span class="co"># 1 = dry run</span></span>
+<span id="cb311-3"><a href="#cb311-3" aria-hidden="true" tabindex="-1"></a><span class="dt">$schema</span>-&gt;<span class="dt">txn_rollback</span>;</span></code></pre></div>
 <p>A dry run must not issue any <code>INSERT</code>, <code>UPDATE</code>
 or <code>DELETE</code> statements (count them via
 <code>pg_stat_statements</code>) and must report the same candidate
@@ -8885,8 +8969,8 @@ UI port (add <code>HOST = http://localhost:9526</code> to
 <code>workers.ini</code>).</p>
 <p>Note that you can also start services using a temporary database
 using the unit test database setup and data directory:</p>
-<div class="sourceCode" id="cb310"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb310-1"><a href="#cb310-1" aria-hidden="true" tabindex="-1"></a><span class="ex">t/test_postgresql</span></span>
-<span id="cb310-2"><a href="#cb310-2" aria-hidden="true" tabindex="-1"></a><span class="va">TEST_PG</span><span class="op">=</span><span class="st">&#39;DBI:Pg:dbname=openqa_test;host=/dev/shm/tpg&#39;</span> <span class="va">OPENQA_DATABASE</span><span class="op">=</span>test <span class="va">OPENQA_BASEDIR</span><span class="op">=</span>t/data <span class="ex">script/openqa</span> daemon</span></code></pre></div>
+<div class="sourceCode" id="cb312"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb312-1"><a href="#cb312-1" aria-hidden="true" tabindex="-1"></a><span class="ex">t/test_postgresql</span></span>
+<span id="cb312-2"><a href="#cb312-2" aria-hidden="true" tabindex="-1"></a><span class="va">TEST_PG</span><span class="op">=</span><span class="st">&#39;DBI:Pg:dbname=openqa_test;host=/dev/shm/tpg&#39;</span> <span class="va">OPENQA_DATABASE</span><span class="op">=</span>test <span class="va">OPENQA_BASEDIR</span><span class="op">=</span>t/data <span class="ex">script/openqa</span> daemon</span></code></pre></div>
 <p>This creates an empty temporary database and starts the web
 application using that specific database (ignoring the configuration
 from <code>database.ini</code>). Be aware that this may cause unwanted
@@ -8897,7 +8981,7 @@ tests without Container</a>.</p>
 data</h4>
 <p>To start a local web UI pre-loaded with mock fixtures and mock assets
 without needing to manually set up and populate a database, run:</p>
-<div class="sourceCode" id="cb311"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb311-1"><a href="#cb311-1" aria-hidden="true" tabindex="-1"></a><span class="fu">make</span> run-webui-mock-env</span></code></pre></div>
+<div class="sourceCode" id="cb313"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb313-1"><a href="#cb313-1" aria-hidden="true" tabindex="-1"></a><span class="fu">make</span> run-webui-mock-env</span></code></pre></div>
 <p>This starts the web UI daemon listening at <a href="http://localhost:9526">http://localhost:9526</a>.</p>
 <p>You can customize the fixtures loaded by setting
 <code>FIXTURES_GLOB</code> (e.g.
@@ -8958,151 +9042,151 @@ network, home directory, permissions, and graphical environment.</p>
 <p>Create a file that you can <code>source</code> whenever you want to
 work in this environment:</p>
 <p>File: <code>~/localopenqa.leap.sh</code>:</p>
-<div class="sourceCode" id="cb312"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb312-1"><a href="#cb312-1" aria-hidden="true" tabindex="-1"></a><span class="co">#!/bin/bash</span></span>
-<span id="cb312-2"><a href="#cb312-2" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb312-3"><a href="#cb312-3" aria-hidden="true" tabindex="-1"></a><span class="co"># The directory where openQA operates in and creates everything in:</span></span>
-<span id="cb312-4"><a href="#cb312-4" aria-hidden="true" tabindex="-1"></a><span class="co"># * git repos</span></span>
-<span id="cb312-5"><a href="#cb312-5" aria-hidden="true" tabindex="-1"></a><span class="co"># * openQA assets, pool directory, testresults</span></span>
-<span id="cb312-6"><a href="#cb312-6" aria-hidden="true" tabindex="-1"></a><span class="co"># * configuration</span></span>
-<span id="cb312-7"><a href="#cb312-7" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb312-8"><a href="#cb312-8" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">OPENQA_BASEDIR</span><span class="op">=</span><span class="va">$HOME</span>/openqadev.leap</span>
-<span id="cb312-9"><a href="#cb312-9" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb312-10"><a href="#cb312-10" aria-hidden="true" tabindex="-1"></a><span class="co"># The rest of the variables can likely stay like this</span></span>
-<span id="cb312-11"><a href="#cb312-11" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb312-12"><a href="#cb312-12" aria-hidden="true" tabindex="-1"></a><span class="co"># If you want to import database dumps from elsewhere</span></span>
-<span id="cb312-13"><a href="#cb312-13" aria-hidden="true" tabindex="-1"></a><span class="co">#export SQL_DUMP_DIR=$HOME/sqldumps</span></span>
-<span id="cb312-14"><a href="#cb312-14" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb312-15"><a href="#cb312-15" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">OPENQA_CONFIG</span><span class="op">=</span><span class="va">$OPENQA_BASEDIR</span>/config</span>
-<span id="cb312-16"><a href="#cb312-16" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">OPENQA_REPOS</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$OPENQA_BASEDIR</span><span class="st">/git&quot;</span></span>
-<span id="cb312-17"><a href="#cb312-17" aria-hidden="true" tabindex="-1"></a><span class="va">PATH</span><span class="op">=</span><span class="va">$OPENQA_REPOS</span>/openQA/script:<span class="va">$PATH</span></span>
-<span id="cb312-18"><a href="#cb312-18" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb312-19"><a href="#cb312-19" aria-hidden="true" tabindex="-1"></a><span class="co"># ----------- CPAN ------------</span></span>
-<span id="cb312-20"><a href="#cb312-20" aria-hidden="true" tabindex="-1"></a><span class="co"># Whenever necessary, you can install additional modules from CPAN like:</span></span>
-<span id="cb312-21"><a href="#cb312-21" aria-hidden="true" tabindex="-1"></a><span class="co"># cpanm -l $OPENQA_BASEDIR/perl5 Some::Module@1.23</span></span>
-<span id="cb312-22"><a href="#cb312-22" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">PERL5LIB</span><span class="op">=</span><span class="va">$OPENQA_BASEDIR</span>/perl5/lib/perl5</span>
-<span id="cb312-23"><a href="#cb312-23" aria-hidden="true" tabindex="-1"></a><span class="va">PATH</span><span class="op">=</span><span class="va">$OPENQA_BASEDIR</span>/perl5/bin:<span class="va">$PATH</span></span>
-<span id="cb312-24"><a href="#cb312-24" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb312-25"><a href="#cb312-25" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">OPENQA_KEY</span><span class="op">=</span>1234567890ABCDEF</span>
-<span id="cb312-26"><a href="#cb312-26" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">OPENQA_SECRET</span><span class="op">=</span>1234567890ABCDEF</span></code></pre></div>
+<div class="sourceCode" id="cb314"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb314-1"><a href="#cb314-1" aria-hidden="true" tabindex="-1"></a><span class="co">#!/bin/bash</span></span>
+<span id="cb314-2"><a href="#cb314-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb314-3"><a href="#cb314-3" aria-hidden="true" tabindex="-1"></a><span class="co"># The directory where openQA operates in and creates everything in:</span></span>
+<span id="cb314-4"><a href="#cb314-4" aria-hidden="true" tabindex="-1"></a><span class="co"># * git repos</span></span>
+<span id="cb314-5"><a href="#cb314-5" aria-hidden="true" tabindex="-1"></a><span class="co"># * openQA assets, pool directory, testresults</span></span>
+<span id="cb314-6"><a href="#cb314-6" aria-hidden="true" tabindex="-1"></a><span class="co"># * configuration</span></span>
+<span id="cb314-7"><a href="#cb314-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb314-8"><a href="#cb314-8" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">OPENQA_BASEDIR</span><span class="op">=</span><span class="va">$HOME</span>/openqadev.leap</span>
+<span id="cb314-9"><a href="#cb314-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb314-10"><a href="#cb314-10" aria-hidden="true" tabindex="-1"></a><span class="co"># The rest of the variables can likely stay like this</span></span>
+<span id="cb314-11"><a href="#cb314-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb314-12"><a href="#cb314-12" aria-hidden="true" tabindex="-1"></a><span class="co"># If you want to import database dumps from elsewhere</span></span>
+<span id="cb314-13"><a href="#cb314-13" aria-hidden="true" tabindex="-1"></a><span class="co">#export SQL_DUMP_DIR=$HOME/sqldumps</span></span>
+<span id="cb314-14"><a href="#cb314-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb314-15"><a href="#cb314-15" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">OPENQA_CONFIG</span><span class="op">=</span><span class="va">$OPENQA_BASEDIR</span>/config</span>
+<span id="cb314-16"><a href="#cb314-16" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">OPENQA_REPOS</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$OPENQA_BASEDIR</span><span class="st">/git&quot;</span></span>
+<span id="cb314-17"><a href="#cb314-17" aria-hidden="true" tabindex="-1"></a><span class="va">PATH</span><span class="op">=</span><span class="va">$OPENQA_REPOS</span>/openQA/script:<span class="va">$PATH</span></span>
+<span id="cb314-18"><a href="#cb314-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb314-19"><a href="#cb314-19" aria-hidden="true" tabindex="-1"></a><span class="co"># ----------- CPAN ------------</span></span>
+<span id="cb314-20"><a href="#cb314-20" aria-hidden="true" tabindex="-1"></a><span class="co"># Whenever necessary, you can install additional modules from CPAN like:</span></span>
+<span id="cb314-21"><a href="#cb314-21" aria-hidden="true" tabindex="-1"></a><span class="co"># cpanm -l $OPENQA_BASEDIR/perl5 Some::Module@1.23</span></span>
+<span id="cb314-22"><a href="#cb314-22" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">PERL5LIB</span><span class="op">=</span><span class="va">$OPENQA_BASEDIR</span>/perl5/lib/perl5</span>
+<span id="cb314-23"><a href="#cb314-23" aria-hidden="true" tabindex="-1"></a><span class="va">PATH</span><span class="op">=</span><span class="va">$OPENQA_BASEDIR</span>/perl5/bin:<span class="va">$PATH</span></span>
+<span id="cb314-24"><a href="#cb314-24" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb314-25"><a href="#cb314-25" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">OPENQA_KEY</span><span class="op">=</span>1234567890ABCDEF</span>
+<span id="cb314-26"><a href="#cb314-26" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">OPENQA_SECRET</span><span class="op">=</span>1234567890ABCDEF</span></code></pre></div>
 <h4 data-number="9.7.6.4" id="postgres-container"><span class="header-section-number">9.7.6.4</span> Postgres Container</h4>
 <p>To be able to reuse the database later when stopping the container,
 we create a named volume. We are using a Debian postgres container here,
 but it doesn&#39;t matter what you use.</p>
-<div class="sourceCode" id="cb313"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb313-1"><a href="#cb313-1" aria-hidden="true" tabindex="-1"></a><span class="co">### host </span><span class="al">###</span></span>
-<span id="cb313-2"><a href="#cb313-2" aria-hidden="true" tabindex="-1"></a><span class="ex">podman</span> volume create mypostgres</span>
-<span id="cb313-3"><a href="#cb313-3" aria-hidden="true" tabindex="-1"></a><span class="ex">podman</span> run <span class="at">-it</span> <span class="at">--rm</span> <span class="at">--name</span> postgres-openqa <span class="dt">\</span></span>
-<span id="cb313-4"><a href="#cb313-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">-v</span> mypostgres:/var/lib/postgresql <span class="dt">\</span></span>
-<span id="cb313-5"><a href="#cb313-5" aria-hidden="true" tabindex="-1"></a>    <span class="at">-p</span> 5432:5432 <span class="dt">\</span></span>
-<span id="cb313-6"><a href="#cb313-6" aria-hidden="true" tabindex="-1"></a>    <span class="at">-e</span> POSTGRES_PASSWORD=<span class="st">&quot;x&quot;</span> <span class="dt">\</span></span>
-<span id="cb313-7"><a href="#cb313-7" aria-hidden="true" tabindex="-1"></a>    <span class="at">-d</span> <span class="dt">\</span></span>
-<span id="cb313-8"><a href="#cb313-8" aria-hidden="true" tabindex="-1"></a>    docker.io/library/postgres</span>
-<span id="cb313-9"><a href="#cb313-9" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb313-10"><a href="#cb313-10" aria-hidden="true" tabindex="-1"></a><span class="co"># Optionally add this to mount a directory for sql dumps to import</span></span>
-<span id="cb313-11"><a href="#cb313-11" aria-hidden="true" tabindex="-1"></a><span class="co">#    -v &quot;$SQL_DUMP_DIR:/sqldumps&quot; \</span></span></code></pre></div>
+<div class="sourceCode" id="cb315"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb315-1"><a href="#cb315-1" aria-hidden="true" tabindex="-1"></a><span class="co">### host </span><span class="al">###</span></span>
+<span id="cb315-2"><a href="#cb315-2" aria-hidden="true" tabindex="-1"></a><span class="ex">podman</span> volume create mypostgres</span>
+<span id="cb315-3"><a href="#cb315-3" aria-hidden="true" tabindex="-1"></a><span class="ex">podman</span> run <span class="at">-it</span> <span class="at">--rm</span> <span class="at">--name</span> postgres-openqa <span class="dt">\</span></span>
+<span id="cb315-4"><a href="#cb315-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">-v</span> mypostgres:/var/lib/postgresql <span class="dt">\</span></span>
+<span id="cb315-5"><a href="#cb315-5" aria-hidden="true" tabindex="-1"></a>    <span class="at">-p</span> 5432:5432 <span class="dt">\</span></span>
+<span id="cb315-6"><a href="#cb315-6" aria-hidden="true" tabindex="-1"></a>    <span class="at">-e</span> POSTGRES_PASSWORD=<span class="st">&quot;x&quot;</span> <span class="dt">\</span></span>
+<span id="cb315-7"><a href="#cb315-7" aria-hidden="true" tabindex="-1"></a>    <span class="at">-d</span> <span class="dt">\</span></span>
+<span id="cb315-8"><a href="#cb315-8" aria-hidden="true" tabindex="-1"></a>    docker.io/library/postgres</span>
+<span id="cb315-9"><a href="#cb315-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb315-10"><a href="#cb315-10" aria-hidden="true" tabindex="-1"></a><span class="co"># Optionally add this to mount a directory for sql dumps to import</span></span>
+<span id="cb315-11"><a href="#cb315-11" aria-hidden="true" tabindex="-1"></a><span class="co">#    -v &quot;$SQL_DUMP_DIR:/sqldumps&quot; \</span></span></code></pre></div>
 <p>For the next step you need to execute commands in the container:</p>
-<div class="sourceCode" id="cb314"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb314-1"><a href="#cb314-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Create the role and database</span></span>
-<span id="cb314-2"><a href="#cb314-2" aria-hidden="true" tabindex="-1"></a><span class="ex">podman</span> exec <span class="at">-it</span> postgres-openqa su <span class="at">-</span> postgres</span>
-<span id="cb314-3"><a href="#cb314-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb314-4"><a href="#cb314-4" aria-hidden="true" tabindex="-1"></a><span class="co">### postgres container </span><span class="al">###</span></span>
-<span id="cb314-5"><a href="#cb314-5" aria-hidden="true" tabindex="-1"></a><span class="ex">createuser</span> <span class="at">--no-createdb</span> <span class="at">--pwprompt</span> geekotest</span>
-<span id="cb314-6"><a href="#cb314-6" aria-hidden="true" tabindex="-1"></a><span class="co"># enter password (&#39;x&#39; in this example)</span></span>
-<span id="cb314-7"><a href="#cb314-7" aria-hidden="true" tabindex="-1"></a><span class="ex">createdb</span> <span class="at">-O</span> geekotest openqa-local</span></code></pre></div>
+<div class="sourceCode" id="cb316"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb316-1"><a href="#cb316-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Create the role and database</span></span>
+<span id="cb316-2"><a href="#cb316-2" aria-hidden="true" tabindex="-1"></a><span class="ex">podman</span> exec <span class="at">-it</span> postgres-openqa su <span class="at">-</span> postgres</span>
+<span id="cb316-3"><a href="#cb316-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb316-4"><a href="#cb316-4" aria-hidden="true" tabindex="-1"></a><span class="co">### postgres container </span><span class="al">###</span></span>
+<span id="cb316-5"><a href="#cb316-5" aria-hidden="true" tabindex="-1"></a><span class="ex">createuser</span> <span class="at">--no-createdb</span> <span class="at">--pwprompt</span> geekotest</span>
+<span id="cb316-6"><a href="#cb316-6" aria-hidden="true" tabindex="-1"></a><span class="co"># enter password (&#39;x&#39; in this example)</span></span>
+<span id="cb316-7"><a href="#cb316-7" aria-hidden="true" tabindex="-1"></a><span class="ex">createdb</span> <span class="at">-O</span> geekotest openqa-local</span></code></pre></div>
 <h4 data-number="9.7.6.5" id="distrobox"><span class="header-section-number">9.7.6.5</span> Distrobox</h4>
 <p>You can use a Leap container and install the requirements, but you
 can also build your own container with the requirements already
 installed.</p>
-<div class="sourceCode" id="cb315"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb315-1"><a href="#cb315-1" aria-hidden="true" tabindex="-1"></a><span class="co">### host </span><span class="al">###</span></span>
-<span id="cb315-2"><a href="#cb315-2" aria-hidden="true" tabindex="-1"></a><span class="ex">distrobox</span> create <span class="at">-i</span> registry.opensuse.org/opensuse/leap:16.1 <span class="at">-n</span> box-openqadev-leap</span>
-<span id="cb315-3"><a href="#cb315-3" aria-hidden="true" tabindex="-1"></a><span class="ex">distrobox</span> enter box-openqadev-leap</span>
-<span id="cb315-4"><a href="#cb315-4" aria-hidden="true" tabindex="-1"></a><span class="co"># Tumbleweed:</span></span>
-<span id="cb315-5"><a href="#cb315-5" aria-hidden="true" tabindex="-1"></a><span class="co">#distrobox create -i registry.opensuse.org/opensuse/tumbleweed:latest -n box-openqadev-tw</span></span>
-<span id="cb315-6"><a href="#cb315-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb315-7"><a href="#cb315-7" aria-hidden="true" tabindex="-1"></a><span class="co">### distrobox container </span><span class="al">###</span></span>
-<span id="cb315-8"><a href="#cb315-8" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb315-9"><a href="#cb315-9" aria-hidden="true" tabindex="-1"></a><span class="co"># Leap 16.1</span></span>
-<span id="cb315-10"><a href="#cb315-10" aria-hidden="true" tabindex="-1"></a><span class="ex">zypper</span> addrepo <span class="at">-G</span> <span class="at">-p</span> 95 https://download.opensuse.org/repositories/devel:/openQA/16.1 devel-openqa <span class="dt">\</span></span>
-<span id="cb315-11"><a href="#cb315-11" aria-hidden="true" tabindex="-1"></a>    <span class="kw">&amp;&amp;</span> <span class="ex">zypper</span> addrepo <span class="at">-G</span> <span class="at">-p</span> 95 https://download.opensuse.org/repositories/devel:/openQA:/Leap:/16.1/16.1/ devel-openqa-leap</span>
-<span id="cb315-12"><a href="#cb315-12" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb315-13"><a href="#cb315-13" aria-hidden="true" tabindex="-1"></a><span class="co"># Tumbleweed</span></span>
-<span id="cb315-14"><a href="#cb315-14" aria-hidden="true" tabindex="-1"></a><span class="co">#zypper addrepo -G -p 95 https://download.opensuse.org/repositories/devel:/openQA/openSUSE_Tumbleweed devel-openqa</span></span>
-<span id="cb315-15"><a href="#cb315-15" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb315-16"><a href="#cb315-16" aria-hidden="true" tabindex="-1"></a><span class="ex">zypper</span> <span class="at">-n</span> ref <span class="kw">&amp;&amp;</span> <span class="ex">zypper</span> <span class="at">-n</span> install <span class="dt">\</span></span>
-<span id="cb315-17"><a href="#cb315-17" aria-hidden="true" tabindex="-1"></a>        os-autoinst-devel openQA-devel <span class="dt">\</span></span>
-<span id="cb315-18"><a href="#cb315-18" aria-hidden="true" tabindex="-1"></a>        os-autoinst-scripts-deps <span class="dt">\</span></span>
-<span id="cb315-19"><a href="#cb315-19" aria-hidden="true" tabindex="-1"></a>        os-autoinst-scripts-deps-devel <span class="dt">\</span></span>
-<span id="cb315-20"><a href="#cb315-20" aria-hidden="true" tabindex="-1"></a>        crudini</span>
-<span id="cb315-21"><a href="#cb315-21" aria-hidden="true" tabindex="-1"></a><span class="co"># plus your favourite dev tools, e.g. tmux</span></span></code></pre></div>
+<div class="sourceCode" id="cb317"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb317-1"><a href="#cb317-1" aria-hidden="true" tabindex="-1"></a><span class="co">### host </span><span class="al">###</span></span>
+<span id="cb317-2"><a href="#cb317-2" aria-hidden="true" tabindex="-1"></a><span class="ex">distrobox</span> create <span class="at">-i</span> registry.opensuse.org/opensuse/leap:16.1 <span class="at">-n</span> box-openqadev-leap</span>
+<span id="cb317-3"><a href="#cb317-3" aria-hidden="true" tabindex="-1"></a><span class="ex">distrobox</span> enter box-openqadev-leap</span>
+<span id="cb317-4"><a href="#cb317-4" aria-hidden="true" tabindex="-1"></a><span class="co"># Tumbleweed:</span></span>
+<span id="cb317-5"><a href="#cb317-5" aria-hidden="true" tabindex="-1"></a><span class="co">#distrobox create -i registry.opensuse.org/opensuse/tumbleweed:latest -n box-openqadev-tw</span></span>
+<span id="cb317-6"><a href="#cb317-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb317-7"><a href="#cb317-7" aria-hidden="true" tabindex="-1"></a><span class="co">### distrobox container </span><span class="al">###</span></span>
+<span id="cb317-8"><a href="#cb317-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb317-9"><a href="#cb317-9" aria-hidden="true" tabindex="-1"></a><span class="co"># Leap 16.1</span></span>
+<span id="cb317-10"><a href="#cb317-10" aria-hidden="true" tabindex="-1"></a><span class="ex">zypper</span> addrepo <span class="at">-G</span> <span class="at">-p</span> 95 https://download.opensuse.org/repositories/devel:/openQA/16.1 devel-openqa <span class="dt">\</span></span>
+<span id="cb317-11"><a href="#cb317-11" aria-hidden="true" tabindex="-1"></a>    <span class="kw">&amp;&amp;</span> <span class="ex">zypper</span> addrepo <span class="at">-G</span> <span class="at">-p</span> 95 https://download.opensuse.org/repositories/devel:/openQA:/Leap:/16.1/16.1/ devel-openqa-leap</span>
+<span id="cb317-12"><a href="#cb317-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb317-13"><a href="#cb317-13" aria-hidden="true" tabindex="-1"></a><span class="co"># Tumbleweed</span></span>
+<span id="cb317-14"><a href="#cb317-14" aria-hidden="true" tabindex="-1"></a><span class="co">#zypper addrepo -G -p 95 https://download.opensuse.org/repositories/devel:/openQA/openSUSE_Tumbleweed devel-openqa</span></span>
+<span id="cb317-15"><a href="#cb317-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb317-16"><a href="#cb317-16" aria-hidden="true" tabindex="-1"></a><span class="ex">zypper</span> <span class="at">-n</span> ref <span class="kw">&amp;&amp;</span> <span class="ex">zypper</span> <span class="at">-n</span> install <span class="dt">\</span></span>
+<span id="cb317-17"><a href="#cb317-17" aria-hidden="true" tabindex="-1"></a>        os-autoinst-devel openQA-devel <span class="dt">\</span></span>
+<span id="cb317-18"><a href="#cb317-18" aria-hidden="true" tabindex="-1"></a>        os-autoinst-scripts-deps <span class="dt">\</span></span>
+<span id="cb317-19"><a href="#cb317-19" aria-hidden="true" tabindex="-1"></a>        os-autoinst-scripts-deps-devel <span class="dt">\</span></span>
+<span id="cb317-20"><a href="#cb317-20" aria-hidden="true" tabindex="-1"></a>        crudini</span>
+<span id="cb317-21"><a href="#cb317-21" aria-hidden="true" tabindex="-1"></a><span class="co"># plus your favourite dev tools, e.g. tmux</span></span></code></pre></div>
 <p>Note: <a href="https://github.com/pixelb/crudini"><code>crudini</code></a> is a
 tool for manipulating values in ini files.</p>
 <h4 data-number="9.7.6.6" id="git"><span class="header-section-number">9.7.6.6</span> Git</h4>
-<div class="sourceCode" id="cb316"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb316-1"><a href="#cb316-1" aria-hidden="true" tabindex="-1"></a><span class="co">### distrobox container </span><span class="al">###</span></span>
-<span id="cb316-2"><a href="#cb316-2" aria-hidden="true" tabindex="-1"></a><span class="co"># Remember to source this file</span></span>
-<span id="cb316-3"><a href="#cb316-3" aria-hidden="true" tabindex="-1"></a><span class="bu">source</span> ~/localopenqa.leap.sh</span>
-<span id="cb316-4"><a href="#cb316-4" aria-hidden="true" tabindex="-1"></a><span class="fu">mkdir</span> <span class="va">$OPENQA_BASEDIR</span></span>
-<span id="cb316-5"><a href="#cb316-5" aria-hidden="true" tabindex="-1"></a><span class="fu">mkdir</span> <span class="va">$OPENQA_REPOS</span></span>
-<span id="cb316-6"><a href="#cb316-6" aria-hidden="true" tabindex="-1"></a><span class="fu">mkdir</span> <span class="va">$OPENQA_BASEDIR</span>/openqa <span class="va">$OPENQA_CONFIG</span> <span class="va">$OPENQA_BASEDIR</span>/perl5 <span class="va">$OPENQA_BASEDIR</span>/openqa/db</span>
-<span id="cb316-7"><a href="#cb316-7" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb316-8"><a href="#cb316-8" aria-hidden="true" tabindex="-1"></a><span class="fu">git</span> clone git@github.com:os-autoinst/openQA <span class="va">$OPENQA_REPOS</span>/openQA</span>
-<span id="cb316-9"><a href="#cb316-9" aria-hidden="true" tabindex="-1"></a><span class="fu">git</span> clone git@github.com:os-autoinst/os-autoinst <span class="va">$OPENQA_REPOS</span>/os-autoinst</span>
-<span id="cb316-10"><a href="#cb316-10" aria-hidden="true" tabindex="-1"></a><span class="fu">git</span> clone git@github.com:os-autoinst/os-autoinst-scripts <span class="va">$OPENQA_REPOS</span>/scripts</span></code></pre></div>
-<h4 data-number="9.7.6.7" id="config-files"><span class="header-section-number">9.7.6.7</span> Config Files</h4>
-<div class="sourceCode" id="cb317"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb317-1"><a href="#cb317-1" aria-hidden="true" tabindex="-1"></a><span class="co">### distrobox container </span><span class="al">###</span></span>
-<span id="cb317-2"><a href="#cb317-2" aria-hidden="true" tabindex="-1"></a><span class="fu">cat</span> <span class="op">&gt;&gt;</span> <span class="va">$OPENQA_CONFIG</span>/client.conf <span class="op">&lt;&lt; EOM</span></span>
-<span id="cb317-3"><a href="#cb317-3" aria-hidden="true" tabindex="-1"></a><span class="st">[localhost]</span></span>
-<span id="cb317-4"><a href="#cb317-4" aria-hidden="true" tabindex="-1"></a><span class="st">key = 1234567890ABCDEF</span></span>
-<span id="cb317-5"><a href="#cb317-5" aria-hidden="true" tabindex="-1"></a><span class="st">secret = 1234567890ABCDEF</span></span>
-<span id="cb317-6"><a href="#cb317-6" aria-hidden="true" tabindex="-1"></a><span class="op">EOM</span></span>
-<span id="cb317-7"><a href="#cb317-7" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb317-8"><a href="#cb317-8" aria-hidden="true" tabindex="-1"></a><span class="fu">cat</span>  <span class="op">&gt;&gt;</span> <span class="va">$OPENQA_CONFIG</span>/database.ini <span class="op">&lt;&lt; EOM</span></span>
-<span id="cb317-9"><a href="#cb317-9" aria-hidden="true" tabindex="-1"></a><span class="st">[production]</span></span>
-<span id="cb317-10"><a href="#cb317-10" aria-hidden="true" tabindex="-1"></a><span class="st">dsn = dbi:Pg:dbname=openqa-local;host=127.0.0.1;port=5432</span></span>
-<span id="cb317-11"><a href="#cb317-11" aria-hidden="true" tabindex="-1"></a><span class="st">user = geekotest</span></span>
-<span id="cb317-12"><a href="#cb317-12" aria-hidden="true" tabindex="-1"></a><span class="st">password = x</span></span>
-<span id="cb317-13"><a href="#cb317-13" aria-hidden="true" tabindex="-1"></a><span class="op">EOM</span></span>
-<span id="cb317-14"><a href="#cb317-14" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb317-15"><a href="#cb317-15" aria-hidden="true" tabindex="-1"></a><span class="fu">cp</span> <span class="va">$OPENQA_REPOS</span>/openQA/etc/openqa/workers.ini <span class="va">$OPENQA_CONFIG</span>/workers.ini</span>
-<span id="cb317-16"><a href="#cb317-16" aria-hidden="true" tabindex="-1"></a><span class="ex">crudini</span> <span class="at">--set</span> <span class="va">$OPENQA_CONFIG</span>/workers.ini global HOST http://localhost:9526</span>
-<span id="cb317-17"><a href="#cb317-17" aria-hidden="true" tabindex="-1"></a><span class="ex">crudini</span> <span class="at">--set</span> <span class="va">$OPENQA_CONFIG</span>/workers.ini global WORKER_HOSTNAME 127.0.0.1</span>
-<span id="cb317-18"><a href="#cb317-18" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb317-19"><a href="#cb317-19" aria-hidden="true" tabindex="-1"></a><span class="fu">cp</span> <span class="va">$OPENQA_REPOS</span>/openQA/etc/openqa/openqa.ini <span class="va">$OPENQA_CONFIG</span>/openqa.ini</span>
-<span id="cb317-20"><a href="#cb317-20" aria-hidden="true" tabindex="-1"></a><span class="ex">crudini</span> <span class="at">--set</span> <span class="va">$OPENQA_CONFIG</span>/openqa.ini auth method Fake</span></code></pre></div>
-<h4 data-number="9.7.6.8" id="build-openqa"><span class="header-section-number">9.7.6.8</span> Build openQA</h4>
 <div class="sourceCode" id="cb318"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb318-1"><a href="#cb318-1" aria-hidden="true" tabindex="-1"></a><span class="co">### distrobox container </span><span class="al">###</span></span>
-<span id="cb318-2"><a href="#cb318-2" aria-hidden="true" tabindex="-1"></a><span class="co"># Build steps</span></span>
-<span id="cb318-3"><a href="#cb318-3" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> <span class="va">$OPENQA_REPOS</span>/os-autoinst</span>
-<span id="cb318-4"><a href="#cb318-4" aria-hidden="true" tabindex="-1"></a><span class="fu">make</span></span>
-<span id="cb318-5"><a href="#cb318-5" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> <span class="va">$OPENQA_REPOS</span>/openQA</span>
-<span id="cb318-6"><a href="#cb318-6" aria-hidden="true" tabindex="-1"></a><span class="fu">make</span> node_modules</span>
+<span id="cb318-2"><a href="#cb318-2" aria-hidden="true" tabindex="-1"></a><span class="co"># Remember to source this file</span></span>
+<span id="cb318-3"><a href="#cb318-3" aria-hidden="true" tabindex="-1"></a><span class="bu">source</span> ~/localopenqa.leap.sh</span>
+<span id="cb318-4"><a href="#cb318-4" aria-hidden="true" tabindex="-1"></a><span class="fu">mkdir</span> <span class="va">$OPENQA_BASEDIR</span></span>
+<span id="cb318-5"><a href="#cb318-5" aria-hidden="true" tabindex="-1"></a><span class="fu">mkdir</span> <span class="va">$OPENQA_REPOS</span></span>
+<span id="cb318-6"><a href="#cb318-6" aria-hidden="true" tabindex="-1"></a><span class="fu">mkdir</span> <span class="va">$OPENQA_BASEDIR</span>/openqa <span class="va">$OPENQA_CONFIG</span> <span class="va">$OPENQA_BASEDIR</span>/perl5 <span class="va">$OPENQA_BASEDIR</span>/openqa/db</span>
 <span id="cb318-7"><a href="#cb318-7" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb318-8"><a href="#cb318-8" aria-hidden="true" tabindex="-1"></a><span class="co"># Optionally check if you can access the database</span></span>
-<span id="cb318-9"><a href="#cb318-9" aria-hidden="true" tabindex="-1"></a><span class="co">#psql -U geekotest -h 127.0.0.1 -p 5432 openqa-local</span></span>
-<span id="cb318-10"><a href="#cb318-10" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb318-11"><a href="#cb318-11" aria-hidden="true" tabindex="-1"></a><span class="co"># Initialize the database schema. This is using the database.ini you</span></span>
-<span id="cb318-12"><a href="#cb318-12" aria-hidden="true" tabindex="-1"></a><span class="co"># created above.</span></span>
-<span id="cb318-13"><a href="#cb318-13" aria-hidden="true" tabindex="-1"></a><span class="va">$OPENQA_REPOS</span><span class="ex">/openQA/script/initdb</span> <span class="at">--init_database</span></span></code></pre></div>
+<span id="cb318-8"><a href="#cb318-8" aria-hidden="true" tabindex="-1"></a><span class="fu">git</span> clone git@github.com:os-autoinst/openQA <span class="va">$OPENQA_REPOS</span>/openQA</span>
+<span id="cb318-9"><a href="#cb318-9" aria-hidden="true" tabindex="-1"></a><span class="fu">git</span> clone git@github.com:os-autoinst/os-autoinst <span class="va">$OPENQA_REPOS</span>/os-autoinst</span>
+<span id="cb318-10"><a href="#cb318-10" aria-hidden="true" tabindex="-1"></a><span class="fu">git</span> clone git@github.com:os-autoinst/os-autoinst-scripts <span class="va">$OPENQA_REPOS</span>/scripts</span></code></pre></div>
+<h4 data-number="9.7.6.7" id="config-files"><span class="header-section-number">9.7.6.7</span> Config Files</h4>
+<div class="sourceCode" id="cb319"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb319-1"><a href="#cb319-1" aria-hidden="true" tabindex="-1"></a><span class="co">### distrobox container </span><span class="al">###</span></span>
+<span id="cb319-2"><a href="#cb319-2" aria-hidden="true" tabindex="-1"></a><span class="fu">cat</span> <span class="op">&gt;&gt;</span> <span class="va">$OPENQA_CONFIG</span>/client.conf <span class="op">&lt;&lt; EOM</span></span>
+<span id="cb319-3"><a href="#cb319-3" aria-hidden="true" tabindex="-1"></a><span class="st">[localhost]</span></span>
+<span id="cb319-4"><a href="#cb319-4" aria-hidden="true" tabindex="-1"></a><span class="st">key = 1234567890ABCDEF</span></span>
+<span id="cb319-5"><a href="#cb319-5" aria-hidden="true" tabindex="-1"></a><span class="st">secret = 1234567890ABCDEF</span></span>
+<span id="cb319-6"><a href="#cb319-6" aria-hidden="true" tabindex="-1"></a><span class="op">EOM</span></span>
+<span id="cb319-7"><a href="#cb319-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb319-8"><a href="#cb319-8" aria-hidden="true" tabindex="-1"></a><span class="fu">cat</span>  <span class="op">&gt;&gt;</span> <span class="va">$OPENQA_CONFIG</span>/database.ini <span class="op">&lt;&lt; EOM</span></span>
+<span id="cb319-9"><a href="#cb319-9" aria-hidden="true" tabindex="-1"></a><span class="st">[production]</span></span>
+<span id="cb319-10"><a href="#cb319-10" aria-hidden="true" tabindex="-1"></a><span class="st">dsn = dbi:Pg:dbname=openqa-local;host=127.0.0.1;port=5432</span></span>
+<span id="cb319-11"><a href="#cb319-11" aria-hidden="true" tabindex="-1"></a><span class="st">user = geekotest</span></span>
+<span id="cb319-12"><a href="#cb319-12" aria-hidden="true" tabindex="-1"></a><span class="st">password = x</span></span>
+<span id="cb319-13"><a href="#cb319-13" aria-hidden="true" tabindex="-1"></a><span class="op">EOM</span></span>
+<span id="cb319-14"><a href="#cb319-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb319-15"><a href="#cb319-15" aria-hidden="true" tabindex="-1"></a><span class="fu">cp</span> <span class="va">$OPENQA_REPOS</span>/openQA/etc/openqa/workers.ini <span class="va">$OPENQA_CONFIG</span>/workers.ini</span>
+<span id="cb319-16"><a href="#cb319-16" aria-hidden="true" tabindex="-1"></a><span class="ex">crudini</span> <span class="at">--set</span> <span class="va">$OPENQA_CONFIG</span>/workers.ini global HOST http://localhost:9526</span>
+<span id="cb319-17"><a href="#cb319-17" aria-hidden="true" tabindex="-1"></a><span class="ex">crudini</span> <span class="at">--set</span> <span class="va">$OPENQA_CONFIG</span>/workers.ini global WORKER_HOSTNAME 127.0.0.1</span>
+<span id="cb319-18"><a href="#cb319-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb319-19"><a href="#cb319-19" aria-hidden="true" tabindex="-1"></a><span class="fu">cp</span> <span class="va">$OPENQA_REPOS</span>/openQA/etc/openqa/openqa.ini <span class="va">$OPENQA_CONFIG</span>/openqa.ini</span>
+<span id="cb319-20"><a href="#cb319-20" aria-hidden="true" tabindex="-1"></a><span class="ex">crudini</span> <span class="at">--set</span> <span class="va">$OPENQA_CONFIG</span>/openqa.ini auth method Fake</span></code></pre></div>
+<h4 data-number="9.7.6.8" id="build-openqa"><span class="header-section-number">9.7.6.8</span> Build openQA</h4>
+<div class="sourceCode" id="cb320"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb320-1"><a href="#cb320-1" aria-hidden="true" tabindex="-1"></a><span class="co">### distrobox container </span><span class="al">###</span></span>
+<span id="cb320-2"><a href="#cb320-2" aria-hidden="true" tabindex="-1"></a><span class="co"># Build steps</span></span>
+<span id="cb320-3"><a href="#cb320-3" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> <span class="va">$OPENQA_REPOS</span>/os-autoinst</span>
+<span id="cb320-4"><a href="#cb320-4" aria-hidden="true" tabindex="-1"></a><span class="fu">make</span></span>
+<span id="cb320-5"><a href="#cb320-5" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> <span class="va">$OPENQA_REPOS</span>/openQA</span>
+<span id="cb320-6"><a href="#cb320-6" aria-hidden="true" tabindex="-1"></a><span class="fu">make</span> node_modules</span>
+<span id="cb320-7"><a href="#cb320-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb320-8"><a href="#cb320-8" aria-hidden="true" tabindex="-1"></a><span class="co"># Optionally check if you can access the database</span></span>
+<span id="cb320-9"><a href="#cb320-9" aria-hidden="true" tabindex="-1"></a><span class="co">#psql -U geekotest -h 127.0.0.1 -p 5432 openqa-local</span></span>
+<span id="cb320-10"><a href="#cb320-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb320-11"><a href="#cb320-11" aria-hidden="true" tabindex="-1"></a><span class="co"># Initialize the database schema. This is using the database.ini you</span></span>
+<span id="cb320-12"><a href="#cb320-12" aria-hidden="true" tabindex="-1"></a><span class="co"># created above.</span></span>
+<span id="cb320-13"><a href="#cb320-13" aria-hidden="true" tabindex="-1"></a><span class="va">$OPENQA_REPOS</span><span class="ex">/openQA/script/initdb</span> <span class="at">--init_database</span></span></code></pre></div>
 <h4 data-number="9.7.6.9" id="run-openqa"><span class="header-section-number">9.7.6.9</span> Run openQA</h4>
 <p>Ready!</p>
 <p>For playing with the web UI, you just need to run the
 <code>openqa-webui-daemon</code>. For running openQA jobs, you need all
 daemons.</p>
-<div class="sourceCode" id="cb319"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb319-1"><a href="#cb319-1" aria-hidden="true" tabindex="-1"></a><span class="co">### distrobox container </span><span class="al">###</span></span>
-<span id="cb319-2"><a href="#cb319-2" aria-hidden="true" tabindex="-1"></a><span class="co"># Main web UI (required for web interface and web API)</span></span>
-<span id="cb319-3"><a href="#cb319-3" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-webui-daemon</span></span>
-<span id="cb319-4"><a href="#cb319-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb319-5"><a href="#cb319-5" aria-hidden="true" tabindex="-1"></a><span class="co"># Websockets (for workers to connect so they can receive job assignments)</span></span>
-<span id="cb319-6"><a href="#cb319-6" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-websockets</span> daemon</span>
-<span id="cb319-7"><a href="#cb319-7" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb319-8"><a href="#cb319-8" aria-hidden="true" tabindex="-1"></a><span class="co"># Scheduler (assigns jobs to workers)</span></span>
-<span id="cb319-9"><a href="#cb319-9" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-scheduler</span> daemon</span>
-<span id="cb319-10"><a href="#cb319-10" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb319-11"><a href="#cb319-11" aria-hidden="true" tabindex="-1"></a><span class="co"># Gru (for running background tasks as Minion jobs)</span></span>
-<span id="cb319-12"><a href="#cb319-12" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa</span> gru run</span>
-<span id="cb319-13"><a href="#cb319-13" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb319-14"><a href="#cb319-14" aria-hidden="true" tabindex="-1"></a><span class="co"># Livehandler (for the developer mode on the web UI)</span></span>
-<span id="cb319-15"><a href="#cb319-15" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-livehandler</span> daemon</span>
-<span id="cb319-16"><a href="#cb319-16" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb319-17"><a href="#cb319-17" aria-hidden="true" tabindex="-1"></a><span class="co"># Worker</span></span>
-<span id="cb319-18"><a href="#cb319-18" aria-hidden="true" tabindex="-1"></a><span class="ex">worker</span> <span class="at">--isotovideo</span> <span class="st">&quot;</span><span class="va">$OPENQA_REPOS</span><span class="st">/os-autoinst/isotovideo&quot;</span> <span class="at">--instance</span> 1 <span class="at">--verbose</span> <span class="at">--apikey</span> <span class="va">$OPENQA_KEY</span> <span class="at">--apisecret</span> <span class="va">$OPENQA_SECRET</span></span></code></pre></div>
+<div class="sourceCode" id="cb321"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb321-1"><a href="#cb321-1" aria-hidden="true" tabindex="-1"></a><span class="co">### distrobox container </span><span class="al">###</span></span>
+<span id="cb321-2"><a href="#cb321-2" aria-hidden="true" tabindex="-1"></a><span class="co"># Main web UI (required for web interface and web API)</span></span>
+<span id="cb321-3"><a href="#cb321-3" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-webui-daemon</span></span>
+<span id="cb321-4"><a href="#cb321-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb321-5"><a href="#cb321-5" aria-hidden="true" tabindex="-1"></a><span class="co"># Websockets (for workers to connect so they can receive job assignments)</span></span>
+<span id="cb321-6"><a href="#cb321-6" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-websockets</span> daemon</span>
+<span id="cb321-7"><a href="#cb321-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb321-8"><a href="#cb321-8" aria-hidden="true" tabindex="-1"></a><span class="co"># Scheduler (assigns jobs to workers)</span></span>
+<span id="cb321-9"><a href="#cb321-9" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-scheduler</span> daemon</span>
+<span id="cb321-10"><a href="#cb321-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb321-11"><a href="#cb321-11" aria-hidden="true" tabindex="-1"></a><span class="co"># Gru (for running background tasks as Minion jobs)</span></span>
+<span id="cb321-12"><a href="#cb321-12" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa</span> gru run</span>
+<span id="cb321-13"><a href="#cb321-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb321-14"><a href="#cb321-14" aria-hidden="true" tabindex="-1"></a><span class="co"># Livehandler (for the developer mode on the web UI)</span></span>
+<span id="cb321-15"><a href="#cb321-15" aria-hidden="true" tabindex="-1"></a><span class="ex">openqa-livehandler</span> daemon</span>
+<span id="cb321-16"><a href="#cb321-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb321-17"><a href="#cb321-17" aria-hidden="true" tabindex="-1"></a><span class="co"># Worker</span></span>
+<span id="cb321-18"><a href="#cb321-18" aria-hidden="true" tabindex="-1"></a><span class="ex">worker</span> <span class="at">--isotovideo</span> <span class="st">&quot;</span><span class="va">$OPENQA_REPOS</span><span class="st">/os-autoinst/isotovideo&quot;</span> <span class="at">--instance</span> 1 <span class="at">--verbose</span> <span class="at">--apikey</span> <span class="va">$OPENQA_KEY</span> <span class="at">--apisecret</span> <span class="va">$OPENQA_SECRET</span></span></code></pre></div>
 <p>For running unit tests, see <a href="#testing">Conducting
 tests</a>.</p>
 <h2 data-number="9.8" id="handling-of-dependencies"><span class="header-section-number">9.8</span> Handling of dependencies</h2>
@@ -9122,7 +9206,7 @@ those files instead.</p>
 <code>make node_modules</code> only installs runtime dependencies
 (omitting development dependencies), you can install the development
 tooling locally with:</p>
-<div class="sourceCode" id="cb320"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb320-1"><a href="#cb320-1" aria-hidden="true" tabindex="-1"></a><span class="fu">make</span> prepare-node-env</span></code></pre></div>
+<div class="sourceCode" id="cb322"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb322-1"><a href="#cb322-1" aria-hidden="true" tabindex="-1"></a><span class="fu">make</span> prepare-node-env</span></code></pre></div>
 <h3 data-number="9.8.2" id="perl-and-other-packages"><span class="header-section-number">9.8.2</span> Perl and other packages</h3>
 <p>In openQA, there is a <code>dependencies.yaml</code> file including a
 list of dependencies, separated in groups. For example the openQA client
@@ -9199,7 +9283,7 @@ So be sure <strong>to backup your database</strong> before restarting to
 be able to downgrade again if something goes wrong or you just need to
 continue working on another branch. To do so, the following command can
 be used to create a copy:</p>
-<div class="sourceCode" id="cb321"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb321-1"><a href="#cb321-1" aria-hidden="true" tabindex="-1"></a><span class="ex">createdb</span> <span class="at">-O</span> ownername <span class="at">-T</span> originaldb newdb</span></code></pre></div>
+<div class="sourceCode" id="cb323"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb323-1"><a href="#cb323-1" aria-hidden="true" tabindex="-1"></a><span class="ex">createdb</span> <span class="at">-O</span> ownername <span class="at">-T</span> originaldb newdb</span></code></pre></div>
 <p>To initialize or update the database manually before restarting the
 web UI you can run either <code>./script/initdb --init_database</code>
 or <code>./script/upgradedb --upgrade_database</code>.</p>
@@ -9229,7 +9313,7 @@ upgrading a database. Note that those files (and directories) have to be
 created manually.</p>
 <p>Executed SQL statements can be traced by setting the
 <code>DBIC_TRACE</code> environment variable.</p>
-<div class="sourceCode" id="cb322"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb322-1"><a href="#cb322-1" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">DBIC_TRACE</span><span class="op">=</span>1</span></code></pre></div>
+<div class="sourceCode" id="cb324"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb324-1"><a href="#cb324-1" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">DBIC_TRACE</span><span class="op">=</span>1</span></code></pre></div>
 <h2 data-number="9.10" id="adding-new-authentication-module"><span class="header-section-number">9.10</span> Adding new authentication
 module</h2>
 <p>openQA comes with multiple authentication modules providing
@@ -9248,13 +9332,13 @@ is imported on demand.</p>
 <p>Currently there is no login page because all implemented methods use
 either 3rd party page or none.</p>
 <p>Authentication module is expected to return HASH:</p>
-<div class="sourceCode" id="cb323"><pre class="sourceCode perl"><code class="sourceCode perl"><span id="cb323-1"><a href="#cb323-1" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb323-2"><a href="#cb323-2" aria-hidden="true" tabindex="-1"></a><span class="dt">%res</span> <span class="op">=</span> (</span>
-<span id="cb323-3"><a href="#cb323-3" aria-hidden="true" tabindex="-1"></a>    <span class="co"># error = 1 signals auth error</span></span>
-<span id="cb323-4"><a href="#cb323-4" aria-hidden="true" tabindex="-1"></a>    error <span class="op">=&gt;</span> <span class="dv">0</span><span class="op">|</span><span class="dv">1</span></span>
-<span id="cb323-5"><a href="#cb323-5" aria-hidden="true" tabindex="-1"></a>    <span class="co"># where to redirect the user</span></span>
-<span id="cb323-6"><a href="#cb323-6" aria-hidden="true" tabindex="-1"></a>    redirect <span class="op">=&gt;</span> <span class="ot">&#39;&#39;</span></span>
-<span id="cb323-7"><a href="#cb323-7" aria-hidden="true" tabindex="-1"></a>);</span></code></pre></div>
+<div class="sourceCode" id="cb325"><pre class="sourceCode perl"><code class="sourceCode perl"><span id="cb325-1"><a href="#cb325-1" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb325-2"><a href="#cb325-2" aria-hidden="true" tabindex="-1"></a><span class="dt">%res</span> <span class="op">=</span> (</span>
+<span id="cb325-3"><a href="#cb325-3" aria-hidden="true" tabindex="-1"></a>    <span class="co"># error = 1 signals auth error</span></span>
+<span id="cb325-4"><a href="#cb325-4" aria-hidden="true" tabindex="-1"></a>    error <span class="op">=&gt;</span> <span class="dv">0</span><span class="op">|</span><span class="dv">1</span></span>
+<span id="cb325-5"><a href="#cb325-5" aria-hidden="true" tabindex="-1"></a>    <span class="co"># where to redirect the user</span></span>
+<span id="cb325-6"><a href="#cb325-6" aria-hidden="true" tabindex="-1"></a>    redirect <span class="op">=&gt;</span> <span class="ot">&#39;&#39;</span></span>
+<span id="cb325-7"><a href="#cb325-7" aria-hidden="true" tabindex="-1"></a>);</span></code></pre></div>
 <p>Authentication module is expected to create or update user entry in
 openQA database after user validation. See included modules for
 inspiration.</p>
@@ -9429,7 +9513,7 @@ circleci local execute --job testfullstack
 circleci local execute --job testdeveloperfullstack</code></pre>
 <h3 data-number="9.11.6" id="changing-configcnf"><span class="header-section-number">9.11.6</span> Changing config.cnf</h3>
 <p>Command to verify the YAML with the <code>circleci</code> tool:</p>
-<div class="sourceCode" id="cb330"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb330-1"><a href="#cb330-1" aria-hidden="true" tabindex="-1"></a><span class="ex">circleci</span> config process .circleci/config.yml</span></code></pre></div>
+<div class="sourceCode" id="cb332"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb332-1"><a href="#cb332-1" aria-hidden="true" tabindex="-1"></a><span class="ex">circleci</span> config process .circleci/config.yml</span></code></pre></div>
 <h2 data-number="9.12" id="building-plugins"><span class="header-section-number">9.12</span> Building plugins</h2>
 <p>Not all code needs to be included in openQA itself. openQA also
 supports the use of 3rd party plugins that follow the standards for
@@ -9444,40 +9528,40 @@ inside the web server.</p>
 <p>Plugin
 Hello<code>, you would install it in one of the include directories of the Perl used to run openQA, and then configure it in </code>openqa.ini<code>. The </code>plugins<code>setting in the</code>global`
 section will tell openQA what plugins to load.</p>
-<div class="sourceCode" id="cb331"><pre class="sourceCode ini"><code class="sourceCode ini"><span id="cb331-1"><a href="#cb331-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Tell openQA to load the plugin</span></span>
-<span id="cb331-2"><a href="#cb331-2" aria-hidden="true" tabindex="-1"></a><span class="kw">[global]</span></span>
-<span id="cb331-3"><a href="#cb331-3" aria-hidden="true" tabindex="-1"></a><span class="dt">plugins </span><span class="ot">=</span><span class="st"> Hello</span></span>
-<span id="cb331-4"><a href="#cb331-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb331-5"><a href="#cb331-5" aria-hidden="true" tabindex="-1"></a><span class="co"># Plugin specific configuration (optional)</span></span>
-<span id="cb331-6"><a href="#cb331-6" aria-hidden="true" tabindex="-1"></a><span class="kw">[hello_plugin]</span></span>
-<span id="cb331-7"><a href="#cb331-7" aria-hidden="true" tabindex="-1"></a><span class="dt">some </span><span class="ot">=</span><span class="st"> value</span></span></code></pre></div>
+<div class="sourceCode" id="cb333"><pre class="sourceCode ini"><code class="sourceCode ini"><span id="cb333-1"><a href="#cb333-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Tell openQA to load the plugin</span></span>
+<span id="cb333-2"><a href="#cb333-2" aria-hidden="true" tabindex="-1"></a><span class="kw">[global]</span></span>
+<span id="cb333-3"><a href="#cb333-3" aria-hidden="true" tabindex="-1"></a><span class="dt">plugins </span><span class="ot">=</span><span class="st"> Hello</span></span>
+<span id="cb333-4"><a href="#cb333-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb333-5"><a href="#cb333-5" aria-hidden="true" tabindex="-1"></a><span class="co"># Plugin specific configuration (optional)</span></span>
+<span id="cb333-6"><a href="#cb333-6" aria-hidden="true" tabindex="-1"></a><span class="kw">[hello_plugin]</span></span>
+<span id="cb333-7"><a href="#cb333-7" aria-hidden="true" tabindex="-1"></a><span class="dt">some </span><span class="ot">=</span><span class="st"> value</span></span></code></pre></div>
 <p>The plugin specific configuration is optional, but if defined would
 be available in <code>$app-&gt;config-&gt;{hello_plugin}</code>.</p>
 <p>To extend the UI or HTTP API there are various named routes already
 defined that will take care of authentication for your plugin. You just
 attach the plugin routes to them and only authenticated requests will
 get through.</p>
-<div class="sourceCode" id="cb332"><pre class="sourceCode perl"><code class="sourceCode perl"><span id="cb332-1"><a href="#cb332-1" aria-hidden="true" tabindex="-1"></a><span class="kw">package</span> <span class="fu">OpenQA::WebAPI</span>::<span class="fu">Plugin</span>::<span class="fu">Hello</span>;</span>
-<span id="cb332-2"><a href="#cb332-2" aria-hidden="true" tabindex="-1"></a><span class="im">use</span><span class="co"> </span>Mojo::Base <span class="ot">&#39;</span><span class="ss">Mojolicious::Plugin</span><span class="ot">&#39;</span>;</span>
-<span id="cb332-3"><a href="#cb332-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb332-4"><a href="#cb332-4" aria-hidden="true" tabindex="-1"></a><span class="kw">sub </span><span class="fu">register</span> {</span>
-<span id="cb332-5"><a href="#cb332-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">my</span> (<span class="dt">$self</span>, <span class="dt">$app</span>, <span class="dt">$config</span>) <span class="op">=</span> <span class="dt">@_</span>;</span>
-<span id="cb332-6"><a href="#cb332-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb332-7"><a href="#cb332-7" aria-hidden="true" tabindex="-1"></a>    <span class="co"># Only operators may use our plugin</span></span>
-<span id="cb332-8"><a href="#cb332-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">my</span> <span class="dt">$ensure_operator</span> <span class="op">=</span> <span class="dt">$app</span>-&gt;<span class="dt">routes</span>-&gt;<span class="dt">find</span>(<span class="ot">&#39;</span><span class="ss">ensure_operator</span><span class="ot">&#39;</span>);</span>
-<span id="cb332-9"><a href="#cb332-9" aria-hidden="true" tabindex="-1"></a>    <span class="kw">my</span> <span class="dt">$plugin_prefix</span> <span class="op">=</span> <span class="dt">$ensure_operator</span>-&gt;<span class="dt">any</span>(<span class="ot">&#39;</span><span class="ss">/hello_plugin</span><span class="ot">&#39;</span>);</span>
-<span id="cb332-10"><a href="#cb332-10" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb332-11"><a href="#cb332-11" aria-hidden="true" tabindex="-1"></a>    <span class="co"># Plain text response (under &quot;/admin/hello_plugin/&quot;)</span></span>
-<span id="cb332-12"><a href="#cb332-12" aria-hidden="true" tabindex="-1"></a>    <span class="dt">$plugin_prefix</span>-&gt;<span class="dt">get</span>(<span class="ot">&#39;</span><span class="ss">/</span><span class="ot">&#39;</span> <span class="op">=&gt;</span> <span class="kw">sub </span>{</span>
-<span id="cb332-13"><a href="#cb332-13" aria-hidden="true" tabindex="-1"></a>      <span class="kw">my</span> <span class="dt">$c</span> <span class="op">=</span> <span class="fu">shift</span>;</span>
-<span id="cb332-14"><a href="#cb332-14" aria-hidden="true" tabindex="-1"></a>      <span class="dt">$c</span>-&gt;<span class="dt">render</span>(text <span class="op">=&gt;</span> <span class="ot">&#39;</span><span class="ss">Hello openQA!</span><span class="ot">&#39;</span>);</span>
-<span id="cb332-15"><a href="#cb332-15" aria-hidden="true" tabindex="-1"></a>    })<span class="op">-&gt;</span>name(<span class="ot">&#39;</span><span class="ss">hello_plugin_index</span><span class="ot">&#39;</span>);</span>
-<span id="cb332-16"><a href="#cb332-16" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb332-17"><a href="#cb332-17" aria-hidden="true" tabindex="-1"></a>    <span class="co"># Add a link to the UI menu</span></span>
-<span id="cb332-18"><a href="#cb332-18" aria-hidden="true" tabindex="-1"></a>    <span class="dt">$app</span>-&gt;<span class="dt">config</span>-&gt;{plugin_links}{operator}{<span class="ot">&#39;</span><span class="ss">Hello</span><span class="ot">&#39;</span>} <span class="op">=</span> <span class="ot">&#39;</span><span class="ss">hello_plugin_index</span><span class="ot">&#39;</span>;</span>
-<span id="cb332-19"><a href="#cb332-19" aria-hidden="true" tabindex="-1"></a>}</span>
-<span id="cb332-20"><a href="#cb332-20" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb332-21"><a href="#cb332-21" aria-hidden="true" tabindex="-1"></a><span class="dv">1</span>;</span></code></pre></div>
+<div class="sourceCode" id="cb334"><pre class="sourceCode perl"><code class="sourceCode perl"><span id="cb334-1"><a href="#cb334-1" aria-hidden="true" tabindex="-1"></a><span class="kw">package</span> <span class="fu">OpenQA::WebAPI</span>::<span class="fu">Plugin</span>::<span class="fu">Hello</span>;</span>
+<span id="cb334-2"><a href="#cb334-2" aria-hidden="true" tabindex="-1"></a><span class="im">use</span><span class="co"> </span>Mojo::Base <span class="ot">&#39;</span><span class="ss">Mojolicious::Plugin</span><span class="ot">&#39;</span>;</span>
+<span id="cb334-3"><a href="#cb334-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb334-4"><a href="#cb334-4" aria-hidden="true" tabindex="-1"></a><span class="kw">sub </span><span class="fu">register</span> {</span>
+<span id="cb334-5"><a href="#cb334-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">my</span> (<span class="dt">$self</span>, <span class="dt">$app</span>, <span class="dt">$config</span>) <span class="op">=</span> <span class="dt">@_</span>;</span>
+<span id="cb334-6"><a href="#cb334-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb334-7"><a href="#cb334-7" aria-hidden="true" tabindex="-1"></a>    <span class="co"># Only operators may use our plugin</span></span>
+<span id="cb334-8"><a href="#cb334-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">my</span> <span class="dt">$ensure_operator</span> <span class="op">=</span> <span class="dt">$app</span>-&gt;<span class="dt">routes</span>-&gt;<span class="dt">find</span>(<span class="ot">&#39;</span><span class="ss">ensure_operator</span><span class="ot">&#39;</span>);</span>
+<span id="cb334-9"><a href="#cb334-9" aria-hidden="true" tabindex="-1"></a>    <span class="kw">my</span> <span class="dt">$plugin_prefix</span> <span class="op">=</span> <span class="dt">$ensure_operator</span>-&gt;<span class="dt">any</span>(<span class="ot">&#39;</span><span class="ss">/hello_plugin</span><span class="ot">&#39;</span>);</span>
+<span id="cb334-10"><a href="#cb334-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb334-11"><a href="#cb334-11" aria-hidden="true" tabindex="-1"></a>    <span class="co"># Plain text response (under &quot;/admin/hello_plugin/&quot;)</span></span>
+<span id="cb334-12"><a href="#cb334-12" aria-hidden="true" tabindex="-1"></a>    <span class="dt">$plugin_prefix</span>-&gt;<span class="dt">get</span>(<span class="ot">&#39;</span><span class="ss">/</span><span class="ot">&#39;</span> <span class="op">=&gt;</span> <span class="kw">sub </span>{</span>
+<span id="cb334-13"><a href="#cb334-13" aria-hidden="true" tabindex="-1"></a>      <span class="kw">my</span> <span class="dt">$c</span> <span class="op">=</span> <span class="fu">shift</span>;</span>
+<span id="cb334-14"><a href="#cb334-14" aria-hidden="true" tabindex="-1"></a>      <span class="dt">$c</span>-&gt;<span class="dt">render</span>(text <span class="op">=&gt;</span> <span class="ot">&#39;</span><span class="ss">Hello openQA!</span><span class="ot">&#39;</span>);</span>
+<span id="cb334-15"><a href="#cb334-15" aria-hidden="true" tabindex="-1"></a>    })<span class="op">-&gt;</span>name(<span class="ot">&#39;</span><span class="ss">hello_plugin_index</span><span class="ot">&#39;</span>);</span>
+<span id="cb334-16"><a href="#cb334-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb334-17"><a href="#cb334-17" aria-hidden="true" tabindex="-1"></a>    <span class="co"># Add a link to the UI menu</span></span>
+<span id="cb334-18"><a href="#cb334-18" aria-hidden="true" tabindex="-1"></a>    <span class="dt">$app</span>-&gt;<span class="dt">config</span>-&gt;{plugin_links}{operator}{<span class="ot">&#39;</span><span class="ss">Hello</span><span class="ot">&#39;</span>} <span class="op">=</span> <span class="ot">&#39;</span><span class="ss">hello_plugin_index</span><span class="ot">&#39;</span>;</span>
+<span id="cb334-19"><a href="#cb334-19" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb334-20"><a href="#cb334-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb334-21"><a href="#cb334-21" aria-hidden="true" tabindex="-1"></a><span class="dv">1</span>;</span></code></pre></div>
 <p>The <code>plugin_links</code> configuration setting can be modified
 by plugins to add links to the <code>operator</code> and
 <code>admin</code> sections of the openQA UI menu. Route names or fully
@@ -9485,10 +9569,10 @@ qualified URLs can be used as link targets. If your plugin uses
 templates, you should reuse the <code>bootstrap</code> layout provided
 by openQA. This will ensure a consistent look, and make the UI menu
 available everywhere.</p>
-<div class="sourceCode" id="cb333"><pre class="sourceCode perl"><code class="sourceCode perl"><span id="cb333-1"><a href="#cb333-1" aria-hidden="true" tabindex="-1"></a><span class="op">%</span> layout <span class="ot">&#39;</span><span class="ss">bootstrap</span><span class="ot">&#39;</span>;</span>
-<span id="cb333-2"><a href="#cb333-2" aria-hidden="true" tabindex="-1"></a><span class="op">%</span> title <span class="ot">&#39;</span><span class="ss">Hello openQA!</span><span class="ot">&#39;</span>;</span>
-<span id="cb333-3"><a href="#cb333-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb333-4"><a href="#cb333-4" aria-hidden="true" tabindex="-1"></a>  <span class="op">&lt;</span>h2<span class="op">&gt;</span>Hello openQA<span class="op">!</span>&lt;/h2<span class="op">&gt;</span></span></code></pre></div>
+<div class="sourceCode" id="cb335"><pre class="sourceCode perl"><code class="sourceCode perl"><span id="cb335-1"><a href="#cb335-1" aria-hidden="true" tabindex="-1"></a><span class="op">%</span> layout <span class="ot">&#39;</span><span class="ss">bootstrap</span><span class="ot">&#39;</span>;</span>
+<span id="cb335-2"><a href="#cb335-2" aria-hidden="true" tabindex="-1"></a><span class="op">%</span> title <span class="ot">&#39;</span><span class="ss">Hello openQA!</span><span class="ot">&#39;</span>;</span>
+<span id="cb335-3"><a href="#cb335-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb335-4"><a href="#cb335-4" aria-hidden="true" tabindex="-1"></a>  <span class="op">&lt;</span>h2<span class="op">&gt;</span>Hello openQA<span class="op">!</span>&lt;/h2<span class="op">&gt;</span></span></code></pre></div>
 <p>For UI plugins there are two named authentication routes defined:</p>
 <ol type="1">
 <li><code>ensure_operator</code>: under <code>/admin/</code>, only
@@ -9511,13 +9595,13 @@ allows authenticated nusers with <code>admin</code> privileges</li>
 <p>To generate a minimal installable plugin with a CPAN distribution
 directory structure you can use the Mojolicious tools. It can be
 packaged just like any other Perl module from CPAN.</p>
-<div class="sourceCode" id="cb334"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb334-1"><a href="#cb334-1" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> mojo generate plugin <span class="at">-f</span> OpenQA::WebAPI::Plugin::Hello</span>
-<span id="cb334-2"><a href="#cb334-2" aria-hidden="true" tabindex="-1"></a><span class="ex">...</span></span>
-<span id="cb334-3"><a href="#cb334-3" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> cd OpenQA-WebAPI-Plugin-Hello/</span>
-<span id="cb334-4"><a href="#cb334-4" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> perl Makefile.PL</span>
-<span id="cb334-5"><a href="#cb334-5" aria-hidden="true" tabindex="-1"></a><span class="ex">...</span></span>
-<span id="cb334-6"><a href="#cb334-6" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> make test</span>
-<span id="cb334-7"><a href="#cb334-7" aria-hidden="true" tabindex="-1"></a><span class="ex">...</span></span></code></pre></div>
+<div class="sourceCode" id="cb336"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb336-1"><a href="#cb336-1" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> mojo generate plugin <span class="at">-f</span> OpenQA::WebAPI::Plugin::Hello</span>
+<span id="cb336-2"><a href="#cb336-2" aria-hidden="true" tabindex="-1"></a><span class="ex">...</span></span>
+<span id="cb336-3"><a href="#cb336-3" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> cd OpenQA-WebAPI-Plugin-Hello/</span>
+<span id="cb336-4"><a href="#cb336-4" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> perl Makefile.PL</span>
+<span id="cb336-5"><a href="#cb336-5" aria-hidden="true" tabindex="-1"></a><span class="ex">...</span></span>
+<span id="cb336-6"><a href="#cb336-6" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> make test</span>
+<span id="cb336-7"><a href="#cb336-7" aria-hidden="true" tabindex="-1"></a><span class="ex">...</span></span></code></pre></div>
 <p>And if you need code examples, there are some plugins <a href="https://github.com/os-autoinst/openQA/tree/master/lib/OpenQA/WebAPI/Plugin">included
 with openQA</a>.</p>
 <h2 data-number="9.13" id="checking-and-formatting-javascript-css-and-markdown"><span class="header-section-number">9.13</span> Checking and formatting
@@ -9525,19 +9609,19 @@ JavaScript, CSS and Markdown</h2>
 <p>After installing development dependencies (see <a href="#javascript-and-css">JavaScript and CSS</a>), you can check
 JavaScript, stylesheets, and Markdown documentation for errors and style
 violations:</p>
-<div class="sourceCode" id="cb335"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb335-1"><a href="#cb335-1" aria-hidden="true" tabindex="-1"></a><span class="ex">npm</span> run lint</span></code></pre></div>
+<div class="sourceCode" id="cb337"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb337-1"><a href="#cb337-1" aria-hidden="true" tabindex="-1"></a><span class="ex">npm</span> run lint</span></code></pre></div>
 <p>Or run individual tools directly using <code>npx</code>:</p>
-<div class="sourceCode" id="cb336"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb336-1"><a href="#cb336-1" aria-hidden="true" tabindex="-1"></a><span class="ex">npx</span> prettier <span class="at">--check</span> <span class="st">&quot;docs/**/*.md&quot;</span></span>
-<span id="cb336-2"><a href="#cb336-2" aria-hidden="true" tabindex="-1"></a><span class="ex">npx</span> eslint <span class="st">&quot;assets/javascripts/**/*.js&quot;</span></span></code></pre></div>
+<div class="sourceCode" id="cb338"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb338-1"><a href="#cb338-1" aria-hidden="true" tabindex="-1"></a><span class="ex">npx</span> prettier <span class="at">--check</span> <span class="st">&quot;docs/**/*.md&quot;</span></span>
+<span id="cb338-2"><a href="#cb338-2" aria-hidden="true" tabindex="-1"></a><span class="ex">npx</span> eslint <span class="st">&quot;assets/javascripts/**/*.js&quot;</span></span></code></pre></div>
 <p>To automatically fix formatting issues, run:</p>
-<div class="sourceCode" id="cb337"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb337-1"><a href="#cb337-1" aria-hidden="true" tabindex="-1"></a><span class="fu">make</span> tidy-js</span>
-<span id="cb337-2"><a href="#cb337-2" aria-hidden="true" tabindex="-1"></a><span class="co"># or:</span></span>
-<span id="cb337-3"><a href="#cb337-3" aria-hidden="true" tabindex="-1"></a><span class="ex">npm</span> run fix</span></code></pre></div>
+<div class="sourceCode" id="cb339"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb339-1"><a href="#cb339-1" aria-hidden="true" tabindex="-1"></a><span class="fu">make</span> tidy-js</span>
+<span id="cb339-2"><a href="#cb339-2" aria-hidden="true" tabindex="-1"></a><span class="co"># or:</span></span>
+<span id="cb339-3"><a href="#cb339-3" aria-hidden="true" tabindex="-1"></a><span class="ex">npm</span> run fix</span></code></pre></div>
 <p>One can also use the tool <code>jshint</code> to check for problems
 within JavaScript code. It can be installed easily via
 <code>npm</code>.</p>
-<div class="sourceCode" id="cb338"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb338-1"><a href="#cb338-1" aria-hidden="true" tabindex="-1"></a><span class="ex">npm</span> install <span class="at">--no-save</span> <span class="at">--ignore-scripts</span> jshint</span>
-<span id="cb338-2"><a href="#cb338-2" aria-hidden="true" tabindex="-1"></a><span class="ex">node_modules/jshint/bin/jshint</span> path/to/javascript.js</span></code></pre></div>
+<div class="sourceCode" id="cb340"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb340-1"><a href="#cb340-1" aria-hidden="true" tabindex="-1"></a><span class="ex">npm</span> install <span class="at">--no-save</span> <span class="at">--ignore-scripts</span> jshint</span>
+<span id="cb340-2"><a href="#cb340-2" aria-hidden="true" tabindex="-1"></a><span class="ex">node_modules/jshint/bin/jshint</span> path/to/javascript.js</span></code></pre></div>
 <h2 data-number="9.14" id="profiling-the-web-ui"><span class="header-section-number">9.14</span> Profiling the web UI</h2>
 <ol type="1">
 <li>Install NYTProf, under openSUSE Tumbleweed:
