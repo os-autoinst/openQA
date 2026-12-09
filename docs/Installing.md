@@ -579,8 +579,8 @@ password = somepassword
 
 ### User authentication
 
-openQA supports five different authentication methods: OpenID (default), OAuth2,
-Local, Fake (for development) and None (no authentication).
+openQA supports five different authentication methods: Local (default), OAuth2,
+OpenID (deprecated), Fake (for development) and None (no authentication).
 
 Use the `auth` section in
 [the web UI configuration](GettingStarted.md#webui-configuration) to configure
@@ -589,7 +589,7 @@ the method:
 ```ini
 [auth]
 # method name is case sensitive!
-method = OpenID
+method = Local
 ```
 
 Independently of method used, the first user that logs in (if there is no admin
@@ -613,8 +613,8 @@ is being decommissioned with no replacement for third-party services. Existing
 setups relying on it should migrate to an alternative authentication method
 (such as `OAuth2`).
 
-By default openQA uses OpenID with opensuse.org as OpenID provider.
-OpenID method has its own `openid` section in
+This method defaults to the openSUSE OpenID provider
+(`https://www.opensuse.org/openid/user/`). It has its own `openid` section in
 [the web UI configuration](GettingStarted.md#webui-configuration):
 
 ```ini
@@ -630,6 +630,53 @@ httpsonly = 1
 ```
 
 This method supports OpenID version up to 2.0.
+
+#### Migrating user accounts across auth providers
+
+When switching an existing openQA instance from OpenID to `Local` or `OAuth2`,
+user accounts can be migrated using `script/openqa-migrate-auth-provider` to
+preserve existing user IDs, permissions, API keys, comments, and audit logs.
+Migrating to `Local` requires `--password`: migrated rows carry no password
+otherwise, and neither `script/create_admin` (it refuses once a `Local` admin
+exists) nor the password change form (it needs an existing session) can recover
+them. The option sets the same initial password on every migrated account whose
+provider changes or which has no password yet; an account already on the target
+provider is left untouched, and one that the migration renames keeps its own
+password. Until each user changes that initial password, every migrated account
+shares one credential, so anyone who knows it can log in as any migrated
+account. Run the migration on an instance that is not reachable by untrusted
+users, keep the password out of shell history, and ask the users to change it
+after their first login.
+
+`--from-provider` selects the accounts to migrate and defaults to the empty
+provider name that OpenID accounts carry, so the examples below cover every
+OpenID account; `--from-provider all` selects every active account regardless of
+its current provider and skips accounts already on the target provider unless
+the migration renames them, so repeating a migration changes nothing.
+`--to-provider` takes the provider name as stored in the database: `Local`, or
+`oauth2@<name>` for the `provider` of the `[oauth2]` section (its `unique_name`
+for a `custom` provider).
+
+To test the migration with a dry run:
+
+```sh
+script/openqa-migrate-auth-provider --to-provider "Local" --strip-prefix "^https://www.opensuse.org/openid/user/" --password '<initial-password>'
+```
+
+To apply the changes:
+
+```sh
+script/openqa-migrate-auth-provider --to-provider "Local" --strip-prefix "^https://www.opensuse.org/openid/user/" --password '<initial-password>' --apply
+```
+
+A migration to `OAuth2` preserves an account only when its migrated username
+equals the ID that provider reports for it: a login looks the account up by that
+ID, so any other username registers a second account and leaves the migrated one
+unused (or aborts with "Auth provider mismatch" when that username already
+belongs to an account of another provider). For a `custom` provider the ID is
+the configured `id_from` field, so choose `--use-nickname` or `--strip-prefix`
+to produce it; the built-in `github` and `debian_salsa` providers report the
+numeric account ID, which the script cannot derive.
 
 #### OAuth2
 
@@ -2144,8 +2191,16 @@ files).
 
 ### Authentication
 
-Authentication via OpenID is enabled by default. Do **not** change the
-authentication method to `Fake` unless access is otherwise restricted.
+Authentication via Local user accounts is enabled by default. Do **not** change
+the authentication method to `Fake` unless access is otherwise restricted.
+With the default `Local` method, anyone who can reach `/register` can create an
+account, and an instance without an administrator grants admin and operator
+rights to the first account created, including a self-registered one. On a fresh
+instance create the initial administrator with
+`script/create_admin <user> --password <password>` before exposing it. Blocking
+`/register` in the web server stops self-registration, but it also removes the
+only way to add Local accounts: the admin UI can update and delete users but not
+create them, and `script/create_admin` refuses once a `Local` admin exists.
 
 Note that read-access to most data is possible even without being logged-in.
 So you need to be careful exposing an instance to the public even if

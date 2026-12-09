@@ -91,14 +91,19 @@ problems if you wish to set up workers on other hosts (see below). You do need
 root privileges to bind ports 80 and 443 in this way.
 
 It is now necessary to create and store the client keys for openQA. In the next
-two steps, you will set an OpenID provider (if necessary), create the API keys
-in the openQA's web interface, and store the configuration in the Data
-Container.
+two steps, you will register the initial administrator account (using the
+default `Local` authentication method), create the API keys in the openQA web
+interface, and store the configuration in the Data Container.
 
 #### Generate and configure API credentials
 
-Go to <https://localhost/api_keys>, generate key and secret. Then run the
-following command substituting `KEY` and `SECRET` with the generated values:
+First register the administrator: open <https://localhost/register> and fill in
+the form. The first account created on an instance without an administrator
+becomes its administrator.
+
+Then log in, go to <https://localhost/api_keys>, generate key and secret. Then
+run the following command substituting `KEY` and `SECRET` with the generated
+values:
 
     exec -it openqa_data /scripts/client-conf set -l KEY SECRET
 
@@ -289,14 +294,14 @@ possible to use `openqa-clone-job`, e.g.:
 
 Most of these options do **not** apply to the docker-compose setup.
 
-### Change the OpenID provider
+### Configuring OpenID provider (deprecated)
 
-<https://www.opensuse.org/openid/user/> is set as a default OpenID provider. To
-change it, run:
-
-    podman exec -it openqa_data /scripts/set_openid
-
-and enter the provider's URL.
+Container setups use `Local` authentication by default. If using the deprecated
+OpenID method instead, set `method = OpenID` in the `[auth]` section of
+`data/conf/openqa.ini` and uncomment the `provider` line in its `[openid]`
+section, replacing the example URL with yours. `podman exec -it openqa_data
+/scripts/set_openid` only rewrites that line once it is uncommented; on a stock
+container it leaves the file unchanged.
 
 ### Adding workers on other hosts
 

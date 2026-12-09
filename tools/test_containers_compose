@@ -83,7 +83,7 @@ test_webui() {
         trap 'sudo docker compose -p "$project_name" down >/dev/null 2>&1; sudo rm -rf "$workspace"' EXIT
         cp -R container/webui "$workspace"
         cd "$workspace/webui"
-        sed -i -e "s/method = OpenID/method = Fake/" conf/openqa.ini
+        sed -i -e "s/method = \(OpenID\|Local\)/method = Fake/" conf/openqa.ini
         # Fix nginx entrypoint to be project-agnostic
         sed -i 's/webui-webui-\$i/webui/' nginx-entrypoint.sh
         printf "[nginx]\nkey = 1234567890ABCDEF\nsecret = 1234567890ABCDEF\n" > conf/client.conf
