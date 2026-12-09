@@ -31,20 +31,18 @@ sub _archive_results ($minion_job, @args) {
 
     my $openqa_job = $app->schema->resultset('Jobs')->find($openqa_job_id);
     return $minion_job->finish("Job $openqa_job_id does not exist.") unless $openqa_job;
-    if (my $marker_error = archive_marker_error($app)) {
-        my $max_retries = $app->config->{archiving}->{archive_retries} // 10;
-        my $retries = $minion_job->retries;
-        if ($retries >= $max_retries) {
-            return $minion_job->fail("Cannot archive job $openqa_job_id: $marker_error");
-        }
-        my $delay = min(ONE_MINUTE * (2**$retries), ONE_HOUR);
-        my $at = $retries + 1;
-        log_info
-          "Postponing archiving of job $openqa_job_id (attempt $at of $max_retries, delay $delay s): $marker_error";
-        $minion_job->note(archiving_postponed => $marker_error);
-        return $minion_job->retry({delay => $delay});
-    }
-    $minion_job->note(archived_path => $openqa_job->archive($ensure_task_retry_on_termination_signal_guard));
+    return $minion_job->note(archived_path => $openqa_job->archive($ensure_task_retry_on_termination_signal_guard))
+      unless my $marker_error = archive_marker_error($app);
+
+    # handle missing archive marker
+    my $max_retries = $app->config->{archiving}->{archive_retries} // 10;
+    my $retries = $minion_job->retries;
+    return $minion_job->fail("Cannot archive job $openqa_job_id: $marker_error") if $retries >= $max_retries;
+    my $delay = min(ONE_MINUTE * (2**$retries), ONE_HOUR);
+    my $at = $retries + 1;
+    log_info "Postponing archiving of job $openqa_job_id (attempt $at of $max_retries, delay $delay s): $marker_error";
+    $minion_job->note(archiving_postponed => $marker_error);
+    return $minion_job->retry({delay => $delay});
 }
 
 1;
