@@ -341,7 +341,7 @@ sub default_config () {
             archive_important_jobs_min_free_percentage => 0,
             archive_keep_free_percentage => 5,
             archive_max_duration => 300,
-            archive_marker => undef,
+            archive_marker => '.openqa-archive',
             archive_retries => 10,
         },
         worker_reservation => {%{+WORKER_RESERVATION_DURATION_DEFAULTS}, comment_required => 1},
