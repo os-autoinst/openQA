@@ -2043,6 +2043,8 @@ the workers create their own instance directories.
 - the "archive directory"
   - defined as `$prjdir/openqa`, by default `/var/lib/openqa/archive`
   - referred as `$archivedir` within openQA
+  - if archiving is enabled, the marker file (by default `.openqa-archive`,
+    configured via `archive_marker`) must be created manually in this directory
 
 - the "share directory": contains directories shared between web UI and (remote)
   workers

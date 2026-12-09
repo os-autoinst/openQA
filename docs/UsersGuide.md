@@ -1850,7 +1850,19 @@ Archiving of important jobs can be enabled:
 ## Moves results of important jobs which are preserved during the cleanup
 ## to OPENQA_ARCHIVEDIR (/var/lib/openqa/archive/ by default)
 #archive_preserved_important_jobs = 0
+## Marker file that must exist in the archiving directory before any archiving
+## is performed (defaults to .openqa-archive)
+#archive_marker = .openqa-archive
 ```
+
+By default, `archive_marker` is set to `.openqa-archive`. Before archiving can
+take place or archived files can be accessed, this marker file must be created
+manually in the archive directory (e.g. `touch /var/lib/openqa/archive/.openqa-archive`).
+This ensures that an external storage volume or NFS share mounted at the
+archiving directory is currently mounted before openQA moves any files or cleans
+up archived jobs. If the marker is missing, archiving operations are postponed
+and accessing files of archived jobs returns HTTP 424 Failed Dependency. Set
+`archive_marker =` (empty) if no marker check is desired.
 
 When archiving is enabled, important job results can be moved to the archive
 directory in two different ways:
