@@ -1976,6 +1976,7 @@ sub investigate ($self, %args) {
     my $prev_vars = {};
     return {error => 'No result directory available for current job'} unless $self->result_dir();
     my $ignore = OpenQA::App->singleton->config->{global}->{job_investigate_ignore};
+    $ignore = '(?!)' unless length($ignore // '');
     my $self_file = eval { Mojo::File->new($self->result_dir(), 'vars.json')->slurp };
     my $self_vars = decode_json($self_file // '{}');
     for my $prev (@previous) {
