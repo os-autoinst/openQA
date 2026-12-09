@@ -16,6 +16,8 @@ ExecStart=/usr/share/openqa/script/worker --instance %i
 User=_openqa-worker
 KillMode=mixed
 Restart=on-failure
+# avoid running into the start limit on temporary failures, e.g. when the web UI is unavailable
+RestartSec=5
 Delegate=yes
 Slice=openqa-worker.slice
 
