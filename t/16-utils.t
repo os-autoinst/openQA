@@ -602,4 +602,15 @@ subtest 'parse_duration' => sub {
     is parse_duration($_), undef, "unparsable duration '" . ($_ // 'undef') . "' returns undef" for @unparsable;
 };
 
+subtest 'is_host_local' => sub {
+    my @local = qw(localhost LOCALHOST localhost. localhost.localdomain localhost.localdomain. foo.localhost
+      foo.bar.localhost. localhost6 localhost6.localdomain6 127.0.0.1 127.1.2.3 ::1 [::1] ::ffff:127.0.0.1);
+    my @remote = (
+        undef, '', '.', qw(10.0.0.1 ::2 [::2] openqaworker1 localhost.example.com localhost.localdomain.com
+          mylocalhost localhost.. localhost7 foo.localdomain 128.0.0.1)
+    );
+    ok is_host_local($_), "'$_' is local" for @local;
+    ok !is_host_local($_), "'" . ($_ // 'undef') . "' is not local" for @remote;
+};
+
 done_testing;

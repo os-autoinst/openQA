@@ -76,6 +76,10 @@ ProxyPass "/api/v1/ws/" "http://localhost:9527/api/v1/ws/" keepalive=On
 # pass websocket server to handle live view to port 9528
 ProxyPass "/liveviewhandler/" "http://localhost:9528/liveviewhandler/" keepalive=On
 
+# append the client address to X-Forwarded-For (the default, stated explicitly as the
+# web UI relies on it, e.g. to reject remote workers registering as "localhost")
+ProxyAddHeaders On
+
 ProxyPass / http://localhost:9526/ keepalive=On
 ProxyPassReverse / http://localhost:9526/
 
