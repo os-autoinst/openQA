@@ -96,7 +96,11 @@ sub _limit ($job, $args = undef) {
         }
     }
 
-    if (my $marker_err = archive_marker_error($app)) {
+    my $archiving_configured
+      = $archiving_cfg->{archive_preserved_important_jobs}
+      || $min_free > 0
+      || defined $app->config->{misc_limits}->{archive_cleanup_min_free_percentage};
+    if ($archiving_configured && (my $marker_err = archive_marker_error($app))) {
         log_info "Archive retention cleanup skipped: $marker_err";
         $job->note(archive_cleanup_skipped => $marker_err);
     }

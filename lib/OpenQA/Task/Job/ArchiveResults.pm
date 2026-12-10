@@ -35,7 +35,7 @@ sub _archive_results ($minion_job, @args) {
       unless my $marker_error = archive_marker_error($app);
 
     # handle missing archive marker
-    my $max_retries = $app->config->{archiving}->{archive_retries} // 10;
+    my $max_retries = $app->config->{archiving}->{archive_retries};
     my $retries = $minion_job->retries;
     return $minion_job->fail("Cannot archive job $openqa_job_id: $marker_error") if $retries >= $max_retries;
     my $delay = min(ONE_MINUTE * (2**$retries), ONE_HOUR);
