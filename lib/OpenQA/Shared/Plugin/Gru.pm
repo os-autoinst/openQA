@@ -63,8 +63,14 @@ sub register_tasks ($self) {
 # Test::MockObject, hence marking as
 # uncoverable statement
 sub _allow_unauthenticated_minion_stats ($app) {
-    my $route = $app->routes->find('minion_stats')->remove;    # uncoverable statement
-    $app->routes->any('/minion')->add_child($route);    # uncoverable statement
+    my $routes = $app->routes;    # uncoverable statement
+    my $route = $routes->find('minion_stats');    # uncoverable statement
+
+    # move the stats route of Minion < 13 out of the authenticated part
+    return $routes->any('/minion')->add_child($route->remove)    # uncoverable statement
+      if $route->to_string eq '/minion/stats';
+    # keep the API route of Minion >= 13 (/minion/api/stats) for the dashboard and add the traditional path
+    $routes->any('/minion')->get('/stats')->to($route->to);    # uncoverable statement
 }
 
 sub register ($self, $app, $config) {

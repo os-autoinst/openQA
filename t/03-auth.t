@@ -18,6 +18,7 @@ use Mojo::Transaction;
 use Mojo::URL;
 use MIME::Base64 qw(encode_base64url decode_base64url);
 use Mojolicious;
+use Minion ();
 
 my $file_api_mock = Test::MockModule->new('OpenQA::WebAPI::Controller::File');
 $file_api_mock->redefine(download_asset => sub ($self) { $self->render(text => 'asset-ok') });
@@ -63,6 +64,17 @@ subtest 'restricted asset downloads with setting `[auth] require_for_assets = 1`
     $t->content_unlike(qr/asset-ok/, 'asset not accessible when logged out');
     $t->get_ok('/tests/42/asset/iso/test.iso')->status_is(403, '403 response via test when logged out');
     $t->content_unlike(qr/asset-ok/, 'asset via test not accessible when logged out');
+};
+
+subtest 'Minion stats accessible for dashboard and monitoring' => sub {
+    my $t = test_auth_method_startup('Fake');
+    # note: The dashboard of Minion >= 13 queries "<base>/api/stats", older versions the route "minion_stats"
+    my $dashboard_stats_url = Minion->VERSION >= 13 ? '/minion/api/stats' : '/minion/stats';
+    $t->get_ok($dashboard_stats_url)->status_is(200, "stats for dashboard at $dashboard_stats_url accessible");
+    $t->json_has('/active_jobs', 'stats for dashboard returned');
+    $t->get_ok('/logout')->status_is(302, 'logged out');
+    $t->get_ok('/minion/stats')->status_is(200, 'stats for monitoring accessible unauthenticated');
+    $t->json_has('/active_jobs', 'stats for monitoring returned');
 };
 
 subtest None => sub {
