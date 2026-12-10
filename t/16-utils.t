@@ -21,8 +21,10 @@ sub exit_code (&) {
 
 use FindBin;
 use lib "$FindBin::Bin/lib", "$FindBin::Bin/../external/os-autoinst-common/lib";
-use OpenQA::Utils (qw(:DEFAULT prjdir sharedir resultdir assetdir imagesdir base_host random_string random_hex),
-    qw(download_rate download_speed usleep_backoff temp_chunk_folder_name));
+use OpenQA::Utils (
+    qw(:DEFAULT prjdir sharedir resultdir assetdir imagesdir base_host random_string random_hex),
+    qw(download_rate download_speed usleep_backoff temp_chunk_folder_name map_error_to_avg)
+);
 use OpenQA::SignalBlocker;
 use OpenQA::Task::SignalGuard;
 use OpenQA::Test::TimeLimit '10';
@@ -600,6 +602,31 @@ subtest 'parse_duration' => sub {
     is parse_duration($_), $seconds_for{$_}, "duration '$_' is $seconds_for{$_} seconds" for sort keys %seconds_for;
     my @unparsable = (undef, '', 'foo', '5x', '-1', '1.5h', '2 h', '99999999999999d');
     is parse_duration($_), undef, "unparsable duration '" . ($_ // 'undef') . "' returns undef" for @unparsable;
+};
+
+subtest 'restrict needle candidates' => sub {
+    my @steps = (
+        {
+            needles => [
+                {name => 'not_closest', error => 0.16, area => [{similarity => 95}]},
+                {name => 'closest', error => 0.01, area => [{similarity => 10}]},
+                {name => 'third', error => 0.09, area => [{similarity => 70}]},
+                {name => 'second', error => 0.04, area => [{similarity => 80}]},
+            ],
+        },
+        {name => 'step without needles'},
+    );
+    is map_error_to_avg(0.437173179979432), 34, 'average similarity derived from error';
+    OpenQA::Utils::_restrict_needles(\@steps, 'closest');
+    is_deeply [map { $_->{name} } @{$steps[0]{needles}}], [qw(closest second third)],
+      'three closest candidates kept in descending order';
+    is_deeply [sort keys %{$steps[0]{needles}[0]}], [qw(avg_similarity error name)], 'only summary fields kept';
+    is $steps[0]{needles}[0]{avg_similarity}, 90,
+      'similarity is the average derived from error, not the area similarity';
+    ok !exists $steps[1]{needles}, 'step without needles left untouched';
+
+    OpenQA::Utils::_restrict_needles(\@steps, 'none');
+    ok !exists $steps[0]{needles}, 'needles removed in none mode';
 };
 
 done_testing;

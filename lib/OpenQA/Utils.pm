@@ -178,6 +178,7 @@ our @EXPORT_OK = qw(
   temp_chunk_folder_name
   imagesdir
   base_host
+  map_error_to_avg
   determine_web_ui_web_socket_url
   get_ws_status_only_url
   random_string
@@ -647,13 +648,36 @@ sub human_readable_size ($size) {
     return $p . _round_a_bit($size) . ' GiB';
 }
 
-sub read_test_modules ($job) {
+sub map_error_to_avg ($error) { int((1 - sqrt($error // 0)) * 100 + 0.5) }
+
+sub _restrict_needles ($details, $mode) {
+    for my $step (@$details) {
+        next unless my $needles = $step->{needles};
+        if ($mode eq 'none') {
+            delete $step->{needles};
+            next;
+        }
+        my @sorted = sort { map_error_to_avg($b->{error}) <=> map_error_to_avg($a->{error}) } @$needles;
+        splice @sorted, 3 if @sorted > 3;
+        $step->{needles}
+          = [map { {name => $_->{name}, error => $_->{error}, avg_similarity => map_error_to_avg($_->{error})} }
+              @sorted];
+    }
+}
+
+sub read_test_modules ($job, $options = {}) {
     return undef unless my $testresultdir = $job->result_dir;
 
     my $has_parser_text_results = 0;
     my (@modlist, @errors);
+    my $modules = $job->modules_with_job_prefetched;
+    my $module_filter = $options->{modules};
+    $modules = $modules->search({'me.name' => {-in => $module_filter}}) if $module_filter && @$module_filter;
+    my $result_filter = $options->{results};
+    $modules = $modules->search({'me.result' => {-in => $result_filter}}) if $result_filter && @$result_filter;
+    my $needles_mode = $options->{needles} // 'all';
 
-    for my $module ($job->modules_with_job_prefetched->all) {
+    for my $module ($modules->all) {
         my $name = $module->name();
         # add link to $testresultdir/$name*.png via png CGI
         my @details;
@@ -680,6 +704,7 @@ sub read_test_modules ($job) {
         }
 
         $has_parser_text_results = 1 if ($has_module_parser_text_result);
+        _restrict_needles(\@details, $needles_mode) if $needles_mode ne 'all';
 
         push @modlist,
           {
