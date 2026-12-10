@@ -59,13 +59,19 @@ like $driver->find_element_by_id('user-action')->get_text, qr/Administrators Men
 
 subtest 'Minion dashboard' => sub {
     $driver->find_element_by_link_text('Minion Dashboard')->click;
-    wait_for_ajax msg => 'dashboard contents';
-    $driver->execute_script(q{$('.nav-link:contains("Active")')[0].click()});
-    wait_for_ajax msg => '"Active" table';
-    like $driver->find_element('body')->get_text, qr/No jobs found/i, 'no jobs to show';
+    wait_for_element(
+        selector => 'a.nav-link[href*="state=active"]',
+        description => '"Active" link present',
+    ) or return;
+    $driver->execute_script(q{document.querySelector('a.nav-link[href*="state=active"]').click()});
+    wait_until(
+        sub { (($driver->execute_script('return document.body.innerText')) // '') =~ /No jobs found/i },
+        'no jobs to show',
+    );
     ok javascript_console_has_no_warnings_or_errors, 'no JavaScript problems';
-    $driver->execute_script(q{$('.nav-link:contains("Back to Site")')[0].click()});
-    $driver->title_is('openQA', 'back on main page');
+    $driver->execute_script(
+        q{[...document.querySelectorAll('a.nav-link')].find(e => e.textContent.trim() === 'Back to Site').click()});
+    wait_until(sub { ($driver->get_title // '') eq 'openQA' }, 'back on main page');
 };
 
 # open workers page
