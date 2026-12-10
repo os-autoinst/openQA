@@ -559,6 +559,12 @@ subtest 'archiving and labeling jobs to be considered important' => sub {
         is $job->logs_present, 1, 'logs_present preserved on archived job when marker is missing';
         like $limit_job->{notes}->{archive_cleanup_skipped}, qr/The archive is not available/,
           'notes archive cleanup skipped';
+
+        # verify note is not set when archiving is not configured
+        local $app->config->{archiving}->{archive_preserved_important_jobs} = 0;
+        my $limit_job_unconfigured = run_gru_job($app, 'limit_results_and_logs');
+        ok !exists $limit_job_unconfigured->{notes}->{archive_cleanup_skipped},
+          'archive_cleanup_skipped note not set when archiving is not configured';
     }
 
     run_gru_job($app, 'limit_results_and_logs');
