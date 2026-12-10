@@ -66,7 +66,7 @@ sub job_statistics ($self, $params, $group_ids, $include_null_groups) {
             SELECT
                 max(id) as id,
                 max(t_created) as t_created,
-                any_value(settings ->> ?) as submission_id
+                max(settings ->> ?) as submission_id
             FROM
                 scheduled_products
             WHERE

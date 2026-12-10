@@ -210,8 +210,8 @@ sub _reconcile_gru_tasks ($self) {
             gt.id AS gru_id,
             count(mj.id) FILTER (WHERE mj.id is not null AND mj.notes -> 'obsolete' is null) AS minion_job_count,
             array_agg(DISTINCT mj.state::text) AS states,
-            any_value(DISTINCT mj.result #>> '{}') FILTER (WHERE mj.state = 'failed' AND mj.result is not null) AS result,
-            any_value(mj.notes ->> 'user_error') AS user_error,
+            max(DISTINCT mj.result #>> '{}') FILTER (WHERE mj.state = 'failed' AND mj.result is not null) AS result,
+            max(mj.notes ->> 'user_error') AS user_error,
             extract(EPOCH FROM max(mj.finished)) AS finished
         FROM gru_tasks gt
         LEFT JOIN minion_jobs mj ON mj.notes @> jsonb_build_object('gru_id', gt.id)
