@@ -58,13 +58,17 @@ like $driver->find_element_by_id('user-action')->get_text, qr/Operators Menu/, '
 like $driver->find_element_by_id('user-action')->get_text, qr/Administrators Menu/, 'demo is admin';
 
 subtest 'Minion dashboard' => sub {
+    # note: Using plain DOM APIs as the dashboard of Minion >= 13 is a single-page app without jQuery. The navbar
+    #       is collapsed in the small test window so the links are clicked via JavaScript.
+    my $click = sub ($selector) {
+        wait_for_element(selector => $selector);
+        $driver->execute_script('document.querySelector(arguments[0]).click()', $selector);
+    };
     $driver->find_element_by_link_text('Minion Dashboard')->click;
-    wait_for_ajax msg => 'dashboard contents';
-    $driver->execute_script(q{$('.nav-link:contains("Active")')[0].click()});
-    wait_for_ajax msg => '"Active" table';
-    like $driver->find_element('body')->get_text, qr/No jobs found/i, 'no jobs to show';
+    $click->('a.nav-link[href*="state=active"]');
+    wait_until sub { $driver->find_element('body')->get_text =~ qr/No jobs found/i }, 'no jobs to show';
     ok javascript_console_has_no_warnings_or_errors, 'no JavaScript problems';
-    $driver->execute_script(q{$('.nav-link:contains("Back to Site")')[0].click()});
+    $click->('a.nav-link[href="/"]');
     $driver->title_is('openQA', 'back on main page');
 };
 
