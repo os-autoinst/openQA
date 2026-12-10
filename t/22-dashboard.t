@@ -31,6 +31,7 @@ my $parent_groups = $t->app->schema->resultset('JobGroupParents');
 my $jobs = $t->app->schema->resultset('Jobs');
 
 subtest 'MIME types' => sub {
+    is $t->app->types->type('log'), 'text/plain;charset=UTF-8', 'log files served as plain text';
     is $t->app->types->type('yaml'), 'text/yaml;charset=UTF-8', 'right type';
     is $t->app->types->type('bz2'), 'application/x-bzip2', 'right type';
     is $t->app->types->type('xz'), 'application/x-xz', 'right type';
