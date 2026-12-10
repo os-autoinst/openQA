@@ -62,9 +62,14 @@ sub register_tasks ($self) {
 # hard/impossible to mock due to name collision of "remove" method on
 # Test::MockObject, hence marking as
 # uncoverable statement
+#
+# keep the full path when moving the route out of the authenticated scope
 sub _allow_unauthenticated_minion_stats ($app) {
-    my $route = $app->routes->find('minion_stats')->remove;    # uncoverable statement
-    $app->routes->any('/minion')->add_child($route);    # uncoverable statement
+    my $route = $app->routes->find('minion_stats') or return;    # uncoverable statement
+    my $path = $route->render({});    # uncoverable statement
+    $route->remove;    # uncoverable statement
+    $route->pattern->parse($path);    # uncoverable statement
+    $app->routes->add_child($route);    # uncoverable statement
 }
 
 sub register ($self, $app, $config) {

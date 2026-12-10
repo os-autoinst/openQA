@@ -162,7 +162,9 @@ subtest OpenID => sub {
     $t->header_is('Location', '/login?return_page=%2Fapi_keys', 'remember return_page for ensure_operator');
     $t->get_ok('/admin/users')->status_is(302);
     $t->header_is('Location', '/login?return_page=%2Fadmin%2Fusers', 'remember return_page for ensure_admin');
-    $t->get_ok('/minion/stats')->status_is(200, 'minion stats is accessible unauthenticated (poo#110533)');
+    my $minion_stats_path = $t->app->routes->find('minion_stats')->render({});
+    like $minion_stats_path, qr{^/minion/(?:api/)?stats$}, 'minion stats route has expected shape';
+    $t->get_ok($minion_stats_path)->status_is(200, 'minion stats is accessible unauthenticated (poo#110533)');
 
     subtest 'error handling' => sub {
         $t->ua->max_redirects(1);
