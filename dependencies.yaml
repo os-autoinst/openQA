@@ -200,7 +200,7 @@ test_requires:
   file:
   jq:
   os-autoinst:
-  postgresql-server: '>= 14'
+  postgresql-server: '>= 16'
   python3-pytest:
   python3-pytest-cov:
   python3-pytest-mock:
