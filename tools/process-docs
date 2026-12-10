@@ -4,14 +4,18 @@ use strict;
 use warnings;
 use experimental 'signatures';
 
-sub process_file ($file) {
+sub mark_source ($file) {
     # tools/check-markdown.py attributes rendered ids to their document by this marker
     print "<!-- docs-source: $file -->\n\n";
+}
+
+sub process_file ($file) {
+    mark_source($file);
     open my $handle, '<', $file or die $!;
     while (my $line = <$handle>) {
         if ($line =~ /^include::([^\]]+)\[\]/) {
             process_file($1);
-            print "<!-- docs-source: $file -->\n\n";
+            mark_source($file);
         }
         else {
             $line =~ s/\[([^\]]+)\]\([\w-]+\.md(#[\w-]+)\)/[$1]($2)/g;
