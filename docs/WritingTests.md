@@ -585,7 +585,7 @@ code and needles, the test configuration and what specific system was tested.
 The test configuration of a specific test run can be viewed in form of job
 settings on the test details page. Those settings contain the specific test
 configuration. The specific system that was tested is also listed there in via
-the corresponding [asset variables](UsersGuide.md#asset_handling).
+the corresponding [asset variables](UsersGuide.md#asset-handling).
 
 In addition to that, the following variables can be found in the file
 `vars.json` when Git is used:
@@ -681,7 +681,7 @@ a comma-separated list of worker class values. The values are combined from
 multiple places where defined. Typically machines and test suite
 configurations set the worker class. Jobs with this variable set are assigned
 only to workers, which have all corresponding worker class values in their
-configuration (and-combination). A [reserved worker](UsersGuide.md#reserving_workers)
+configuration (and-combination). A [reserved worker](UsersGuide.md#reserving-workers)
 with a specific class only accepts jobs explicitly requesting that class.
 
 For example, the following configuration ensures, that jobs with

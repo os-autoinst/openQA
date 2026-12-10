@@ -141,6 +141,10 @@ max-complexity = 9
 # (PLW0603). Line-scoped `ruff: ignore[...]` comments cannot be used because `python3-ruff` >= 0.16
 # (RUF105, preview) rejects `noqa` while the 0.11.13 of Leap 16.0 rejects rule names.
 "script/openqa-label-all" = ["S404", "S603", "PLW0603"]
+"tools/check-markdown.py" = [
+    "S404", # suspicious-subprocess-import: runs the resolved git executable for check-ignore
+    "S603", # subprocess-without-shell-equals-true
+]
 "tests/*" = [
     "PLR2004", # magic-value-comparison
     "ANN401", # any-type

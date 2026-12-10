@@ -2,6 +2,6 @@ paths:
   'assets/stylesheets/**':
     - Consider providing screenshots in a PR comment to show the difference visually
   'docs/*.md':
-    - Consider generating documentation locally to verify it is rendered correctly. See https://open.qa/docs/#making-documentation-changes
+    - Check the 'docs' artifact of the 'build-docs' job or run 'make serve-docs' locally. See https://open.qa/docs/#making-documentation-changes
   'external/**':
     - Consider doing this change in the upstream repository directly, see external/os-autoinst-common/README.md

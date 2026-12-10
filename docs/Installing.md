@@ -1052,7 +1052,7 @@ configuration is done in
 [the web UI configuration file](GettingStarted.md#webui-configuration) and
 various places within the web UI. If you want to tweak the cleanup to your
 needs, have a look at the
-[Cleanup of assets, results and other data](UsersGuide.md#cleanup)
+[Cleanup of assets, results and other data](UsersGuide.md#cleanup-of-assets-results-and-other-data)
 section.
 
 ### Setting up git support

@@ -1,4 +1,5 @@
 #!/bin/bash -e
+export KEEP_OUTPUT=1
 if [[ "${CIRCLE_JOB}" != *nightly ]]; then
     bash -xe tools/generate-documentation
 else

@@ -65,7 +65,7 @@ setting `OPTIMIZE_IMAGES=0`.
 
 As a first step to start using postgreSQL, please, configure postgreSQL database
 according to the
-[postgreSQL setup guide](Contributing.md#setup-postgresql)
+[postgreSQL setup guide](Contributing.md#setting-up-the-postgresql-database)
 
 To migrate api keys run following commands:
 

@@ -21,6 +21,11 @@ def _dry_run_test_target(*arguments: str) -> str:
     ).stdout
 
 
+def test_test_docs_recipe_does_not_recurse_into_make() -> None:
+    recipe = (_root / "Makefile").read_text(encoding="utf-8").split("test-docs:", 1)[1].split("\n\n", 1)[0]
+    assert "$(MAKE)" not in recipe
+
+
 @pytest.mark.parametrize(
     ("description", "arguments", "expected"),
     [
