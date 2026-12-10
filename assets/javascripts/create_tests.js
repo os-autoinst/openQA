@@ -16,7 +16,9 @@ function setupAceEditor(elementID, mode) {
     mode: mode,
     maxLines: Infinity,
     tabSize: 2,
-    useSoftTabs: true
+    useSoftTabs: true,
+    // ace's worker files cannot be served separately, see #7847
+    useWorker: false
   });
   editor.session.setUseWrapMode(true);
   editor.initialValue = initialValue;

@@ -490,6 +490,7 @@ subtest 'edit job templates' => sub() {
           0, 'link to add a new medium (via legacy editor) not shown';
         my $yaml = $driver->execute_script('return editor.getValue();');
         like $yaml, qr/products:\s*{}.*scenarios:\s*{}/s, 'default YAML was fetched' or always_explain $yaml;
+        ok javascript_console_has_no_warnings_or_errors, 'no JavaScript problems';
     };
 
     my ($yaml, $form);
