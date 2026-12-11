@@ -143,13 +143,13 @@ h1, h2, h3, h4, h5, h6, .h1, .h2, .h3, .h4, .h5, .h6 {
     background-color: #f2dede;
   }
 }
+[data-bs-theme='dark'] .btn-outline-secondary {
+  --bs-btn-color: #{$btn-outline-secondary-color-dark};
+}
 [data-bs-theme='dark'] {
   .card.border-danger .card-header {
     color: $color-card-danger-text-dark;
     background-color: #450202;
-    .btn-outline-secondary {
-      --bs-btn-color: #{$btn-outline-secondary-color-dark};
-    }
   }
 }
 .card.border-success {

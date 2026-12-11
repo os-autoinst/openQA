@@ -2,12 +2,13 @@
     <div class="form-label col-sm-2"></div>
     <div class="col-sm-10">
         <button id="show-advanced-cleanup-settings-button" type="button"
-                class="btn btn-outline-info btn-sm"
+                class="btn btn-outline-secondary btn-sm"
                 data-bs-toggle="collapse" data-bs-target=".advanced-cleanup-settings">
             <i class="fa-solid fa-gears"></i> Show advanced cleanup settings
         </button>
         <a href="http://open.qa/docs/#cleanup"
-           class="btn btn-outline-info btn-sm"
+           id="cleanup-documentation-button"
+           class="btn btn-outline-secondary btn-sm"
            target="blank">
             <i class="fa-solid fa-book"></i> Cleanup documentation
         </a>
