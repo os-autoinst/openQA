@@ -787,12 +787,18 @@ sub post_setup_status ($self) {
     my $job_id = $self->id;
     my $worker_id = $client->worker_id;
     die 'attempt to post setup status without worker and/or job ID' unless defined $worker_id && defined $job_id;
+    # Avoid piling up retry chains if the web UI is unreachable; the pending request already retries on its own.
+    return 1 if $self->{_setup_status_pending};
+    $self->{_setup_status_pending} = 1;
     log_debug("Updating status so job $job_id is not considered dead.");
     $client->send(
         post => "jobs/$job_id/status",
         json => {status => {setup => 1, worker_id => $worker_id}},
-        callback => 'no',
-    );
+        non_critical => 1,
+        callback => sub ($res = undef) {
+            delete $self->{_setup_status_pending};
+            log_warning("Unable to post setup status for job $job_id") unless $res;
+        });
     return 1;
 }
 
