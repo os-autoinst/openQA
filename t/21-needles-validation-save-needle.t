@@ -69,13 +69,12 @@ subtest 'the save_needle task applies the configured validation rules' => sub {
     my @logged;
     my $log_mock = Test::MockModule->new('Mojo::Log');
     $log_mock->redefine(warn => sub { push @logged, $_[-1] });
-    is scalar(
-        @{
-            save_needle_task($needle_dir, 'needle-sle12', $valid_json,
-                {validation => 'warn', validation_rules => 'timestamp'})->{finished}}
-      ),
-      0,
-      'Save a needle failing a rule in warn mode';
+    my $warn
+      = save_needle_task($needle_dir, 'needle-sle12', $valid_json,
+        {validation => 'warn', validation_rules => 'timestamp'});
+    is scalar(@{$warn->{finished}}), 0, 'Save a needle failing a rule in warn mode';
+    like $warn->{failed}[0]{error}, qr/Image needle-sle12\.png could not be found/,
+      'Reach the image lookup instead of failing validation';
     like "@logged", qr/needle-sle12.*failed validation/, 'Log the violation in warn mode';
     $log_mock->unmock('warn');
 };
@@ -123,7 +122,7 @@ subtest 'needle validation in Step controller' => sub {
 
     $gru_result = {success => 'Needle created', json_data => {tags => ['foo']}, validation_warnings => ['warning']};
     $post_save->('needle-20260813')->status_is(200, 'Accept a needle saved with validation warnings')
-      ->json_is('/validation_warnings/0', 'warning', 'Verify the warnings of the save task reach the response');
+      ->json_is('/validation_warnings/0', 'warning', 'Pass the validation warnings of the task result through');
 
     $gru_result = {json_data => {tags => ['foo']}};
     $post_save->('needle-20260813')->status_is(200, 'Accept a needle saved without validation findings');
