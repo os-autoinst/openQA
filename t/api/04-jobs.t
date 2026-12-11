@@ -30,7 +30,7 @@ use OpenQA::Jobs::Constants;
 use OpenQA::JobDependencies::Constants;
 use OpenQA::Log 'log_debug';
 use OpenQA::Script::CloneJob qw(clone_job_apply_settings);
-use OpenQA::Utils qw(locate_asset temp_chunk_folder_name archivedir);
+use OpenQA::Utils qw(locate_asset temp_chunk_folder_name);
 use Mojo::IOLoop;
 use Mojo::File qw(path tempfile tempdir);
 use Mojo::Util qw(scope_guard);
@@ -2247,9 +2247,8 @@ subtest 'server-side limit has precedence over user-specified limit' => sub {
 };
 
 subtest 'deleting archived job requires archive marker' => sub {
-    my $marker_name = ".test-archive-marker-missing-$$";
-    local $t->app->config->{archiving}->{archive_marker} = $marker_name;
-    my $marker_path = path(archivedir(), $marker_name);
+    my $marker_path = path($tempdir, ".test-archive-marker-missing-$$");
+    local $t->app->config->{archiving}->{archive_marker} = $marker_path->to_string;
     my $cleanup_marker = scope_guard sub { unlink $marker_path if -e $marker_path };
 
     my $job = $jobs->find(99936);
@@ -2257,7 +2256,6 @@ subtest 'deleting archived job requires archive marker' => sub {
     $t->delete_ok('/api/v1/jobs/99936')->status_is(424)->json_like('/error' => qr/The archive is not available/);
     ok $jobs->find(99936), 'archived job not deleted while archive marker is missing';
 
-    $marker_path->dirname->make_path;
     $marker_path->spurt('ok');
     $t->delete_ok('/api/v1/jobs/99936')->status_is(200);
     $t->get_ok('/api/v1/jobs/99936')->status_is(404);
