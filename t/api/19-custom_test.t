@@ -132,6 +132,8 @@ subtest 'job with custom test module code created in all supported languages' =>
           ->status_is(200, "$language test module accepted")->json_is('/test_module' => $module);
         my $job = $jobs->find($t->tx->res->json('/id'));
         is $job->settings_hash->{SCHEDULE}, $module, "$language module scheduled with its file extension";
+        like $t->tx->res->json('/test_module'), qr/^custom_test_[0-9a-f]{12}\.(?:pm|py|lua)$/,
+          "$language module name is a content-addressed flat file name";
         is $factory->child("other/$module")->slurp('UTF-8'), $codes{$language}, "$language code stored";
     }
 };

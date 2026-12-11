@@ -2277,7 +2277,10 @@ external trusted download domain:
 > The asset number doesn't affect the schedule order.
 > The test modules foo.pm and bar.pm will be downloaded into the root of the pool
 > directory where tests and assets are used by isotovideo. For this reason, to
-> schedule them, no path is needed.
+> schedule them, no path is needed. This also holds when the worker does not
+> share the web-UI's asset directory, e.g. with
+> [asset caching](Installing.md#asset-caching); see
+> [where assets are available on workers](UsersGuide.md#where_assets_are_available_on_workers).
 
 A valid test module format looks like this:
 
