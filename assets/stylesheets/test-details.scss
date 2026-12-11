@@ -562,6 +562,10 @@ ul.modcategory {
     background-color: $color-softfailed;
   }
 }
+[data-bs-theme='dark'] #external-table td:nth-child(0n + 4) {
+  background-color: $default-bg-color-dark;
+  color: $default-font-color-dark;
+}
 .top-right {
   top: 0;
   right: 0;
