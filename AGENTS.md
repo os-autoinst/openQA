@@ -75,9 +75,13 @@ JavaScript (Bootstrap).
 
 ## Constraints
 
-- `tasks/`: Read/write access for planning. NEVER run git add, git commit, or
-  git rm on this directory or delete files from there.
-- Never run git clean or any command that deletes unversioned files. Ask the
+- `tasks/`: Read/write access for planning. Plans never belong to this repo:
+  `tasks/` is its own git repo (`tasks/.git`, e.g. `openQA-tasks`) or links to
+  it, so run `git add`/`git commit` on plan files with `tasks/` as the
+  repository root, never in any checkout of this repo. The repo does not ignore
+  `tasks/`, so list it in `.git/info/exclude` where the link exists. Never `rm`
+  or `git rm` a plan file, and delete nothing else under `tasks/`.
+- Never run `git clean` or any command that deletes unversioned files. Ask the
   user for confirmation.
 - Commit message format: 50/80 rule. You MUST explicitly insert physical
   newlines to hard-wrap the body text at 80 characters.
