@@ -62,7 +62,8 @@ sub register ($self, $app, $config) {
                     type => 'string',
                     minLength => 1,
                     description =>
-                      'Name of the log file to lookup (e.g., autoinst-log.txt, serial0.txt). Only text logs for now'
+                      'Name of the log file to lookup (e.g., autoinst-log.txt, serial0.txt, journal.log or '
+                      . 'ulogs/journal.log). Only .txt and .log files are supported'
                 }
             },
             required => ['job_id', 'file_name'],
@@ -121,11 +122,11 @@ sub tool_openqa_get_log_file ($tool, $args) {
     my $job_id = $args->{job_id};
     my $file_name = $args->{file_name};
 
-    # Prevent directory traversal attacks
-    return $tool->text_result('Invalid file name', 1) unless $file_name =~ /^[\w.\-]+$/;
+    # Prevent directory traversal attacks, only allowing the ulogs/ subdirectory
+    return $tool->text_result('Invalid file name', 1) unless $file_name =~ m{^(?:ulogs/)?(?!\.\.?\z)[\w.\-]+$};
 
     # Only text logs for now
-    return $tool->text_result('File type not yet supported via MCP', 1) if $file_name !~ /\.txt$/;
+    return $tool->text_result('File type not yet supported via MCP', 1) if $file_name !~ /\.(?:txt|log)$/;
 
     my $schema = _get_schema($tool);
     return $tool->text_result('Job does not exist', 1)

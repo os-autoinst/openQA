@@ -9,7 +9,7 @@
                 Video
             %= end
         % }
-        % elsif (path($resultfile)->extname eq 'txt') {
+        % elsif (path($resultfile)->extname =~ m/^(?:txt|log)$/) {
             <i title="Logfile produced by this testrun" class="fa-solid fa-terminal"></i>
             %= link_to url_for('logfile', testid => $testid)->query(filename => $resultfile) => begin
                 <%= $resultfile %>

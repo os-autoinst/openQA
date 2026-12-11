@@ -39,6 +39,13 @@ $t->get_ok('/tests/99938/file/serial0.txt')->status_is(200);
 $t->content_type_is('text/plain;charset=UTF-8', 'content type for text file returned');
 $t->header_is('X-Content-Type-Options' => 'nosniff', 'nosniff header added to prevent download prompt for text file');
 
+my $logfile = path($schema->resultset('Jobs')->find(99938)->result_dir, 'ulogs', 'journal.log');
+$logfile->spew("journal log content\n");
+$t->get_ok('/tests/99938/file/journal.log')->status_is(200);
+$t->content_type_is('text/plain;charset=UTF-8', 'content type for log file returned');
+$t->header_is('X-Content-Type-Options' => 'nosniff', 'nosniff header added to prevent download prompt for log file');
+$t->header_is('Content-Disposition' => undef, 'log file served inline instead of as attachment');
+
 $t->get_ok('/tests/99938/file/y2logs.tar.bz2')->status_is(200);
 $t->content_type_is('application/x-bzip2', 'content type for archive returned');
 $t->header_isnt('X-Content-Type-Options' => 'nosniff', 'nosniff header not added for archive/binary file');
@@ -111,6 +118,8 @@ is $res, 'openSUSE-13.1-x86_64.hda';
 is $t->tx->res->dom->at('#asset_5')->{href}, '/tests/99946/asset/hdd/openSUSE-13.1-x86_64.hda';
 $t->get_ok('/tests/99938/downloads_ajax')->status_is(200)
   ->element_exists('a[href=/tests/99938/video?filename=video.ogv]', 'link to video player contains filename');
+$t->element_exists('a[href=/tests/99938/logfile?filename=journal.log]', 'log file linked to logfile viewer');
+$t->element_exists('a[href=/tests/99938/file/journal.log]', 'log file offers raw download link');
 
 # downloads are currently redirects
 $t->get_ok('/tests/99946/asset/1')->status_is(302)

@@ -8,6 +8,7 @@ use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../lib", "$FindBin::Bin/../../external/os-autoinst-common/lib";
 use Mojo::Base -signatures;
+use Mojo::File 'path';
 use Test::Mojo;
 use Test::Warnings ':report_warnings';
 use Test::MockModule;
@@ -140,10 +141,12 @@ subtest 'openqa_get_log_file tool' => sub {
     };
 
     subtest 'Path traversal attack' => sub {
-        my $result = $client->call_tool('openqa_get_log_file', {job_id => 99938, file_name => '../../etc/passwd'});
-        ok $result->{isError}, 'is an error';
-        my $text = $result->{content}[0]{text};
-        like $text, qr/Invalid file name/, 'error message';
+        for my $file_name (qw(../../etc/passwd ulogs/../../etc/passwd .. ulogs/..)) {
+            my $result = $client->call_tool('openqa_get_log_file', {job_id => 99938, file_name => $file_name});
+            ok $result->{isError}, "$file_name is an error";
+            my $text = $result->{content}[0]{text};
+            like $text, qr/Invalid file name/, "$file_name error message";
+        }
     };
 
     subtest 'Job does not exist' => sub {
@@ -153,6 +156,20 @@ subtest 'openqa_get_log_file tool' => sub {
         ok $result->{isError}, 'is an error';
         my $text = $result->{content}[0]{text};
         like $text, qr/Job does not exist/, 'error message';
+    };
+
+    subtest 'Log file with .log extension' => sub {
+        my $result_dir = $t->app->schema->resultset('Jobs')->find(99938)->result_dir;
+        path($result_dir, 'journal.log')->spew("journal log content\n");
+        my $result = $client->call_tool('openqa_get_log_file', {job_id => 99938, file_name => 'journal.log'});
+        ok !$result->{isError}, 'not an error';
+        is $result->{content}[0]{text}, "journal log content\n", 'has log content from result directory';
+
+        path($result_dir, 'ulogs', 'testsuite-journal.log')->spew("uploaded log content\n");
+        $result
+          = $client->call_tool('openqa_get_log_file', {job_id => 99938, file_name => 'ulogs/testsuite-journal.log'});
+        ok !$result->{isError}, 'not an error';
+        is $result->{content}[0]{text}, "uploaded log content\n", 'has log content from uploaded logs';
     };
 
     subtest 'Unsupported file type' => sub {
