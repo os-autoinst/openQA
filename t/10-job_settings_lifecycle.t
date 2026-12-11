@@ -22,6 +22,7 @@ use OpenQA::JobSettings::Lifecycle qw(
   apply_lifecycle_prio
   lifecycle_matches
   worst_level
+  level_styles
 );
 
 OpenQA::Test::Case->new->init_data(fixtures_glob => '01-jobs.pl 03-users.pl');
@@ -232,6 +233,13 @@ subtest 'worst_level data-driven' => sub {
     }
 };
 
+subtest 'level_styles' => sub {
+    is_deeply level_styles('error'), {badge => 'bg-danger', alert => 'alert-danger'}, 'Error level styles';
+    is_deeply level_styles('warning'), {badge => 'bg-warning text-dark', alert => 'alert-warning'},
+      'Warning level styles';
+    is_deeply level_styles('info'), {badge => 'bg-info text-dark', alert => 'alert-info'}, 'Info level styles';
+};
+
 subtest 'parse_lifecycle_rules invalid inputs and escaping' => sub {
     my $config = {
         job_settings_lifecycle => {
@@ -277,12 +285,14 @@ subtest 'settings and details pages show lifecycle notices' => sub {
     $config->{job_settings_lifecycle} = {
         r_warn => 'WARN_KEY:=~warn_val:warning:10:Warning setting explanation',
         r_err => 'ERR_KEY:=~err_val:error:Error setting explanation',
+        r_info => 'INFO_KEY:=~info_val:info:Info setting explanation',
     };
     delete $config->{misc_limits}->{job_settings_lifecycle_rules};
 
     my $jobs = $t->app->schema->resultset('Jobs');
     $jobs->find(99981)->settings->create({key => 'WARN_KEY', value => 'warn_val'});
     $jobs->find(99961)->settings->create({key => 'ERR_KEY', value => 'err_val'});
+    $jobs->find(99962)->settings->create({key => 'INFO_KEY', value => 'info_val'});
 
     $t->get_ok('/tests/99981/settings_ajax')->status_is(200)
       ->content_like(qr/Deprecated settings found/, 'alert shown for warning')
@@ -293,6 +303,9 @@ subtest 'settings and details pages show lifecycle notices' => sub {
       );
     $t->get_ok('/tests/99961/settings_ajax')->status_is(200)
       ->text_is('.alert-danger span.badge' => 'Error', 'error badge uses sentence case');
+    $t->get_ok('/tests/99962/settings_ajax')->status_is(200)
+      ->text_is('.alert-info span.badge' => 'Info', 'info badge uses its own alert style')
+      ->element_exists('span.bg-info[title="Info setting explanation"]', 'info badge uses its own table style');
     $t->get_ok('/tests/99963/settings_ajax')->status_is(200)
       ->content_unlike(qr/Deprecated settings found/, 'no alert without deprecated settings');
 
@@ -300,6 +313,8 @@ subtest 'settings and details pages show lifecycle notices' => sub {
       ->element_exists('span.bg-warning[title="Deprecated settings detected"]', 'warning badge on test details');
     $t->get_ok('/tests/99961')->status_is(200)
       ->element_exists('span.bg-danger[title="Deprecated settings detected"]', 'error badge on test details');
+    $t->get_ok('/tests/99962')->status_is(200)
+      ->element_exists('span.bg-info[title="Deprecated settings detected"]', 'info badge on test details');
     $t->get_ok('/tests/99963')->status_is(200)
       ->element_exists_not('span[title="Deprecated settings detected"]', 'no badge without deprecated settings');
 };

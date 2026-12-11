@@ -1,12 +1,11 @@
 % if ($has_deprecated_settings && defined $deprecated_settings) {
-  % my $alert_class = (grep { $_->{level} eq 'error' } values %$deprecated_settings) ? 'alert-danger' : 'alert-warning';
-  <div class="alert <%= $alert_class %>" role="alert">
+  <div class="alert <%= (lifecycle_level_styles $deprecated_level)->{alert} %>" role="alert">
     <strong>Deprecated settings found in this test:</strong>
     <ul>
       % for my $k (sort keys %$deprecated_settings) {
         % my $match = $deprecated_settings->{$k};
         <li>
-          <span class="badge <%= $match->{level} eq 'error' ? 'bg-danger' : 'bg-warning text-dark' %>"><%= ucfirst $match->{level} %></span>
+          <span class="badge <%= (lifecycle_level_styles $match->{level})->{badge} %>"><%= ucfirst $match->{level} %></span>
           <strong><%= $k %></strong>: <%= $match->{explanation} %>
         </li>
       % }
@@ -27,7 +26,7 @@
               <%= $k %>
               % if ($deprecated_settings && exists $deprecated_settings->{$k}) {
                 % my $match = $deprecated_settings->{$k};
-                <span class="badge <%= $match->{level} eq 'error' ? 'bg-danger' : 'bg-warning text-dark' %>" data-bs-toggle="tooltip" title="<%= $match->{explanation} %>">
+                <span class="badge <%= (lifecycle_level_styles $match->{level})->{badge} %>" data-bs-toggle="tooltip" title="<%= $match->{explanation} %>">
                   <%= ucfirst $match->{level} %>
                 </span>
               % }

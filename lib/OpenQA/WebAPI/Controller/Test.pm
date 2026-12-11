@@ -533,6 +533,7 @@ sub settings ($self) {
     $self->stash(
         deprecated_settings => \%deprecated_by_key,
         has_deprecated_settings => @matches ? 1 : 0,
+        deprecated_level => worst_level(\@matches),
     );
     $self->render('test/settings');
 }

@@ -17,9 +17,15 @@ our @EXPORT_OK = qw(
   apply_lifecycle_prio
   lifecycle_matches
   worst_level
+  level_styles
 );
 
 use constant ALLOWED_LEVELS => {info => 1, warning => 1, error => 1};
+use constant LEVEL_STYLES => {
+    error => {badge => 'bg-danger', alert => 'alert-danger'},
+    warning => {badge => 'bg-warning text-dark', alert => 'alert-warning'},
+    info => {badge => 'bg-info text-dark', alert => 'alert-info'},
+};
 
 sub _parse_rule ($rule_id, $rule_str) {
     my @parts = split /(?<!\\):/, $rule_str, 4;
@@ -109,6 +115,8 @@ sub apply_lifecycle_prio ($settings, $new_job_args, $throttling_info, $rules) {
 sub lifecycle_matches ($config, $settings) {
     return check_settings($settings, parse_lifecycle_rules($config));
 }
+
+sub level_styles ($level) { LEVEL_STYLES->{$level} }
 
 sub worst_level ($matches) {
     my %levels = map { $_->{level} => 1 } @$matches;
