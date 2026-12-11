@@ -118,7 +118,7 @@ sub _download_repo ($self, $url, $target, $options) {
             $rsync_url =~ s{([^/])$}{$1/};
             my @cmd = (
                 qw(rsync -avH --delete),
-                ($credentials_file ? "--password-file=$credentials_file" : ()),
+                '--chmod=D755,F644', ($credentials_file ? "--password-file=$credentials_file" : ()),
                 $rsync_url, $tmp_target->to_string . '/'
             );
             $res = OpenQA::Utils::run_cmd_with_log_return_error(\@cmd);
