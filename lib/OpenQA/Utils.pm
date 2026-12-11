@@ -599,8 +599,9 @@ sub create_downloads_list ($job_settings) {
         # Find where we should download the file to
         my $fullpath = locate_asset($assettype, $filename, mustexist => 0);
 
-        # a repo asset is re-synced on every scheduled download, so an existing directory does not skip it
-        my $skip = $assettype ne 'repo' && -s $fullpath;
+        # a repo asset is re-synced on every scheduled download, so an existing directory does not skip
+        # it, but a fixed asset is managed by the admin and a download must not replace it
+        my $skip = $fullpath =~ m{/fixed/} || ($assettype ne 'repo' && -s $fullpath);
         unless ($skip) {
             # if the file doesn't exist, add the url/target path and extraction
             # flag as a key/value pair to the %downloads hash

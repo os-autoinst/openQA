@@ -604,6 +604,12 @@ subtest 'create downloads list' => sub {
     is_deeply create_downloads_list({REPO_URL => 'http://example.com/repo', REPO => 'repo'}),
       {'http://example.com/repo' => [$existing->to_string, '0']},
       'existing repo directory is scheduled for a re-sync';
+
+    my $fixed = $existing_tempdir->child('repo', 'fixed', 'existing');
+    $fixed->make_path->child('repodata')->make_path;
+    $utils_mocked->redefine(locate_asset => $fixed->to_string);
+    is_deeply create_downloads_list({REPO_URL => 'http://example.com/repo', REPO => 'repo'}), {},
+      'a repository in the fixed directory is not replaced by a download';
 };
 
 subtest 'URL credentials are redacted in logged messages' => sub {
