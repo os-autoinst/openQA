@@ -483,6 +483,19 @@ is $res->json->{count}, 5, '5 new jobs created (two twice for both machine types
 $t->delete_ok("/api/v1/isos/$iso")->status_is(403);
 # switch to admin and continue
 client($t, apikey => 'ARTHURKEY01', apisecret => 'EXCALIBUR');
+
+subtest 'deleting iso with archived jobs requires archive marker' => sub {
+    local $cfg->{archiving}->{archive_marker} = ".test-archive-marker-missing-$$";
+    my $job = $jobs->find($newid);
+    $job->update({archived => 1});
+
+    $t->delete_ok("/api/v1/isos/$iso")->status_is(424)
+      ->json_like('/error' => qr/The archive is not available/);
+    ok $jobs->find($newid), 'jobs not deleted while archive marker is missing';
+
+    $job->update({archived => 0});
+};
+
 $t->delete_ok("/api/v1/isos/$iso")->status_is(200)->json_is('/count', 23, 'jobs deleted');
 # now the jobs should be gone
 $t->get_ok("/api/v1/jobs/$newid")->status_is(404);
