@@ -1,2 +1,2 @@
 ---
-pipes: [Sass, Css, MarkMinified, JavaScript, FetchForNode, Combine]
+pipes: [StripSourceMappingURL, Sass, Css, MarkMinified, JavaScript, FetchForNode, Combine]
