@@ -168,8 +168,9 @@ sub _download_repo ($self, $url, $target, $options) {
             }
             return (undef, qq{Repository download of "$target" produced an empty result});
         }
-        # swap the staging directory into place while keeping the previous copy until the new one is there,
-        # so a job reading the repository never sees it missing
+        # swap the staging directory into place, keeping the previous copy until the new one is there, so
+        # a failed swap leaves the previous copy in place; the two renames are not atomic, so a reader
+        # can still find the repository missing in between
         my $backup = path($target_dir, ".old_${name}_$$");
         try {
             $target_path->move_to($backup) if -e $target_path;
