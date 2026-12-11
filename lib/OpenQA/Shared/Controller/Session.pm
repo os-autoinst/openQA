@@ -53,6 +53,7 @@ sub destroy ($self) {
     my $auth_module = "OpenQA::WebAPI::Auth::$auth_method";
     if (my $sub = $auth_module->can('auth_logout')) { $self->$sub }
     delete $self->session->{user};
+    delete $self->session->{user_id};
     $self->redirect_to('index');
 }
 
@@ -204,6 +205,7 @@ sub delete_account ($self) {
         });
     $user->anonymize;
     delete $self->session->{user};
+    delete $self->session->{user_id};
     $self->flash(info => 'Account deleted successfully.');
     return $self->redirect_to('/');
 }

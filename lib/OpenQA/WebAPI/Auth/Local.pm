@@ -53,6 +53,7 @@ sub auth_setup ($server) {
 
 sub auth_logout ($c) {
     delete $c->session->{user};
+    delete $c->session->{user_id};
     return;
 }
 
@@ -73,6 +74,7 @@ sub auth_login ($c) {
         my $valid = verify_password($password, $stored // _dummy_hash());
         if ($user && !$user->is_deleted && $stored && $valid) {
             $c->session->{user} = $user->username;
+            $c->session->{user_id} = $user->id;
             return (error => 0);
         }
     }

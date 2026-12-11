@@ -62,9 +62,16 @@ sub _current_user ($c) {
         # Avoid auto-login as admin for requests with API credentials.
         # Otherwise, the 'auth' method would reject the request due to a
         # missing CSRF token before it even checks the API credentials.
-        my $id = $c->session->{user} // ($is_auth_method_none && !$c->is_api_request ? DEFAULT_ADMIN : undef);
+        my $session = $c->session;
+        my $id = $session->{user} // ($is_auth_method_none && !$c->is_api_request ? DEFAULT_ADMIN : undef);
         my $users = $c->schema->resultset('Users');
-        my $user = $id ? $users->find({username => $id}) : undef;
+        # A username alone is not a stable identity: deleting an account frees its name for a new
+        # one, so a stale session would otherwise authenticate as that account. Prefer the id.
+        my $user
+          = !$id ? undef
+          : defined $session->{user_id} ? $users->find({id => $session->{user_id}})
+          : $users->find({username => $id});
+        $user = undef if $user && $user->is_deleted;
         if ($is_auth_method_none && $id && $id eq DEFAULT_ADMIN) {
             $user ||= $users->create_user(DEFAULT_ADMIN, fullname => 'Administrator', email => 'admin@example.com');
             $user->update({is_admin => 1, is_operator => 1}) unless $user->is_admin && $user->is_operator;
