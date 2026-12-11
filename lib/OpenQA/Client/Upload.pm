@@ -12,6 +12,9 @@ use Mojo::File qw(path);
 use Feature::Compat::Try;
 use Time::HiRes qw(sleep);
 
+# The worker runs asset() in its Mojo::IOLoop->subprocess child, so this sleep
+# holds up only the upload child process; asset() must stay off any event loop
+# that has to remain responsive
 sub _pause_before_next_chunk ($self, $pause) {
     return undef if !$pause || $pause <= 0;
     # jitter only shortens the pause so the hinted value stays an upper bound
