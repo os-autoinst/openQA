@@ -610,6 +610,16 @@ subtest 'create downloads list' => sub {
     $utils_mocked->redefine(locate_asset => $fixed->to_string);
     is_deeply create_downloads_list({REPO_URL => 'http://example.com/repo', REPO => 'repo'}), {},
       'a repository in the fixed directory is not replaced by a download';
+
+    $utils_mocked->redefine(locate_asset => $existing_tempdir->child('repo', 'fixed')->to_string);
+    is_deeply create_downloads_list({REPO_URL => 'http://example.com/repo', REPO => 'fixed'}), {},
+      'a repository named like the fixed directory does not replace it';
+
+    $existing_tempdir->child('iso', 'fixed')->make_path;
+    my $empty_fixed = $existing_tempdir->child('iso', 'fixed', 'empty.iso')->spurt('');
+    $utils_mocked->redefine(locate_asset => $empty_fixed->to_string);
+    is_deeply create_downloads_list({ISO_URL => 'test', ISO => 'empty.iso'}), {},
+      'an empty fixed asset is not replaced by a download';
 };
 
 subtest 'URL credentials are redacted in logged messages' => sub {
