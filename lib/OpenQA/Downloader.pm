@@ -100,6 +100,10 @@ sub _download_repo ($self, $url, $target, $options) {
     my $target_path = path($target);
     my $target_dir = $target_path->dirname;
     my $tmp_target = path($target_dir, ".tmp_${name}_$$");
+    my $backup = path($target_dir, ".old_${name}_$$");
+    # a worker killed mid-download leaves staging and backup directories behind, and a later worker that
+    # reuses its PID would adopt their content as a staged result and as the copy to restore
+    $self->_remove_tree($_) for grep { -e } $tmp_target, $backup;
     try { $tmp_target->make_path }
     catch ($e) { return (undef, "Unable to create temporary directory $tmp_target: $e") }    # uncoverable statement
 
@@ -172,7 +176,6 @@ sub _download_repo ($self, $url, $target, $options) {
         # swap the staging directory into place, keeping the previous copy until the new one is there, so
         # a failed swap leaves the previous copy in place; the two renames are not atomic, so a reader
         # can still find the repository missing in between
-        my $backup = path($target_dir, ".old_${name}_$$");
         try {
             $target_path->move_to($backup) if -e $target_path;
             $tmp_target->move_to($target_path);

@@ -453,6 +453,28 @@ subtest 'Repository download keeps existing repo when remote is empty' => sub {
     $cache_log = '';
 };
 
+subtest 'Repository download discards staging and backup left by a reused PID' => sub {
+    my $repo_dir = $tempdir->child('repo', 'reusedpidrepo');
+    $repo_dir->make_path->child('previous')->spurt('previous');
+    my $stale_staging = $tempdir->child('repo', ".tmp_reusedpidrepo_$$");
+    $stale_staging->make_path->child('leftover')->spurt('stale');
+    my $stale_backup = $tempdir->child('repo', ".old_reusedpidrepo_$$");
+    $stale_backup->make_path->child('leftover')->spurt('stale');
+    my $from = 'http://example.com/repos/reusedpid/';
+    my $downloader_mock = Test::MockModule->new('OpenQA::Downloader');
+    $downloader_mock->redefine(which => sub ($cmd) { '/usr/bin/' . $cmd });
+    my $utils_mock = Test::MockModule->new('OpenQA::Utils');
+    $utils_mock->redefine(
+        run_cmd_with_log_return_error => sub ($cmd, %args) {
+            return {status => 1, return_code => 0, exit_status => 0, stdout => '', stderr => ''};
+        });
+    is $downloader->download($from, $repo_dir, {is_repo => 1}), undef, 'Empty remote keeps the previous copy';
+    ok -e $repo_dir->child('previous'), 'Previous repository kept instead of the stale staging directory';
+    ok !-e $stale_staging, 'Staging directory of a reused PID removed';
+    ok !-e $stale_backup, 'Backup directory of a reused PID removed';
+    $cache_log = '';
+};
+
 subtest 'Repository download fails when remote is empty and no local copy exists' => sub {
     my $repo_dir = $tempdir->child('repo', 'emptyrepo');
     my $from = 'http://example.com/repos/empty/';
