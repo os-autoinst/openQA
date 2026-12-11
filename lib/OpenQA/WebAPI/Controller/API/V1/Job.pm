@@ -618,7 +618,10 @@ Deletes a job from the system.
 =cut
 
 sub destroy ($self) {
-    return unless my $job = $self->find_job_or_render_not_found($self->stash('jobid'));
+    return undef unless my $job = $self->find_job_or_render_not_found($self->stash('jobid'));
+    if ($job->archived && (my $error = archive_marker_error($self->app))) {
+        return $self->render(json => {error => $error}, status => 424);
+    }
     $self->emit_event('openqa_job_delete', {id => $job->id});
     $job->delete;
     $self->render(json => {result => 1});
