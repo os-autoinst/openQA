@@ -1139,7 +1139,11 @@ sub _upload_asset ($self, $upload_parameter) {
     my $file = $upload_parameter->{file}->{file};
     my $global_settings = $self->worker->settings->global_settings;
     my $chunk_size = $global_settings->{UPLOAD_CHUNK_SIZE} // DEFAULT_UPLOAD_CHUNK_SIZE;
-    my $retries = $global_settings->{UPLOAD_RETRIES} // 10;
+    my $retries = $global_settings->{UPLOAD_RETRIES};
+    unless (defined $retries) {
+        # Derive the default from the time budget so a few failed attempts cannot exhaust the retries prematurely.
+        $retries = UPLOAD_DELAY ? int($self->client->configured_retry_time / UPLOAD_DELAY) || 10 : 10;
+    }
     my $local_upload = $global_settings->{LOCAL_UPLOAD} // 1;
     my $ua = $self->client->ua;
     my $subprocess = $self->{_current_subprocess};
