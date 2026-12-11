@@ -378,12 +378,14 @@ subtest 'archive cleanup skipped if archive not full; result dir cleanup still a
 };
 
 subtest 'archive cleanup skipped if archive marker is missing' => sub {
-    local $app->config->{archiving}->{archive_marker} = '.test-archive-marker';
+    my $marker_dir = tempdir(CLEANUP => 1);
+    my $marker_path = path($marker_dir, '.test-archive-marker');
+    local $app->config->{archiving}->{archive_marker} = $marker_path->to_string;
     local $app->config->{misc_limits}->{archive_cleanup_min_free_percentage} = 31;
 
     my @expected_messages = (
         'Unable to cleanup enough results from results dir',
-"Archive cleanup skipped: The archive is not available (marker '${\archivedir()}/.test-archive-marker' does not exist). Try again later.",
+"Archive cleanup skipped: The archive is not available (marker '$marker_path' does not exist). Try again later.",
     );
     my $job = job_log_like qr/
         Deleting\svideo\sof\sjob\s$unimportant_job_id.*
@@ -697,7 +699,9 @@ subtest 'upfront archiving in limit_results_and_logs' => sub {
         $jobs->search({id => [$job_important->id, $job_important_2->id]})->update({archived => 0});
         $storage_data{resultdir()} = {bavail => 15, blocks => 100};
         $storage_data{archivedir()} = {bavail => 10, blocks => 100};
-        local $archiving->{archive_marker} = '.test-archive-marker';
+        my $marker_dir = tempdir(CLEANUP => 1);
+        my $marker_path = path($marker_dir, '.test-archive-marker');
+        local $archiving->{archive_marker} = $marker_path->to_string;
 
         my $minion_job;
         combined_like { $minion_job = run_gru_job($app, limit_results_and_logs => []) }
@@ -708,7 +712,6 @@ subtest 'upfront archiving in limit_results_and_logs' => sub {
           qr/The archive is not available \(marker '.*\.test-archive-marker' does not exist\)/,
           'notes missing archive marker';
 
-        my $marker_path = path(archivedir(), '.test-archive-marker');
         $marker_path->spurt('ok');
         my $cleanup_marker = Mojo::Util::scope_guard(sub { unlink $marker_path if -e $marker_path });
 
@@ -724,9 +727,10 @@ subtest 'upfront archiving in limit_results_and_logs' => sub {
         $jobs->search({id => [$job_important->id, $job_important_2->id]})->update({archived => 0});
         $storage_data{resultdir()} = {bavail => 15, blocks => 100};
         $storage_data{archivedir()} = {bavail => 10, blocks => 100};
-        local $archiving->{archive_marker} = '.test-archive-marker-disappear';
+        my $marker_dir = tempdir(CLEANUP => 1);
+        my $marker_path = path($marker_dir, '.test-archive-marker-disappear');
+        local $archiving->{archive_marker} = $marker_path->to_string;
 
-        my $marker_path = path(archivedir(), '.test-archive-marker-disappear');
         $marker_path->spurt('ok');
         my $cleanup_marker = Mojo::Util::scope_guard(sub { unlink $marker_path if -e $marker_path });
 
