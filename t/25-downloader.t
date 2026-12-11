@@ -225,8 +225,6 @@ subtest 'Repository download with rsync command execution' => sub {
     ok -e $repo_dir->child('repodata', 'repomd.xml'), 'Repomd file exists in repo directory';
     is_deeply $called_cmd, [qw(rsync -avH --delete), '--chmod=D755,F644', $from . '/', $called_cmd->[-1]],
       'rsync command normalises the modes of the downloaded tree';
-    is $downloader->download($from, $repo_dir, {type => 'other'}), undef,
-      'rsync download succeeds even with non-repo type';
     $cache_log = '';
 };
 

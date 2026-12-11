@@ -29,8 +29,7 @@ sub download ($self, $url, $target, $options = {}) {
     catch ($e) { return "Unable to create temporary directory: $e" }
     local $ENV{MOJO_TMPDIR} = $tmpdir;
 
-    my $is_repo = $options->{is_repo}
-      // ((($options->{type} // '') eq 'repo') || ((Mojo::URL->new($url)->scheme // '') eq 'rsync'));
+    my $is_repo = $options->{is_repo} // ((Mojo::URL->new($url)->scheme // '') eq 'rsync');
 
     my $remaining_attempts = $self->attempts;
     my $log = $self->log;
