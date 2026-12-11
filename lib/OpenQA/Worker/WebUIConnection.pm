@@ -260,6 +260,7 @@ sub _retry_delay ($self, $is_webui_busy, $tx = undef) {
     my $settings = $self->worker->settings;
     my $host_specific_settings = $settings->webui_host_specific_settings->{$self->webui_host} // {};
     my $retry_after_delay = $self->ua->evaluate_retry_after($tx);
+    undef $retry_after_delay if !$retry_after_delay || $retry_after_delay <= 0;
     return $retry_after_delay // $host_specific_settings->{$key} // $settings->global_settings->{$key};
 }
 
