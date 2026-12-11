@@ -126,9 +126,10 @@ sub delete_self ($self) {
 =item create_api_key()
 
 Create a new API key. Accepts optional C<expiration> datetime, optional
-C<comment>, C<is_operator>, C<is_admin>, and C<role> (C<admin>|C<operator>|C<user>)
-as form params. Returns the key, secret, comment, is_operator, is_admin, and
-expiration.
+C<comment>, and either C<role> (C<admin>, C<operator> or C<user>) or the flag
+pair C<is_operator> and C<is_admin> (C<0> or C<1>), which must be passed
+together. Without a role or flag pair the key inherits the scope of the caller.
+Returns the key, secret, comment, C<is_operator>, C<is_admin> and expiration.
 
 =back
 
