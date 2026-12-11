@@ -618,7 +618,7 @@ sub _empty_or_relates_to_default_checkout ($dir_job_var) {
 }
 
 sub is_repo_download ($url, $target) {
-    return 1 if (path($target)->dirname->basename // '') eq 'repo';
+    return 1 if path($target)->dirname->basename eq 'repo';
     return (Mojo::URL->new($url)->scheme // '') eq 'rsync';
 }
 
