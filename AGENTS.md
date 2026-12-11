@@ -44,6 +44,14 @@ JavaScript (Bootstrap).
   ESLint/Prettier validation via `make tidy`. Only tiny initializers (e.g.
   function calls inside `ready_function` helper blocks) are permitted in
   templates.
+- **Parameter Validation**: Every new webserver or API route MUST validate
+  all request parameters (query, body and path/stash values) it consumes via
+  Mojolicious validation. Declare each expected parameter with
+  `$c->validation->required(...)` or `->optional(...)` using the appropriate
+  type/format check (`num`, `in`, `like`, `size`, ...), and reject the request
+  with `$c->reply->validation_error({format => 'json'})` (or the route's
+  native format) when `has_error` is true before using any parameter. No route
+  may read untrusted parameters without a corresponding validation rule.
 
 ## Agent Guidelines
 
@@ -52,6 +60,9 @@ JavaScript (Bootstrap).
 - **Verification:** Every code change must have corresponding test adaptations
   or new tests. `make tidy` and `make test-checkstyle` must pass before
   creating git commits.
+- **Route Validation Coverage:** Any change adding or modifying a webserver or
+  API route MUST include a test proving that invalid/missing parameters are
+  rejected with the validation error response.
 - **Strict Statement Coverage:** Full statement coverage is a hard
   requirement. You MUST run tests with `COVERAGE=1` for your specific test
   adaptations, and then run `make check-line-coverage` to verify that all
