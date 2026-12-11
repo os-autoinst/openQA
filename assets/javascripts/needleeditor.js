@@ -518,7 +518,11 @@ function saveNeedle(overwrite) {
         });
     })
     .then(({response, json}) => {
-      if (!response.ok) throw `Server returned ${response.status}: ${response.statusText}<br>${json.error || ''}`;
+      if (!response.ok) {
+        let details = `<br>${json.error || ''}`;
+        if (json.validation_errors) details = `<ul><li>${json.validation_errors.join('</li><li>')}</li></ul>`;
+        throw `<strong>Unable to save needle:</strong>${details}`;
+      }
       if (json.error) throw json.error;
       return json;
     })

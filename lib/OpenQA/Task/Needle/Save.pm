@@ -81,6 +81,7 @@ sub _save_needle ($app, $minion_job, $args) {
     if (@$validation_errors && $val_mode eq 'block') {
         return $minion_job->finish({validation_errors => $validation_errors});
     }
+    $app->log->warn("Needle '$needlename' failed validation: $_") for @$validation_errors;
 
     # determine imagepath
     my $imagepath;

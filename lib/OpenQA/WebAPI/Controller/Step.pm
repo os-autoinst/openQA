@@ -447,7 +447,10 @@ sub save_needle_ajax ($self) {
 
             # refuse to save a needle the configured validation rules reject
             if (my $validation_errors = $result->{validation_errors}) {
-                return $self->render(json => {error => join "\n", @$validation_errors}, status => 400);
+                return $self->render(
+                    json => {error => join(' ', @$validation_errors), validation_errors => $validation_errors},
+                    status => 400
+                );
             }
 
             # trigger needle scan and emit event on success

@@ -66,6 +66,9 @@ subtest 'the save_needle task applies the configured validation rules' => sub {
     is scalar(@{save_needle_task($needle_dir, 'needle-sle12', $valid_json, {validation => 'disabled'})->{finished}}), 0,
       'Save a needle failing a rule while validation is disabled';
 
+    my @logged;
+    my $log_mock = Test::MockModule->new('Mojo::Log');
+    $log_mock->redefine(warn => sub { push @logged, $_[-1] });
     is scalar(
         @{
             save_needle_task($needle_dir, 'needle-sle12', $valid_json,
@@ -73,6 +76,8 @@ subtest 'the save_needle task applies the configured validation rules' => sub {
       ),
       0,
       'Save a needle failing a rule in warn mode';
+    like "@logged", qr/needle-sle12.*failed validation/, 'Log the violation in warn mode';
+    $log_mock->unmock('warn');
 };
 
 subtest 'the save_needle task applies the rules of the needle repository' => sub {
@@ -109,7 +114,12 @@ subtest 'needle validation in Step controller' => sub {
 
     $gru_result = {validation_errors => ["Needle 'needle-sle12' has missing or invalid timestamp suffix!"]};
     $post_save->('needle-sle12')->status_is(400, 'Answer HTTP 400 for a needle the save task refused')
-      ->json_like('/error', qr/missing or invalid timestamp suffix/, 'Verify response contains the validation error');
+      ->json_like('/error', qr/missing or invalid timestamp suffix/, 'Verify response contains the validation error')
+      ->json_like(
+        '/validation_errors/0',
+        qr/missing or invalid timestamp suffix/,
+        'Verify response carries the errors as a list'
+      );
 
     $gru_result = {success => 'Needle created', json_data => {tags => ['foo']}, validation_warnings => ['warning']};
     $post_save->('needle-20260813')->status_is(200, 'Accept a needle saved with validation warnings')
