@@ -1188,19 +1188,17 @@ sub _upload_asset ($self, $upload_parameter) {
             $subprocess->progress('chunk') if $subprocess;
         });
 
-    my $response_cb = sub ($upload, $tx, $retries, $is_local) {
+    my $response_cb = sub ($upload, $tx, $retries) {
         if ($tx->res->is_server_error) {
             log_error($tx->res->json->{error}, channels => \@channels_both, default => 1)
               if $tx->res->json && $tx->res->json->{error};
             my $msg = "Failure during asset upload (attempts remaining: $retries)";
             log_error($msg, channels => \@channels_both, default => 1);
         }
-        # Local uploads are not retried so a failure must be tracked here. Failing chunks are retried internally.
-        $error ||= $tx if $is_local && $tx->error;
         $self->_log_upload_error($filename, $tx);
     };
-    $ua->upload->on('upload_local.response' => sub { $response_cb->(@_, 1) });
-    $ua->upload->on('upload_chunk.response' => sub { $response_cb->(@_, 0) });
+    $ua->upload->on('upload_local.response' => $response_cb);
+    $ua->upload->on('upload_chunk.response' => $response_cb);
     $ua->upload->on(
         'upload_chunk.fail' => sub ($upload, $res, $chunk, $attempts, $max_attempts) {
             my $index = $chunk->index;
@@ -1212,6 +1210,15 @@ sub _upload_asset ($self, $upload_parameter) {
             usleep usleep_backoff($attempts, UPLOAD_DELAY, 30);    # do not choke webui
         });
 
+    $ua->upload->once(
+        'upload_local.error' => sub {
+            $error = pop;
+            log_error(
+                'Local upload failed, and all retry attempts have been exhausted',
+                channels => \@channels_both,
+                default => 1
+            );
+        });
     $ua->upload->once(
         'upload_chunk.error' => sub {
             $error = pop;
@@ -1230,7 +1237,8 @@ sub _upload_asset ($self, $upload_parameter) {
                 asset => $upload_parameter->{asset},
                 chunk_size => $chunk_size,
                 local => $local_upload,
-                retries => $retries
+                retries => $retries,
+                max_time => $self->client->configured_retry_time
             });
     }
     catch ($e) {
@@ -1238,8 +1246,9 @@ sub _upload_asset ($self, $upload_parameter) {
         log_error($e, channels => \@channels_both, default => 1);    # uncoverable statement
     }
     $ua->upload->unsubscribe($_)
-      for qw(upload_local.prepare upload_local.response upload_chunk.request_err upload_chunk.error upload_chunk.fail),
-      qw( upload_chunk.response upload_chunk.start upload_chunk.finish upload_chunk.prepare upload_chunk.pause);
+      for qw(upload_local.prepare upload_local.response upload_local.request_err upload_local.error),
+      qw(upload_chunk.request_err upload_chunk.error upload_chunk.fail),
+      qw(upload_chunk.response upload_chunk.start upload_chunk.finish upload_chunk.prepare upload_chunk.pause);
 
     return 0 if $error;
     return 1;

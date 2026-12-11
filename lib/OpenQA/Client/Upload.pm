@@ -37,18 +37,30 @@ sub asset ($self, $job_id, $opts) {
     my $uri = "jobs/$job_id";
     $opts->{asset} //= 'public';
     my $file_name = $opts->{name} || path($opts->{file})->basename;
+    my $max_time = $opts->{max_time};
+    my $deadline = defined $max_time ? Time::HiRes::time() + $max_time : undef;
 
     # Worker and WebUI are on the same host (much faster)
     if ($opts->{local} && $self->is_local) {
         $self->emit('upload_local.prepare');
-        my $tx = $self->client->start(
-            $self->_build_post(
-                "$uri/artefact" => {
-                    file => {filename => $file_name, content => ''},
-                    asset => $opts->{asset},
-                    local => "$opts->{file}"
-                }));
-        $self->emit('upload_local.response', $tx, 0);
+        my $max_retries = $opts->{retries} // 10;
+        my $retries = $max_retries;
+        my ($done, $tx);
+        while (1) {
+            $retries-- if $retries > 0;
+            $tx = $self->client->start(
+                $self->_build_post(
+                    "$uri/artefact" => {
+                        file => {filename => $file_name, content => ''},
+                        asset => $opts->{asset},
+                        local => "$opts->{file}"
+                    }));
+            $self->emit('upload_local.response', $tx, $max_retries - $retries);
+            $done = !$tx->error;
+            last if $done || $retries <= 0 || (defined $deadline && Time::HiRes::time() >= $deadline);
+            $self->client->delay($tx, 5);
+        }
+        $self->emit('upload_local.error', $tx) unless $done;
         return undef;
     }
 
@@ -68,7 +80,7 @@ sub asset ($self, $job_id, $opts) {
         $part->prepare();
 
         my $retries = $max_retries;
-        my ($done, $pause);
+        my ($done, $pause, $out_of_time);
         do {
             $retries-- if $retries > 0;
             my $tx;
@@ -92,12 +104,13 @@ sub asset ($self, $job_id, $opts) {
             }
 
             if (!$done) {
+                $out_of_time = defined $deadline && Time::HiRes::time() >= $deadline;
                 $self->emit('upload_chunk.fail', $tx, $part, $max_retries - $retries, $max_retries);
-                $retries <= 0 ? ($final_error ||= $tx) : $self->client->delay($tx);
+                $retries <= 0 || $out_of_time ? ($final_error ||= $tx) : $self->client->delay($tx);
             }
-        } until ($retries == 0 || $done);
+        } until ($retries == 0 || $out_of_time || $done);
 
-        $failed = 1 if $retries == 0 && !$done;
+        $failed = 1 if !$done && ($retries == 0 || $out_of_time);
 
         $part->content(\undef);
         $self->emit('upload_chunk.finish', $part);

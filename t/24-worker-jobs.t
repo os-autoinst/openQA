@@ -1981,6 +1981,7 @@ subtest 'asset upload' => sub {
             $upload->emit('upload_chunk.finish', $chunk);
             $upload->emit('upload_chunk.pause', 0.4);
             $upload->emit('upload_local.response', $local_failure ? $failure_tx : $normal_tx, 0);
+            $upload->emit('upload_local.error', $failure_tx) if $local_failure;
             $upload->emit('upload_chunk.response', $failure_tx, 4);
             $upload->emit('upload_chunk.fail', undef, Test::MockObject->new->set_always(index => 3), 2, 4);
             $upload->emit('upload_chunk.error') if $mock_failure;
@@ -1998,7 +1999,8 @@ subtest 'asset upload' => sub {
     combined_like { $upload_res = $job->_upload_asset(\%params) }
     qr/bar: pausing 0\.40s before the next chunk.*fake error.*404.*Upload failed for chunk 3/s, 'upload logged';
     my @chunking_params = (chunk_size => DEFAULT_UPLOAD_CHUNK_SIZE);
-    my %expected_params = (asset => undef, file => 'foo', name => 'bar', local => 1, retries => 10, @chunking_params);
+    my %expected_params
+      = (asset => undef, file => 'foo', name => 'bar', local => 1, retries => 10, max_time => 60, @chunking_params);
     is $upload_res, 1, 'upload succeeded';
     is_deeply \@params, [[14, \%expected_params]], 'expected params passed' or always_explain \@params;
 
