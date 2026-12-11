@@ -5,7 +5,7 @@ BEGIN;
 
 ;
 CREATE TABLE job_impacts (
-  job_id integer NOT NULL,
+  job_id bigint NOT NULL,
   seconds integer NOT NULL,
   vcpus real NOT NULL,
   ram_gb real NOT NULL,

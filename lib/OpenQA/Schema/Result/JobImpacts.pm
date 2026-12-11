@@ -12,7 +12,7 @@ __PACKAGE__->table('job_impacts');
 __PACKAGE__->load_components(qw(InflateColumn::DateTime DynamicDefault));
 __PACKAGE__->add_columns(
     job_id => {
-        data_type => 'integer',
+        data_type => 'bigint',
         is_foreign_key => 1,
         is_nullable => 0,
     },

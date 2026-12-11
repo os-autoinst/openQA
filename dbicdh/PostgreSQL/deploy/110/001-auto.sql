@@ -1,6 +1,6 @@
 --
 -- Created by SQL::Translator::Producer::PostgreSQL
--- Created on Tue Dec  8 13:23:53 2026
+-- Created on Fri Dec 11 15:33:41 2026
 --
 ;
 --
@@ -587,7 +587,7 @@ CREATE INDEX idx_job_dependencies_dependency on job_dependencies (dependency);
 -- Table: job_impacts
 --
 CREATE TABLE job_impacts (
-  job_id integer NOT NULL,
+  job_id bigint NOT NULL,
   seconds integer NOT NULL,
   vcpus real NOT NULL,
   ram_gb real NOT NULL,
