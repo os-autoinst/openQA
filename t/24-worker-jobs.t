@@ -1949,9 +1949,12 @@ subtest 'calculating md5sum of result file' => sub {
 
 subtest 'posting setup status' => sub {
     my $job = OpenQA::Worker::Job->new($worker, $client, {id => 13, URL => $engine_url});
+    $client->sent_messages([]);
     $job->post_setup_status;
     my %expected_msg = (json => {status => {setup => 1, worker_id => 1}}, path => 'jobs/13/status');
     is_deeply $client->sent_messages->[-1], \%expected_msg, 'sent status' or always_explain $client->sent_messages;
+    $job->post_setup_status;
+    is scalar @{$client->sent_messages}, 1, 'no additional request while the previous one is still pending';
 };
 
 subtest 'asset upload' => sub {
