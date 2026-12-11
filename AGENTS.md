@@ -44,6 +44,13 @@ JavaScript (Bootstrap).
   ESLint/Prettier validation via `make tidy`. Only tiny initializers (e.g.
   function calls inside `ready_function` helper blocks) are permitted in
   templates.
+- **No Inline Shell Logic**: NEVER put multi-command or conditional shell logic
+  in a workflow `run:` block. A `run:` block is not a file, so `make
+test-shellcheck` and `make test-shfmt` never see it. Put the logic in a
+  `tools/` script (the `shellfiles` glob in the `Makefile` lints every tracked
+  script there) and keep `run:` to a single command call plus an optional
+  `>> "$GITHUB_OUTPUT"`. Bash conditions use `[[ … ]]` only; never mix `[` or
+  `test` into the same script.
 
 ## Agent Guidelines
 

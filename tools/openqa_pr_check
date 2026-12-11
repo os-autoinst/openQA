@@ -1,0 +1,71 @@
+#!/bin/bash
+
+set -euo pipefail
+
+# Helpers for the openqa-pr-check workflow; each command prints one GITHUB_OUTPUT
+# line on stdout and keeps diagnostics on stderr.
+
+error() {
+    echo "::error::$*" >&2
+    exit 1
+}
+
+usage() {
+    echo "usage: ${0##*/} {validate-env|git-url|latest-build|summary}" >&2
+    exit 2
+}
+
+validate_env() {
+    local pr_number=${PR_NUMBER:-}
+    [[ $pr_number =~ ^[0-9]+$ ]] || error "PR number must be numeric, got '$pr_number'"
+    [[ -n ${OPENQA_API_KEY:-} && -n ${OPENQA_API_SECRET:-} ]] \
+        || error 'OPENQA_API_KEY or OPENQA_API_SECRET not set in secrets.'
+}
+
+git_url() {
+    local clone_url ref pr_data
+    if [[ -n ${HEAD_CLONE_URL:-} ]]; then
+        clone_url=$HEAD_CLONE_URL
+        ref=${HEAD_REF:-}
+    else
+        [[ -n ${GH_TOKEN:-} ]] || error 'GH_TOKEN is not set'
+        [[ -n ${GITHUB_REPOSITORY:-} ]] || error 'GITHUB_REPOSITORY is not set'
+        [[ -n ${PR_NUMBER:-} ]] || error 'PR_NUMBER is not set'
+        pr_data=$(curl -sSfL -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")
+        clone_url=$(printf '%s' "$pr_data" | jq -r .head.repo.clone_url)
+        ref=$(printf '%s' "$pr_data" | jq -r .head.ref)
+    fi
+    [[ -n ${clone_url:-} && $clone_url != null && -n ${ref:-} && $ref != null ]] \
+        || error "Could not determine git URL for PR ${PR_NUMBER:-}"
+    echo "git_url=$clone_url#$ref"
+}
+
+latest_build() {
+    local api_output build
+    [[ -n ${OPENQA_HOST:-} ]] || error 'OPENQA_HOST is not set'
+    [[ -n ${OPENQA_GROUP_ID:-} ]] || error 'OPENQA_GROUP_ID is not set'
+    api_output=$(openqa-cli api --host "$OPENQA_HOST" "job_groups/$OPENQA_GROUP_ID/build_results" \
+        only_tagged=1) \
+        || error "Querying job group $OPENQA_GROUP_ID on $OPENQA_HOST failed"
+    build=$(printf '%s' "$api_output" \
+        | jq -r '[ .build_results[] | select(.tag.description=="published") | .build ][0] // empty')
+    [[ -n $build ]] || error "no published build in job group $OPENQA_GROUP_ID"
+    echo "build=$build"
+}
+
+summary() {
+    [[ -n ${OPENQA_HOST:-} && -n ${BUILD:-} ]] || error 'OPENQA_HOST and BUILD must be set'
+    local overview_url="$OPENQA_HOST/tests/overview?flavor=dev&build=$BUILD"
+    echo "Overview URL: $overview_url" >&2
+    echo '### openQA-in-openQA Test Run'
+    echo "[$BUILD Overview]($overview_url)"
+}
+
+case ${1:-} in
+    validate-env) validate_env ;;
+    git-url) git_url ;;
+    latest-build) latest_build ;;
+    summary) summary ;;
+    *) usage ;;
+esac
