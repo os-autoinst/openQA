@@ -162,6 +162,7 @@ subtest 'parent job chunking and scheduling' => sub {
       'prefixes of both trees chunked in ascending order';
     is $scheduled[2]{priority}, -100, 'prefix batch runs below the daily cleanup priority';
     is $scheduled[5]{args}[0]{phase}, 'summary', 'summary job phase';
+    ok $scheduled[5]{lax}, 'summary job runs although a batch failed, so a failed run is still reported';
     is_deeply [sort { $a <=> $b } @{$scheduled[5]{parents}}],
       [sort { $a <=> $b } ((map { $_->{id} } @scheduled[0 .. 4]), $parent_id)],
       'summary job waits for all group and prefix batches and for the parent it notes into';
@@ -404,6 +405,23 @@ subtest 'summary counts batches without counts and survives a missing parent' =>
     is $batch->{state}, 'finished', 'summary job finished';
     is $batch->{notes}{crosscheck_summary}{batches_without_counts}, 2, 'batches that noted no counts are counted';
     is $batch->{notes}{crosscheck_summary}{checked_jobs}, undef, 'no counts are invented for the missing batches';
+};
+
+subtest 'the summary runs after a failed batch and counts it' => sub {
+    my $failed = $app->minion->enqueue(crosscheck_results_consistency => [{phase => 'nonsense'}]);
+    my $worker = $app->minion->worker->register;
+    $worker->dequeue(0, {id => $failed})->execute;
+    $worker->unregister;
+    is $app->minion->job($failed)->info->{state}, 'failed', 'the batch failed';
+    my $summary = $app->minion->enqueue(
+        crosscheck_results_consistency => [{phase => 'summary', child_ids => [$failed], parent_job_id => $failed}],
+        {priority => -100, parents => [$failed], lax => 1});
+    perform_minion_jobs($app->minion);
+    is $app->minion->job($summary)->info->{state}, 'finished',
+      'the summary runs although its batch failed, so the run is still reported';
+    is $app->minion->job($summary)->info->{notes}{crosscheck_summary}{batches_without_counts}, 1,
+      'the failed batch is counted as a batch without counts';
+    $app->minion->job($_)->remove for $failed, $summary;
 };
 
 subtest 'batch sizes are declared in the default config so openqa.ini values take effect' => sub {
