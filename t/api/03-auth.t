@@ -332,6 +332,10 @@ subtest 'None authentication provider fallback and admin auto-login' => sub {
     $t_none->app->routes->under('/check_fallback')->to('Auth#check')->get('/' => sub { shift->render(text => 'ok') });
     $t_none->get_ok('/check_fallback' => {'X-API-Microtime' => time})
       ->status_is(200, 'Auth::check fallback works via route')->content_is('ok');
+
+    my $api_key = $t_none->app->schema->resultset('ApiKeys')->create({user_id => $user->id});
+    $t_none->get_ok('/check_fallback' => {'X-API-Key' => $api_key->key, 'X-API-Microtime' => 1})
+      ->status_is(403, 'an existing key with an invalid timestamp is rejected instead of falling back to admin');
 };
 
 subtest 'Auth::check validation including localhost fallback and API key verification' => sub {

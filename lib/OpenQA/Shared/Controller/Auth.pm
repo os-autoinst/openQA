@@ -28,17 +28,19 @@ sub check ($self) {
 
     my $schema = OpenQA::Schema->singleton;
     my $api_key = $schema->resultset('ApiKeys')->find({key => $key});
-    if ($api_key && ($self->_is_timestamp_valid(time, $remote_timestamp))[0]) {
-        my $exp = $api_key->t_expiration;
-        # It has no expiration date or it's in the future
-        if ((!$exp || $exp->epoch > time) && (my $secret = $api_key->secret)) {
-            my $sum = hmac_sha1_sum($self->_signing_url . $remote_timestamp, $secret);
-            if (secure_compare($hash, $sum)) {
-                $user = $api_key->user;
-                $self->stash(current_api_key => $api_key);
+    if ($api_key) {
+        if (($self->_is_timestamp_valid(time, $remote_timestamp))[0]) {
+            my $exp = $api_key->t_expiration;
+            # It has no expiration date or it's in the future
+            if ((!$exp || $exp->epoch > time) && (my $secret = $api_key->secret)) {
+                my $sum = hmac_sha1_sum($self->_signing_url . $remote_timestamp, $secret);
+                if (secure_compare($hash, $sum)) {
+                    $user = $api_key->user;
+                    $self->stash(current_api_key => $api_key);
+                }
+                log_trace(sprintf 'API auth by user: %s, operator: %d', $user->username, $user->is_operator)
+                  if $user;
             }
-            log_trace(sprintf 'API auth by user: %s, operator: %d', $user->username, $user->is_operator)
-              if $user;
         }
     }
     elsif ($self->_auth_method_is_none()) {
