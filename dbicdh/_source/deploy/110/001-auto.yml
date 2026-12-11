@@ -1690,7 +1690,7 @@ schema:
           size:
             - 0
         job_id:
-          data_type: integer
+          data_type: bigint
           default_value: ~
           is_nullable: 0
           is_primary_key: 1
