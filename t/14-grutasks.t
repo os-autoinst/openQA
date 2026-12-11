@@ -633,6 +633,26 @@ subtest 'archiving and labeling jobs to be considered important' => sub {
               'task reports marker error on final failure';
         };
 
+        subtest 'archiving not postponed for jobs that need no archiving' => sub {
+            local $app->config->{archiving}->{archive_marker} = '.test-archive-marker';
+            local $app->config->{archiving}->{archive_retries} = 2;
+
+            my $archived_job = $jobs->find(99937);
+            $archived_job->update({archived => 1});
+            my $not_final_job = $jobs->find(99961);
+            ok !$not_final_job->is_final, 'job is not final';
+
+            for my $case ([$archived_job, 'already archived'], [$not_final_job, 'not final']) {
+                my ($job, $description) = @$case;
+                my $id = $minion->enqueue(archive_job_results => [$job->id]);
+                perform_minion_jobs($minion);
+                my $minion_job = $minion->job($id);
+                is $minion_job->info->{state}, 'finished', "archiving task finishes for $description job";
+                ok !exists $minion_job->info->{notes}->{archiving_postponed},
+                  "no postponement note for $description job";
+            }
+        };
+
         subtest 'important jobs are archived upfront while results storage is low' => sub {
             my $g_mock = Test::MockModule->new('OpenQA::Schema::Result::JobGroups');
             $g_mock->redefine(important_builds => sub { [[], ['imp']] });
