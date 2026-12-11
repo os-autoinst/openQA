@@ -72,6 +72,11 @@ subtest 'validate_needle_name with workaround_bugref rule' => sub {
     is_deeply validate_needle_name('needle-jsc#SLE-12345-20260813', {properties => ['workaround']}, $rules), [],
       'Accept workaround needle with jsc bugref';
 
+    for my $name (qw(needle-kdelibs-20260813 needle-bootstrap-20260813 needle-xfdo-20260813 needle-pooabc-20260813)) {
+        my $false_positive = validate_needle_name($name, {properties => ['workaround']}, $rules);
+        is scalar(@$false_positive), 1, "Reject $name, tracker marker only appears inside a word";
+    }
+
     is_deeply validate_needle_name('needle-20260813', {properties => 'workaround'}, $rules),
       ["Needle 'needle-20260813' includes a workaround tag but has no bug-ID in filename!"],
       'Fallback to scalar property check and reject missing bugref';
