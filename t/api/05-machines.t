@@ -398,6 +398,17 @@ subtest 'deprecation/lifecycle enforcement' => sub {
     $admin_t->post_ok(
         '/api/v1/machines',
         json => {
+            name => 'bad_machine_plus_prefix',
+            backend => 'qemu',
+            settings => {'+BAD_SETTING' => 'foo_val'},
+        })->status_is(400, 'settings key with + override prefix is rejected as deprecated');
+    like $admin_t->tx->res->body,
+      qr/Setting '\+BAD_SETTING' has deprecated value 'foo_val': BAD_SETTING with foo is not allowed/,
+      '+ prefix is stripped when matching lifecycle rules';
+
+    $admin_t->post_ok(
+        '/api/v1/machines',
+        json => {
             name => 'warn_machine_bar',
             backend => 'qemu',
             settings => {

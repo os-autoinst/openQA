@@ -67,6 +67,9 @@ sub parse_lifecycle_rules ($config) {
 
 sub check_setting ($key, $value, $rules) {
     my $val_str = $value // '';
+    # a '+' prefix makes a setting override the global test settings, so the rule
+    # has to match the key in the form the scheduled job carries it
+    (my $rule_key = $key) =~ s/^\+//;
     return map {
         ($_->{op} eq '=~' ? ($val_str =~ $_->{regex}) : ($val_str !~ $_->{regex}))
           ? {
@@ -77,7 +80,7 @@ sub check_setting ($key, $value, $rules) {
             prio_adjustment => $_->{prio},
           }
           : ()
-    } grep { $_->{key} eq $key } @$rules;
+    } grep { $_->{key} eq $rule_key } @$rules;
 }
 
 sub check_settings ($settings, $rules) {

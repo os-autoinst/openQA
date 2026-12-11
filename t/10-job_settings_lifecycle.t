@@ -105,6 +105,10 @@ subtest 'check_setting' => sub {
     is scalar(@m4), 0, 'No match for non-existent setting keys';
 
     is scalar(check_setting('TEST_VAR', undef, $rules)), 1, 'Undef value handled as empty string';
+
+    my @m5 = check_setting('+TEST_VAR', 'abcde', $rules);
+    is scalar(@m5), 1, 'Matches a key carrying the + override prefix';
+    is $m5[0]->{key}, '+TEST_VAR', 'Match reports the submitted key';
 };
 
 subtest 'check_settings' => sub {
@@ -131,6 +135,10 @@ subtest 'validate_settings_for_submission' => sub {
 
     my $err = validate_settings_for_submission({K1 => 'v1', K2 => 'something_else'}, $config);
     like $err, qr/Setting 'K2' has deprecated value 'something_else': Exp 2/, 'Correct error message returned';
+
+    like validate_settings_for_submission({K1 => 'v1', '+K2' => 'something_else'}, $config),
+      qr/Setting '\+K2' has deprecated value 'something_else': Exp 2/,
+      'Error rule matches a key carrying the + override prefix';
 };
 
 subtest 'apply_lifecycle_prio' => sub {
