@@ -378,9 +378,10 @@ to a page that allows them to manage as many API keys as they may need. For ever
 key, a secret is automatically generated. The user can then configure the
 workers or any other client application to use whatever pair of API key and
 secret owned by him. Any client to the REST-like API using one of those API keys
-will be considered to be acting on behalf of the associated user. So the API key
-not only has to be correct and valid (not expired), it also has to belong to a
-user with operator rights.
+will be considered to be acting on behalf of the associated user, limited to the
+role chosen for the key. A key can only narrow the roles of its user, never widen
+them. So the API key not only has to be correct and valid (not expired), it also
+has to belong to a user with operator rights and carry at least the operator role.
 
 For more insights about authentication, authorization and the technical details
 of the openQA security model, refer to the
