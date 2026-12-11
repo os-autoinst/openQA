@@ -240,6 +240,19 @@ subtest 'Format reason' => sub {
     is $job->_format_reason({}, INCOMPLETE, WORKER_SR_BROKEN), 'worker broken: Unable…', 'internal upload error';
 };
 
+subtest 'Set job done retries failures' => sub {
+    my %send_args;
+    $client_mock->redefine(
+        send => sub ($self, $method, $path, %args) {
+            %send_args = %args;
+        });
+    my $job = OpenQA::Worker::Job->new($worker, $client, {id => 1235});
+    $job->_set_job_done(WORKER_SR_DONE, {}, sub { });
+    ok !$send_args{ignore_errors}, 'errors not ignored so the request is retried';
+    ok $send_args{non_critical}, 'job not aborted again on failure';
+    $client_mock->unmock('send');
+};
+
 subtest 'Lost WebSocket connection' => sub {
     $worker->is_executing_single_job(0);    # fake directly chained cluster so we have multiple attempts
     my $job = OpenQA::Worker::Job->new($worker, $disconnected_client, {id => 1, URL => $engine_url});
@@ -729,9 +742,8 @@ subtest 'Successful job' => sub {
       [
         {json => {status => {uploading => 1, worker_id => 1}}, path => 'jobs/4/status'},
         {json => undef, path => 'jobs/4/set_done', worker_id => 1, result => 'incomplete', reason => 'api failure'},
-        {json => undef, path => 'jobs/4/set_done', worker_id => 1},
       ],
-      'expected REST-API calls happened (last API call is actually useless and could be avoided)'
+      'expected REST-API calls happened'
       or always_explain $client->sent_messages;
     ok defined $job_ok && !$job_ok, 'job not considered successful';
     is $client->register_called, 1, 're-registration attempted';
@@ -1048,12 +1060,6 @@ subtest 'handling API failures' => sub {
             result => 'incomplete',
             reason => 'api failure: fake API error',
             worker_id => 1,
-        },
-        {
-            json => undef,
-            path => 'jobs/6/set_done',
-            reason => 'api failure: fake API error',
-            worker_id => 1,
         }
       ],
       'expected REST-API calls happened'
@@ -1133,11 +1139,6 @@ subtest 'handle upload failure' => sub {
             path => 'jobs/7/set_done',
             result => 'incomplete',
             reason => 'api failure',
-            worker_id => 1,
-        },
-        {
-            json => undef,
-            path => 'jobs/7/set_done',
             worker_id => 1,
         }
       ],
