@@ -180,8 +180,7 @@ sub default_config () {
             temp_needle_refs_retention => 120,
         },
         needles => {
-            validation => 'disabled',
-            validation_rules => 'timestamp,name_whitespace,workaround_bugref,single_click_area',
+            validation_config => '',
         },
         scheduler => {
             max_job_scheduled_time => 7,

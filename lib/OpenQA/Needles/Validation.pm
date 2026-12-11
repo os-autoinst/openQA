@@ -7,12 +7,15 @@ use Mojo::Base -strict, -signatures;
 use Exporter qw(import);
 use Cwd qw(realpath);
 use File::Basename qw(dirname);
+use Mojo::File qw(path);
 use Feature::Compat::Try;
 use OpenQA::YAML qw(load_yaml);
 use OpenQA::Log qw(log_warning);
 use OpenQA::Utils qw(BUG_TRACKER_MARKERS);
 
 our @EXPORT_OK = qw(validate_needle_name load_needle_validation_config);
+
+my $DEFAULT_RULES = 'timestamp,name_whitespace,workaround_bugref,single_click_area';
 
 my %SUPPORTED_RULES = (
     timestamp => \&_rule_timestamp,
@@ -28,14 +31,43 @@ sub _rule_list ($value) {
 }
 
 sub load_needle_validation_config ($needledir, $instance_config) {
-    my $config = {
-        validation => $instance_config->{validation} // 'disabled',
-        validation_rules => _rule_list(
-            $instance_config->{validation_rules} // 'timestamp,name_whitespace,workaround_bugref,single_click_area'
-        ),
-    };
+    my $config = _load_instance_config($instance_config->{validation_config});
     _merge_repo_config($config, $needledir);
     return _finalize_config($config);
+}
+
+sub _default_config () {
+    return {validation => 'disabled', validation_rules => _rule_list($DEFAULT_RULES)};
+}
+
+sub _load_instance_config ($path) {
+    return _default_config() unless defined $path && length $path;
+    my $instance_config = _load_yaml_file($path);
+    return _default_config() unless $instance_config;
+    return {
+        validation => $instance_config->{validation} // 'disabled',
+        validation_rules => _rule_list($instance_config->{validation_rules} // $DEFAULT_RULES),
+    };
+}
+
+sub _resolve_config_path ($path) {
+    return $path if path($path)->is_abs;
+    return path($ENV{OPENQA_CONFIG} // '/etc/openqa', $path)->to_string;
+}
+
+sub _load_yaml_file ($path) {
+    my $real_path = realpath _resolve_config_path($path);
+    unless (defined $real_path && -f $real_path) {
+        log_warning "Needle validation config '$path' does not exist, continuing without it";
+        return undef;
+    }
+    my $config;
+    try { $config = load_yaml 'file', $real_path }
+    catch ($e) {
+        log_warning "Failed to load needle validation config from $real_path: $e";
+        return undef;
+    }
+    return ref $config eq 'HASH' ? $config : undef;
 }
 
 sub _merge_repo_config ($config, $needledir) {

@@ -51,9 +51,18 @@ sub save_needle_task ($needle_dir, $needlename, $needle_json, $instance_config =
 
 my $valid_json = '{"area": [{"xpos": 0, "ypos": 0, "width": 1, "height": 1, "type": "match"}], "tags": ["tag1"]}';
 
+my $config_dir = tempdir()->make_path;
+my $config_counter = 0;
+
+sub instance_config ($yaml) {
+    my $file = $config_dir->child('needle-validation-' . ++$config_counter . '.yaml');
+    $file->spew($yaml);
+    return {validation_config => $file->to_string};
+}
+
 subtest 'the save_needle task applies the configured validation rules' => sub {
     my $needle_dir = tempdir()->make_path;
-    my $block = {validation => 'block', validation_rules => 'timestamp,workaround_bugref'};
+    my $block = instance_config("validation: block\nvalidation_rules: [timestamp, workaround_bugref]\n");
 
     is scalar(@{save_needle_task($needle_dir, 'needle-20260813', $valid_json, $block)->{finished}}), 0,
       'Continue saving a needle that passes every rule';
@@ -63,7 +72,12 @@ subtest 'the save_needle task applies the configured validation rules' => sub {
     like $blocked->[0]{validation_errors}[0], qr/missing or invalid timestamp suffix/,
       'Report the rule the needle fails';
 
-    is scalar(@{save_needle_task($needle_dir, 'needle-sle12', $valid_json, {validation => 'disabled'})->{finished}}), 0,
+    is scalar(
+        @{
+            save_needle_task($needle_dir, 'needle-sle12', $valid_json, instance_config("validation: disabled\n"))
+              ->{finished}}
+      ),
+      0,
       'Save a needle failing a rule while validation is disabled';
 
     my @logged;
@@ -71,7 +85,7 @@ subtest 'the save_needle task applies the configured validation rules' => sub {
     $log_mock->redefine(warn => sub { push @logged, $_[-1] });
     my $warn
       = save_needle_task($needle_dir, 'needle-sle12', $valid_json,
-        {validation => 'warn', validation_rules => 'timestamp'});
+        instance_config("validation: warn\nvalidation_rules: [timestamp]\n"));
     is scalar(@{$warn->{finished}}), 0, 'Save a needle failing a rule in warn mode';
     like $warn->{failed}[0]{error}, qr/Image needle-sle12\.png could not be found/,
       'Reach the image lookup instead of failing validation';
@@ -82,7 +96,7 @@ subtest 'the save_needle task applies the configured validation rules' => sub {
 subtest 'the save_needle task applies the rules of the needle repository' => sub {
     my $needle_dir = tempdir()->make_path;
     my $config_file = $needle_dir->child('.openqa-needle-validation.yaml');
-    my $instance_config = {validation => 'block', validation_rules => 'timestamp'};
+    my $instance_config = instance_config("validation: block\nvalidation_rules: [timestamp]\n");
 
     $config_file->spew("validation: disabled\n");
     is scalar(@{save_needle_task($needle_dir, 'needle-sle12', $valid_json, $instance_config)->{finished}}), 0,
@@ -90,7 +104,7 @@ subtest 'the save_needle task applies the rules of the needle repository' => sub
 
     $config_file->spew("validation: block\nvalidation_rules:\n  - timestamp\n");
     my $blocked = save_needle_task($needle_dir, 'needle-sle12', $valid_json,
-        {validation => 'disabled', validation_rules => 'timestamp'})->{finished};
+        instance_config("validation: disabled\nvalidation_rules: [timestamp]\n"))->{finished};
     is scalar(@$blocked), 1, 'Refuse to save a needle the repository configuration rejects';
     like $blocked->[0]{validation_errors}[0], qr/missing or invalid timestamp suffix/,
       'Report the rule of the repository configuration';

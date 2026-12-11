@@ -1157,16 +1157,28 @@ checks at save time.
 
 #### Global configuration
 
-To enable needle validation globally, configure the `[needles]` section in your
-`openqa.ini`:
+To enable needle validation globally, point the `[needles]` section in your
+`openqa.ini` at a YAML file:
 
 ```ini
 [needles]
-# Mode can be "disabled" (default), "warn" (only displays warnings on save), or "block" (prevents saving on rule violations)
-validation = block
-# Comma-separated list of validation rules to enable
-validation_rules = timestamp,name_whitespace,workaround_bugref,single_click_area
+# Path to a YAML file with the global validation rules
+validation_config = needle_validation.yaml
 ```
+
+The YAML file holds the mode and the rules to enable:
+
+```yaml
+validation: block
+validation_rules:
+  - timestamp
+  - name_whitespace
+  - workaround_bugref
+  - single_click_area
+```
+
+A relative path is resolved against the configuration directory. Without
+`validation_config` no validation runs.
 
 The supported rules are:
 
@@ -1209,9 +1221,10 @@ validation_rules:
 
 When openQA is saving a needle, it automatically loads and parses this
 `.openqa-needle-validation.yaml` file from the specific target needle
-repository, overriding the global `openqa.ini` settings. For security, path
-traversal checks are enforced to guarantee the configuration resides within
-the resolved repository directory.
+repository, overriding the `validation` and `validation_rules` keys it sets.
+A repository file can therefore also relax an instance-wide `block`. For
+security, path traversal checks are enforced to guarantee the configuration
+resides within the resolved repository directory.
 
 ### Referer settings to auto-mark important jobs
 

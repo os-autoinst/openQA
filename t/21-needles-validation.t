@@ -146,10 +146,10 @@ subtest 'validate_needle_name with input it must not die on' => sub {
 };
 
 subtest 'load_needle_validation_config from repo' => sub {
-    my $instance_config = {
-        validation => 'disabled',
-        validation_rules => 'timestamp',
-    };
+    my $instance_dir = tempdir()->make_path;
+    my $instance_file = $instance_dir->child('instance-validation.yaml');
+    $instance_file->spew("validation: disabled\nvalidation_rules:\n  - timestamp\n");
+    my $instance_config = {validation_config => $instance_file->to_string};
 
     is_deeply load_needle_validation_config(undef, $instance_config),
       {validation => 'disabled', validation_rules => ['timestamp']},
@@ -200,39 +200,45 @@ YAML
       'Drop empty entries from the rule list of the repo configuration file';
 };
 
-subtest 'load_needle_validation_config from instance configuration' => sub {
+subtest 'load_needle_validation_config from the instance YAML file' => sub {
+    my $defaults = ['timestamp', 'name_whitespace', 'workaround_bugref', 'single_click_area'];
     is_deeply load_needle_validation_config('/nonexistent', {}),
-      {
-        validation => 'disabled',
-        validation_rules => ['timestamp', 'name_whitespace', 'workaround_bugref', 'single_click_area']
-      },
-      'Fall back to the default rule list when the instance configures nothing';
+      {validation => 'disabled', validation_rules => $defaults},
+      'Fall back to disabled and the default rules without a configured file';
 
-    is_deeply load_needle_validation_config('/nonexistent', {validation_rules => 'timestamp, workaround_bugref'}),
-      {validation => 'disabled', validation_rules => ['timestamp', 'workaround_bugref']},
-      'Trim whitespace around the rules of the instance configuration';
+    is_deeply load_needle_validation_config('/nonexistent', {validation_config => '/nonexistent.yaml'}),
+      {validation => 'disabled', validation_rules => $defaults},
+      'Fall back when the configured file does not exist';
 
-    is_deeply load_needle_validation_config('/nonexistent', {validation_rules => ' timestamp ,, workaround_bugref '}),
-      {validation => 'disabled', validation_rules => ['timestamp', 'workaround_bugref']},
-      'Drop empty entries from the rule list of the instance configuration';
-};
+    my $dir = tempdir()->make_path;
+    my $file = $dir->child('validation.yaml');
+    $file->spew("validation: warn\nvalidation_rules: [timestamp, bogus]\n");
+    is_deeply load_needle_validation_config('/nonexistent', {validation_config => $file->to_string}),
+      {validation => 'warn', validation_rules => ['timestamp']},
+      'Load the mode and drop unknown rules';
 
-subtest 'load_needle_validation_config normalises invalid settings' => sub {
-    is_deeply load_needle_validation_config('/nonexistent',
-        {validation => 'off', validation_rules => 'timestamp,bogus'}),
-      {validation => 'disabled', validation_rules => ['timestamp']},
-      'Fall back to disabled and drop the unknown rule for an unknown mode and rule name';
+    $file->spew("validation: Block\n");
+    is_deeply load_needle_validation_config('/nonexistent', {validation_config => $file->to_string}),
+      {validation => 'disabled', validation_rules => $defaults},
+      'Fall back to disabled for a mode with wrong case';
 
-    is_deeply load_needle_validation_config('/nonexistent', {validation => 'Block'}),
-      {
-        validation => 'disabled',
-        validation_rules => ['timestamp', 'name_whitespace', 'workaround_bugref', 'single_click_area']
-      },
-      'Treat a mode with wrong case as invalid';
+    $file->spew("validation: [broken\n");
+    is_deeply load_needle_validation_config('/nonexistent', {validation_config => $file->to_string}),
+      {validation => 'disabled', validation_rules => $defaults},
+      'Fall back on malformed YAML';
+
+    $file->spew("validation: block\nvalidation_rules: [timestamp]\n");
+    local $ENV{OPENQA_CONFIG} = $dir->to_string;
+    is_deeply load_needle_validation_config('/nonexistent', {validation_config => 'validation.yaml'}),
+      {validation => 'block', validation_rules => ['timestamp']},
+      'Resolve a relative path against the configuration directory';
 };
 
 subtest 'load_needle_validation_config only reads the configuration of its own repository' => sub {
-    my $instance_config = {validation => 'disabled', validation_rules => ['timestamp']};
+    my $instance_dir = tempdir()->make_path;
+    my $instance_file = $instance_dir->child('instance-validation.yaml');
+    $instance_file->spew("validation: disabled\nvalidation_rules:\n  - timestamp\n");
+    my $instance_config = {validation_config => $instance_file->to_string};
 
     my $parent = tempdir();
     my $needledir = $parent->child('opensuse')->make_path;
