@@ -1048,13 +1048,17 @@ sub _upload_results_step_2_2_upload_images ($self, $callback, $error) {
 sub _upload_results_step_2_upload_images ($self, $callback) {
     return undef if $self->_is_upload_timeout;    # _terminate_upload_due_to_timeout will finalize
     $self->{_upload_images_subprocess} = Mojo::IOLoop->subprocess(
-        sub { $self->_upload_results_step_2_1_upload_images },
+        sub ($subprocess) {
+            local $self->{_current_subprocess} = $subprocess;
+            $self->_upload_results_step_2_1_upload_images;
+        },
         sub ($subprocess, $error, @args) {
             delete $self->{_upload_images_subprocess};
             return undef if $self->_is_upload_timeout;    # _terminate_upload_due_to_timeout will finalize
             $self->_reset_upload_inactivity_timeout;
             $self->_upload_results_step_2_2_upload_images($callback, $error);
         });
+    $self->{_upload_images_subprocess}->on(progress => sub { $self->_reset_upload_inactivity_timeout });
 }
 
 sub _upload_results_step_3_finalize ($self, $upload_up_to, $callback) {
@@ -1184,17 +1188,19 @@ sub _upload_asset ($self, $upload_parameter) {
             $subprocess->progress('chunk') if $subprocess;
         });
 
-    my $response_cb = sub ($upload, $tx, $retries) {
+    my $response_cb = sub ($upload, $tx, $retries, $is_local) {
         if ($tx->res->is_server_error) {
             log_error($tx->res->json->{error}, channels => \@channels_both, default => 1)
               if $tx->res->json && $tx->res->json->{error};
             my $msg = "Failure during asset upload (attempts remaining: $retries)";
             log_error($msg, channels => \@channels_both, default => 1);
         }
+        # Local uploads are not retried so a failure must be tracked here. Failing chunks are retried internally.
+        $error ||= $tx if $is_local && $tx->error;
         $self->_log_upload_error($filename, $tx);
     };
-    $ua->upload->on('upload_local.response' => $response_cb);
-    $ua->upload->on('upload_chunk.response' => $response_cb);
+    $ua->upload->on('upload_local.response' => sub { $response_cb->(@_, 1) });
+    $ua->upload->on('upload_chunk.response' => sub { $response_cb->(@_, 0) });
     $ua->upload->on(
         'upload_chunk.fail' => sub ($upload, $res, $chunk, $attempts, $max_attempts) {
             my $index = $chunk->index;
@@ -1246,6 +1252,7 @@ sub _upload_log_file ($self, $upload_parameter) {
     my $client = $self->client;
     my $retry_limit = $client->configured_retries;
     my $retry_counter = $retry_limit;
+    my $deadline = time + $client->configured_retry_time;
     my ($url, $ua) = ($client->url, $client->ua);
     my ($tx, $res, $error_message, $retry_delay);
 
@@ -1259,12 +1266,17 @@ sub _upload_log_file ($self, $upload_parameter) {
         last unless $error_message;
 
         log_warning "Error uploading $filename: $error_message";
-        if ($retry_counter <= 0) {
-            my $msg = "All $retry_limit upload attempts have failed for $filename";
+        if ($retry_counter <= 0 || time >= $deadline) {
+            my $msg
+              = $retry_counter > 0
+              ? "Timeout after $retry_limit upload attempts for $filename"
+              : "All $retry_limit upload attempts have failed for $filename";
             log_error $msg, channels => ['autoinst', 'worker'], default => 1;
             last;
         }
 
+        # Reset the upload inactivity timeout; retrying a single large file may otherwise look like a stalled upload.
+        if (my $subprocess = $self->{_current_subprocess}) { $subprocess->progress('retry') }
         sleep $retry_delay;
         log_warning "$msg (attempts remaining: $retry_counter/$retry_limit)";
     }

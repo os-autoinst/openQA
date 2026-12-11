@@ -105,6 +105,7 @@ package Test::FakeClient {
     has last_error => undef;
     has fail_job_duplication => 0;
     has configured_retries => 5;
+    has configured_retry_time => 60;
     has fake_result => undef;
 
     sub last_api_error { shift->last_error }
@@ -1961,6 +1962,7 @@ subtest 'asset upload' => sub {
     my $upload_mock = Test::MockModule->new('OpenQA::Client::Upload');
     my @params;
     my $mock_failure;
+    my $local_failure;
     my $chunk = Test::MockObject->new->set_always(index => 2)->set_always(total => 20)->set_always(end => 50)
       ->set_always(start => 25)->set_always(is_last => 0);
     my $normal_res = Test::MockObject->new->set_always(is_server_error => 0);
@@ -1978,7 +1980,7 @@ subtest 'asset upload' => sub {
             $upload->emit('upload_chunk.start');
             $upload->emit('upload_chunk.finish', $chunk);
             $upload->emit('upload_chunk.pause', 0.4);
-            $upload->emit('upload_local.response', $normal_tx, 0);
+            $upload->emit('upload_local.response', $local_failure ? $failure_tx : $normal_tx, 0);
             $upload->emit('upload_chunk.response', $failure_tx, 4);
             $upload->emit('upload_chunk.fail', undef, Test::MockObject->new->set_always(index => 3), 2, 4);
             $upload->emit('upload_chunk.error') if $mock_failure;
@@ -2008,6 +2010,12 @@ subtest 'asset upload' => sub {
     like $stderr, qr/Upload failed for chunk 3 \(attempts: 2\/4\)/, 'failure is reported for chunk';
     like $stderr, qr/Upload failed, and all retry attempts have been exhausted/, 'all attempts exhausted message';
     is $result[0], 0, 'upload failed';
+
+    $mock_failure = 0;
+    $local_failure = 1;
+    my ($local_stdout, $local_stderr, @local_result) = capture sub { $job->_upload_asset(\%params) };
+    like $local_stderr, qr/Error uploading bar: 404 response: not found/, 'local upload failure reported';
+    is $local_result[0], 0, 'local upload failure considered an error';
 };
 
 subtest 'log file upload' => sub {
@@ -2029,10 +2037,20 @@ subtest 'log file upload' => sub {
 
     my $upload_res;
     $mock_failure = 1;
+    my $progress_count = 0;
+    $job->{_current_subprocess} = Test::MockObject->new->mock(progress => sub { $progress_count++ });
     combined_like { $upload_res = $job->_upload_log_file({file => {filename => 'bar', some => 'param'}}) }
     qr|Uploading artefact bar.*500 resp.*attempts.*4/5.*1/5.*All 5 upload attempts have failed for bar.*500 resp|s,
       'attempts and errors logged';
     is $upload_res, 0, 'upload failed';
+    is $progress_count, 4, 'progress reported for each retry so the upload inactivity timeout is reset';
+
+    $client->configured_retry_time(0);
+    combined_like { $upload_res = $job->_upload_log_file({file => {filename => 'bar', some => 'param'}}) }
+    qr/Timeout after 5 upload attempts for bar/, 'giving up due to retry timeout logged';
+    is $upload_res, 0, 'upload failed due to retry timeout';
+    $client->configured_retry_time(60);
+    delete $job->{_current_subprocess};
 
     my $callback_invoked = 0;
     $job->{_has_uploaded_logs_and_assets} = 1;    # assume final upload
