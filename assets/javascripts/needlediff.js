@@ -355,9 +355,12 @@ function setDiffScreenshot(screenshotSrc) {
 }
 
 function setNeedle(sel, kind) {
+  // an empty jQuery selection (`$([])` from the "Show only screenshot" button) clears the needle,
+  // which is different from omitting the argument to keep the current selection
+  const clearSelection = sel && sel.jquery && !sel.length;
   // sel may be a jQuery object — unwrap to raw DOM element
   if (sel && sel.jquery) {
-    sel = sel[0];
+    sel = sel.length ? sel[0] : null;
   }
   // default to the same mode which was used previously
   if (!kind) {
@@ -387,6 +390,12 @@ function setNeedle(sel, kind) {
       label = 'Screenshot';
     }
     document.getElementById('current_needle_label').textContent = label;
+  } else if (clearSelection) {
+    // show only the screenshot, clearing the previously selected needle
+    if (currentSelection) {
+      currentSelection.classList.remove('selected');
+    }
+    document.getElementById('current_needle_label').textContent = 'Screenshot';
   } else {
     // set needle for current selection
     sel = currentSelection;
