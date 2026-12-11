@@ -256,6 +256,43 @@ subtest 'a group batch defers while the results cleanup is running' => sub {
     is $ran->{state}, 'finished', 'the group batch runs once the cleanup is gone';
 };
 
+subtest 'a prefix batch defers while the results cleanup is running' => sub {
+    $app->minion->lock('limit_results_and_logs_task', ONE_DAY);
+    my $prefixes = [{base => resultdir(1), prefix => '00001'}];
+    my $deferred = run_gru_job($app, crosscheck_results_consistency => [{phase => 'prefixes', prefixes => $prefixes}]);
+    is $deferred->{state}, 'inactive', 'the prefix batch is deferred while the cleanup removes directories';
+    ok $deferred->{delayed} > time, 'the deferred prefix batch comes back later';
+    $app->minion->job($deferred->{id})->remove;
+    $app->minion->unlock('limit_results_and_logs_task');
+    my $ran = run_gru_job($app, crosscheck_results_consistency => [{phase => 'prefixes', prefixes => $prefixes}]);
+    is $ran->{state}, 'finished', 'the prefix batch runs once the cleanup is gone';
+    is $ran->{notes}{crosscheck}{archived_copy}, 1, 'the same leftovers are reported as without a running cleanup';
+    $app->minion->job($ran->{id})->remove;
+};
+
+subtest 'a cleanup that starts between two pages defers the group batch' => sub {
+    my $group = create_group('zeta', 1);
+    create_job($group, 0, 'done', 'old') for 1 .. 4;
+    my $is_locked = \&Minion::is_locked;
+    my $checks = 0;
+    my $mock = Test::MockModule->new(ref $app->minion);
+    # the batch checks the guard when it starts and before every page, so the third check follows the first page
+    $mock->redefine(is_locked => sub ($self, $name) { ++$checks > 2 ? 1 : $is_locked->($self, $name) });
+    my $deferred = run_gru_job($app,
+        crosscheck_results_consistency => [{phase => 'groups', group_ids => [$group->id], jobs_page_size => 2}]);
+    $mock->unmock('is_locked');
+    is $deferred->{state}, 'inactive', 'the batch is deferred instead of counting a page read before the cleanup';
+    ok $deferred->{delayed} > time, 'the deferred batch comes back later';
+    is $deferred->{notes}{crosscheck}, undef, 'the pages read before the cleanup are not noted as a result';
+    $app->minion->job($deferred->{id})->remove;
+    my $ran = run_gru_job($app,
+        crosscheck_results_consistency => [{phase => 'groups', group_ids => [$group->id], jobs_page_size => 2}]);
+    is $ran->{notes}{crosscheck}{checked_jobs}, 4, 'the retried batch reads every page instead of doubling a count';
+    is $ran->{notes}{crosscheck}{cleaned_with_dir}, 4, 'the retried batch counts every leftover';
+    $app->minion->job($ran->{id})->remove;
+    $group->delete;
+};
+
 subtest 'tier B prefix scan reports dirs without a job row and dirs in the wrong tree' => sub {
     my @finished = minion_jobs('crosscheck_results_consistency', ['finished']);
     my @prefix_batches = grep { ($_->{args}[0]{phase} // '') eq 'prefixes' } @finished;
