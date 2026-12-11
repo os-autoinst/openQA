@@ -222,9 +222,15 @@ subcommands:
 
       Wait until all specified jobs have reached a final state and return a non-zero
       exit code if at least one job is not ok (is not passed or softfailed).
+
+      With --scheduled-product-id the jobs created by that scheduled product are
+      monitored in addition to the job IDs given as arguments. A product that is
+      still being scheduled is waited for; a product that created no jobs is
+      reported and exits with zero.
     options:
       - *poll_intervall
       - *follow
+      - scheduled-product-id|S=i --Monitor jobs scheduled under this scheduled product ID
     parameters:
       - name: job_id
         multiple: true

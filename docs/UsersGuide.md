@@ -1526,6 +1526,8 @@ corresponding to the parameter `async=0`. Use `async=1` to avoid possible
 timeouts by performing the task in background.
 This is recommended on big instances but means that the results (and
 possible errors) need to be polled via `openqa-cli api isos/$scheduled_product_id`.
+`openqa-cli monitor --scheduled-product-id $scheduled_product_id` does that
+polling and then monitors the jobs the product created.
 
 <a id="statistical_investigation"></a>
 

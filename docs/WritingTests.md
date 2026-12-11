@@ -2454,6 +2454,11 @@ runner. To make this easier, `openqa-cli` provides the `schedule` sub-command wi
 tests (as they are not executed within the CI runner itself) but you can also
 still conveniently view the test results on the openQA web UI.
 
+When triggering and monitoring run as separate CI jobs, pass `async=1` to
+`schedule` to get the `scheduled_product_id` back without waiting, then monitor
+the jobs that product creates with
+`openqa-cli monitor --scheduled-product-id <ID>` in the following job.
+
 An example using GitHub actions and the official container image we provide for
 `openqa-cli` can be found in the example distributions'
 [workflow](https://github.com/os-autoinst/os-autoinst-distri-example/blob/master/.github/workflows/openqa.yml).

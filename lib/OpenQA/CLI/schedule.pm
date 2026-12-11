@@ -3,7 +3,6 @@
 
 package OpenQA::CLI::schedule;
 use Mojo::Base 'OpenQA::CLI::monitor', -signatures;
-use Term::ANSIColor qw(colored);
 
 has description => 'Schedules a set of jobs (via "isos post" creating a schedule product)';
 has usage => sub { OpenQA::CLI->_help('schedule') };
@@ -24,11 +23,9 @@ sub _create_jobs ($self, $client, $args, $options, $job_ids) {
         say ' - ' . $host_url->clone->path("tests/$_") for @$job_ids;
     }
     my $error = $self->_error_from_json($json);
-    $error = $self->_wait_for_jobs($client, $options->{'poll-interval'}, $scheduled_product_id, $job_ids)
-      if !$error && !@$job_ids && $options->{monitor};
-    return 0 unless $error;
-    print STDERR colored(['red'], $error, "\n");
-    return 1;
+    return $self->_report_error($error) if $error;
+    return 0 if @$job_ids || !$options->{monitor};
+    return $self->_wait_for_jobs($client, $options->{'poll-interval'}, $scheduled_product_id, $job_ids) // 0;
 }
 
 sub command ($self, @args) {
