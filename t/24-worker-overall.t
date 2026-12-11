@@ -891,8 +891,15 @@ subtest 'handle client status changes' => sub {
                 {status => 'failed', reason => 'test', error_message => 'Test failure'});
         }
         qr/Test failure - trying again/s, 'registration tried again on client failure';
-        is $worker->current_job->status, 'stopped',
-          'current job stopped after registration failure on last accept attempt';
+        is $worker->current_job->status, 'accepting', 'job not stopped by failure of another web UI host';
+
+        $job->{_accept_deadline} = time - 1;
+        combined_like {
+            $worker->_handle_client_status_changed($fake_client,
+                {status => 'failed', reason => 'test', error_message => 'Test failure'});
+        }
+        qr/Test failure - trying again/s, 'registration tried again on client failure of the relevant host';
+        is $worker->current_job->status, 'stopped', 'current job stopped after acceptance timeout';
     };
 };
 

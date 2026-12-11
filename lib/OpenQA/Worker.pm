@@ -841,8 +841,8 @@ sub _handle_client_status_changed ($self, $client, $event_data) {
         my $interval = $event_data->{retry_after} // $ENV{OPENQA_WORKER_CONNECT_INTERVAL} // 10;
         log_warning("$error_message - trying again in $interval seconds");
         Mojo::IOLoop->timer($interval => sub { $client->register() });
-        # stop current job if not accepted yet but out of acceptance attempts
-        if (my $current_job = $self->current_job) { $current_job->stop_if_out_of_acceptance_attempts }
+        # stop current job if not accepted yet but the web UI did not come back in time
+        if (my $current_job = $self->current_job) { $current_job->stop_if_out_of_acceptance_attempts($client) }
     }
     return undef;
 }
