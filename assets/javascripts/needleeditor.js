@@ -519,9 +519,9 @@ function saveNeedle(overwrite) {
     })
     .then(({response, json}) => {
       if (!response.ok) {
-        let details = `<br>${json.error || ''}`;
+        let details = `<br>${json.error || response.statusText}`;
         if (json.validation_errors) details = `<ul><li>${json.validation_errors.join('</li><li>')}</li></ul>`;
-        throw `<strong>Unable to save needle:</strong>${details}`;
+        throw `<strong>Unable to save needle (HTTP ${response.status}):</strong>${details}`;
       }
       if (json.error) throw json.error;
       return json;
