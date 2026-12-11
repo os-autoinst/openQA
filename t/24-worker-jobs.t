@@ -107,6 +107,8 @@ package Test::FakeClient {
     has configured_retries => 5;
     has fake_result => undef;
 
+    sub last_api_error { shift->last_error }
+
     sub send {
         my ($self, $method, $path, %args) = @_;
         my $params = $args{params};
@@ -223,6 +225,8 @@ subtest 'Format reason' => sub {
       $job->_format_reason({}, PASSED, WORKER_SR_DONE),
       'api failure: Unable…',
       'upload error considered API failure';
+    is $job->_format_reason({}, INCOMPLETE, WORKER_SR_API_FAILURE),
+      'api failure: Unable…', 'upload error preferred when explaining API failure';
     like $job->_format_reason({}, INCOMPLETE, WORKER_SR_DIED), qr/died: .+/, 'generic phrase appended to died';
     is $job->_format_reason({}, 'foo', 'foo'), undef, 'no reason added if it equals the result';
     is $job->_format_reason({}, 'foo', 'foobar'),
