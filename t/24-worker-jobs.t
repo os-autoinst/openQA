@@ -291,7 +291,12 @@ subtest 'Interrupted WebSocket connection (before we can tell the WebUI that we 
     my $job = OpenQA::Worker::Job->new($worker, $client, {id => 2, URL => $engine_url});
     $job->accept;
     is $job->status, 'accepting', 'job is now being accepted';
-    $job->stop_if_out_of_acceptance_attempts;
+    $job->stop_if_out_of_acceptance_attempts($client);
+    is $job->status, 'accepting', 'job not abandoned before the acceptance timeout';
+    $job->stop_if_out_of_acceptance_attempts($disconnected_client);
+    is $job->status, 'accepting', 'failure of a different web UI host does not affect the job';
+    $job->{_accept_deadline} = time - 1;
+    $job->stop_if_out_of_acceptance_attempts($client);
     is $job->status, 'stopped', 'job is abandoned if unable to confirm to the web UI that we are working on it';
     throws_ok { $job->start } qr/attempt to start job which is not accepted/, 'starting job prevented unless accepted';
 

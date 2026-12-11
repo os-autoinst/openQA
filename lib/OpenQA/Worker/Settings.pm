@@ -35,7 +35,7 @@ sub new ($class, $instance_number = undef, $cli_options = {}) {
     _read_section($cfg, "class:$_", \%global_settings, 1) for split /,/, $global_settings{WORKER_CLASS} // '';
 
     # read global settings from environment variables
-    for my $var (qw(LOG_DIR TERMINATE_AFTER_JOBS_DONE)) {
+    for my $var (qw(LOG_DIR TERMINATE_AFTER_JOBS_DONE ACCEPT_TIMEOUT)) {
         $global_settings{$var} = $ENV{"OPENQA_WORKER_$var"} if ($ENV{"OPENQA_WORKER_$var"} // '') ne '';
     }
 
@@ -64,6 +64,8 @@ sub new ($class, $instance_number = undef, $cli_options = {}) {
     $global_settings{RETRY_DELAY_IF_WEBUI_BUSY} //= ONE_MINUTE;
     # Ensure retries span typical short web UI maintenance outages instead of aborting jobs after a few minutes.
     $global_settings{RETRY_MAX_TIME} //= 30 * ONE_MINUTE;
+    # Also give the worker enough time to confirm an already assigned job to the web UI after re-connecting.
+    $global_settings{ACCEPT_TIMEOUT} //= 30 * ONE_MINUTE;
 
     my $self = $class->SUPER::new(
         global_settings => \%global_settings,

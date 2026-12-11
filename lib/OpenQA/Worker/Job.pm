@@ -6,7 +6,8 @@ use Mojo::Base 'Mojo::EventEmitter', -signatures;
 
 use OpenQA::Constants qw(DEFAULT_MAX_JOB_TIME DEFAULT_UPLOAD_CHUNK_SIZE DEFAULT_MAX_SETUP_TIME WORKER_COMMAND_ABORT
   DEFAULT_MAX_UPLOAD_TIME DEFAULT_UPLOAD_INACTIVITY_TIMEOUT WORKER_COMMAND_QUIT WORKER_COMMAND_CANCEL WORKER_COMMAND_OBSOLETE
-  WORKER_SR_BROKEN WORKER_SR_SETUP_FAILURE WORKER_SR_API_FAILURE WORKER_SR_TIMEOUT WORKER_SR_DONE WORKER_SR_DIED DOWNLOAD_PERMISSION);
+  WORKER_SR_BROKEN WORKER_SR_SETUP_FAILURE WORKER_SR_API_FAILURE WORKER_SR_TIMEOUT WORKER_SR_DONE WORKER_SR_DIED
+  DOWNLOAD_PERMISSION DEFAULT_WORKER_TIMEOUT);
 use OpenQA::Jobs::Constants;
 use OpenQA::Worker::Engines::isotovideo;
 use OpenQA::Worker::Isotovideo::Client;
@@ -74,6 +75,8 @@ sub new ($class, $worker, $client, $job_info) {
         upload_results_interval => undef,
     );
     $self->{_accept_attempts} = $worker->is_executing_single_job ? 1 : ACCEPT_ATTEMPTS;
+    my $accept_timeout = $worker->settings->global_settings->{ACCEPT_TIMEOUT} // DEFAULT_WORKER_TIMEOUT;
+    $self->{_accept_deadline} = time + $accept_timeout;
     $self->{_status} = 'new';
     $self->{_id} = $job_info->{id};
     $self->{_info} = $job_info;
@@ -151,9 +154,9 @@ sub accept ($self) {
 
     my $websocket_connection = $client->websocket_connection;
     if (!$websocket_connection) {
-        # ignore error if there are remaining acceptance attempts, worker will re-accept on re-connect
-        return undef if --$self->{_accept_attempts} > 0;
-        # consider the job failed due to an API failure otherwise
+        # Ignore the error as long as the web UI may still come back. The worker will re-accept on re-connect.
+        $self->{_accept_attempts}--;
+        return undef if $self->{_accept_attempts} > 0 && time < $self->{_accept_deadline};
         my $webui_host = $client->webui_host;
         return $self->_set_status(
             stopped => {
@@ -171,8 +174,11 @@ sub accept ($self) {
     return 1;
 }
 
-sub stop_if_out_of_acceptance_attempts ($self) {
-    $self->stop(WORKER_SR_API_FAILURE) if --$self->{_accept_attempts} <= 0 && $self->is_supposed_to_start;
+sub stop_if_out_of_acceptance_attempts ($self, $client = undef) {
+    # A failure of another web UI host must not affect a job queued for this one.
+    return undef if $client && $self->client != $client;
+    return undef unless $self->is_supposed_to_start;
+    return $self->stop(WORKER_SR_API_FAILURE) if $self->{_accept_attempts} <= 0 || time >= $self->{_accept_deadline};
 }
 
 sub remaining_accept_attempts ($self) { $self->{_accept_attempts} }
