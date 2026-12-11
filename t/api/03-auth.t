@@ -81,6 +81,7 @@ subtest 'access limiting for non authenticated users' => sub {
     $t->put_ok('/api/v1/user_plugin')->status_is(403);
     $t->put_ok('/api/v1/admin_plugin')->status_is(403);
     $t->put_ok('/api/v1/operator_plugin')->status_is(403);
+    $t->get_ok('/api/v1/users')->status_is(401);
 };
 
 client($t);
@@ -96,6 +97,7 @@ subtest 'access limiting for authenticated users but not operators nor admins' =
     $t->put_ok('/api/v1/user_plugin')->status_is(200)->content_is('API user plugin works!');
     $t->put_ok('/api/v1/admin_plugin')->status_is(403);
     $t->put_ok('/api/v1/operator_plugin')->status_is(403);
+    $t->get_ok('/api/v1/users')->status_is(401);
 };
 
 subtest 'access limiting for authenticated operators but not admins' => sub {
@@ -109,6 +111,7 @@ subtest 'access limiting for authenticated operators but not admins' => sub {
     $t->put_ok('/api/v1/user_plugin')->status_is(200)->content_is('API user plugin works!');
     $t->put_ok('/api/v1/admin_plugin')->status_is(403);
     $t->put_ok('/api/v1/operator_plugin')->status_is(200)->content_is('API operator plugin works!');
+    $t->get_ok('/api/v1/users')->status_is(401);
 };
 
 subtest 'access granted for admins' => sub {
@@ -127,6 +130,7 @@ subtest 'access granted for admins' => sub {
     $t->put_ok('/api/v1/user_plugin')->status_is(200)->content_is('API user plugin works!');
     $t->put_ok('/api/v1/admin_plugin')->status_is(200)->content_is('API admin plugin works!');
     $t->put_ok('/api/v1/operator_plugin')->status_is(200)->content_is('API operator plugin works!');
+    $t->get_ok('/api/v1/users')->status_is(200);
 };
 
 subtest 'signed requests with format in query' => sub {

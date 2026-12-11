@@ -57,4 +57,12 @@ subtest user => sub {
     $t->post_ok('/api/v1/jobs/99928/prio?prio=34' => {'X-CSRF-Token' => $token} => form => {})->status_is(401);
 };
 
+subtest admin => sub {
+    $t->get_ok('/logout');
+    $test_case->login($t, 'arthur');
+
+    $t->get_ok('/api/v1/users' => form => {csrf_token => $token})->status_is(200);
+    $t->get_ok('/api/v1/users' => {'X-CSRF-Token' => $token})->status_is(200);
+};
+
 done_testing();
