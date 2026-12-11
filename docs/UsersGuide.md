@@ -1848,10 +1848,15 @@ the job's `result_size` to zero, so a mismatch between a job row and the
 filesystem is not looked at again once the job is past its retention. The
 periodic crosscheck re-examines both directions:
 
-1.  Jobs recorded as cleaned (`result_size` zero) must not have a result
-    directory, jobs recorded as present must have one. These checks run per job
-    group, reusing the group's retention, and for jobs without a job group
-    through the defaults of `[no_group_limits]`.
+1.  For the jobs past the results retention of their group, the rows recorded as
+    cleaned (`result_size` zero) must not have a result directory and the rows
+    recorded as present must have one; jobs without a job group use the defaults
+    of `[no_group_limits]`. A job still inside its retention is not part of this
+    direction, and neither is a group that keeps results forever
+    (`keep_results_in_days` zero): what the direction reports is the cleanup
+    backlog, a row whose removal from the database was recorded incompletely, so
+    a directory lost while its job is still retained goes unreported until the
+    job expires.
 2.  Every result directory of the results and archive trees is matched against a
     job row. Directories without a job row, directories of jobs recorded as
     cleaned, and directories in the tree that their job row does not record are
