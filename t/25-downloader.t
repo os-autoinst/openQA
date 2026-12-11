@@ -594,7 +594,7 @@ subtest 'Repository download retries network-level failures' => sub {
     $cache_log = '';
 };
 
-subtest 'Repository download does not read a status code from unrelated output' => sub {
+subtest 'Repository download does not retry a permanent rsync failure' => sub {
     my $repo_dir = $tempdir->child('repo', 'pathnumberrepo');
     my $from = 'rsync://example.com/repos/pathnumber';
     my $utils_mock = Test::MockModule->new('OpenQA::Utils');
@@ -609,8 +609,8 @@ subtest 'Repository download does not read a status code from unrelated output' 
             };
         });
     like $downloader->download($from, $repo_dir), qr/No such file or directory/, 'Rsync failure reported';
-    like $cache_log, qr/Download error 500, waiting .* seconds for next try \(2 remaining\)/,
-      'A number in a path is not read as the error code';
+    unlike $cache_log, qr/waiting .* seconds for next try/,
+      'A permanent rsync failure is neither read as a status code nor retried';
     $cache_log = '';
 };
 
