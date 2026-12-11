@@ -18,6 +18,10 @@ my $limit_cmd
   = $landrun    # use landrun if available as we cannot run unshare when the env is already sandboxed via landrun
   ? "'$landrun' --unrestricted-filesystem --env curl_github --env  curl_openqa --env dry_run --env FOO_BAR --env repo_name --env pr --env host --env job --env testsuite --env needles_dir --env productdir --"
   : 'unshare -r -n';
+# ...but provide a way to skip this, for environments where network
+# access is already constrained and unshare does not work (mock, osc)
+$limit_cmd = $ENV{OPENQA_TEST_NO_LIMIT_NETWORK} ? '' : $limit_cmd;
+
 my $cmd = "$limit_cmd script/openqa-clone-custom-git-refspec";
 
 sub run_once (@args) { run_cmd($cmd, @args) }
