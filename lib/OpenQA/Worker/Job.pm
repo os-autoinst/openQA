@@ -657,8 +657,8 @@ sub _format_reason ($self, $state, $result, $reason) {
     }
     return "$self->{_setup_error_category}: $self->{_setup_error}" if $reason eq WORKER_SR_SETUP_FAILURE;
     if ($reason eq WORKER_SR_API_FAILURE) {
-        my $last_client_error = $self->client->last_error;
-        return $last_client_error ? "api failure: $last_client_error" : 'api failure';
+        my $error = $self->{_result_upload_error} // $self->client->last_api_error;
+        return $error ? "api failure: $error" : 'api failure';
     }
     return 'quit: worker has been stopped or restarted' if $reason eq WORKER_COMMAND_QUIT;
     # the result is sufficient here

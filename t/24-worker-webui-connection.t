@@ -97,6 +97,7 @@ subtest 'attempt to register and send a command' => sub {
     subtest 'handling registration failure on connection error' => sub {
         $client->register;
         is $client->status, 'failed', 'client failed to register after connection error';
+        is $client->last_api_error, undef, 'registration error not considered an API error';
         push @expected_events, {status => 'registering', error_message => undef}, {status => 'failed'};
     };
     subtest 'handling registration failure due to validation error' => sub {
@@ -108,6 +109,7 @@ subtest 'attempt to register and send a command' => sub {
         $ua_mock->redefine(post => $fake_tx);
         $client->register;
         is $client->status, 'disabled', 'client failed to register after validation error';
+        is $client->last_api_error, undef, 'validation error not considered an API error';
         push @expected_events, {status => 'registering', error_message => undef},
           {
             error_message => 'Failed to register at http://127.0.0.1:1: host did not return a worker ID',
@@ -206,16 +208,17 @@ subtest 'attempt to setup websocket connection' => sub {
     $client->once(status_changed => sub ($status, @) { Mojo::IOLoop->stop if $status eq 'failed' });
     Mojo::IOLoop->start;
     is_deeply \@happened_events, \@expected_events, 'events emitted' or always_explain \@happened_events;
-    is $client->last_error, 'Unable to upgrade to ws connection via http://127.0.0.1:1/api/v1/ws/42', 'last error set';
+    is $client->{_last_ws_error}, 'Unable to upgrade to ws connection via http://127.0.0.1:1/api/v1/ws/42',
+      'last ws error set';
 };
 
 subtest 'clearning errors' => sub {
     $client->_set_status(connected => {});
-    is $client->last_error, undef, 'last error from ws connection cleared once connected again';
+    is $client->{_last_ws_error}, undef, 'ws error cleared once connected again';
 
     $client->_set_status(failed => {error_message => 'other error'});
     $client->_set_status(connected => {});
-    is $client->last_error, 'other error', 'other errors not cleared once connected again';
+    is $client->last_api_error, 'other error', 'other errors not cleared once connected again';
 };
 
 subtest 'retry behavior' => sub {
@@ -649,15 +652,23 @@ subtest 'status timer interval' => sub {
 
 subtest 'last error' => sub {
     $client->{_last_error} = 'some error';
+    is $client->last_api_error, 'some error', 'error of critical API request is considered an API error';
     $client->add_context_to_last_error('setup');
-    is $client->last_error, 'some error on setup', 'context added';
+    is $client->last_api_error, 'some error on setup', 'context added';
 
     $client->reset_last_error;
+    is $client->last_api_error, undef, 'API error cleared';
     $client->add_context_to_last_error('setup');
-    is $client->last_error, undef, 'add_context_to_last_error does nothing if there is no last error';
+    is $client->last_api_error, undef, 'add_context_to_last_error does nothing if there is no last error';
+
+    $client->_set_status(failed => {ws_error_message => 'transient error'});
+    is $client->{_last_ws_error}, 'transient error', 'connectivity error recorded as ws error';
+    is $client->last_api_error, undef, 'connectivity error not considered an API error';
+    $client->add_context_to_last_error('setup');
+    is $client->{_last_ws_error}, 'transient error on setup', 'context added to connectivity error as well';
 
     $client->_set_status(failed => {error_message => 'foo'});
-    is $client->last_error, 'foo', 'error message set as last error if no other error recorded';
+    is $client->last_api_error, 'foo', 'critical error considered an API error';
 };
 
 subtest 'tear down' => sub {

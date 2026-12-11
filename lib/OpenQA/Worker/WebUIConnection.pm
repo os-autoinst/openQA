@@ -137,7 +137,8 @@ sub register ($self) {
         $status = 'failed'
           if $error_message
           =~ /timestamp mismatch - check whether clocks on the local host and the web UI host are in sync/;
-        $self->_set_status($status => {error_message => $error_message});
+        # Registration failures are retried so they must not become the reason of an unrelated job abort.
+        $self->_set_status($status => {ws_error_message => $error_message});
         return undef;
     }
     $self->service_port_delta($json_res->{service_port_delta});
@@ -145,7 +146,7 @@ sub register ($self) {
     $self->worker_id($worker_id);
     if (!defined $worker_id) {
         $self->_set_status(
-            disabled => {error_message => "Failed to register at $webui_host: host did not return a worker ID"});
+            disabled => {ws_error_message => "Failed to register at $webui_host: host did not return a worker ID"});
         return undef;
     }
 
@@ -376,13 +377,19 @@ sub send ($self, $method, $path, %args) {
     $ua->start($tx => sub { $cb->(@_, $tries) });
 }
 
-sub last_error ($self) { $self->{_last_error} // $self->{_last_ws_error} }
+# Only errors of critical API requests which have exhausted all retries are relevant to explain why the current job has
+# been aborted; connectivity errors are usually transient.
+sub last_api_error ($self) { $self->{_last_error} }
 
 sub reset_last_error ($self) { delete $self->{_last_error}; delete $self->{_last_ws_error} }
 
 sub add_context_to_last_error ($self, $context) {
-    my $last_error = $self->{_last_error};
-    $self->{_last_error} = "$last_error on $context" if $last_error;
+    if (my $last_error = $self->{_last_error}) {
+        $self->{_last_error} = "$last_error on $context";
+    }
+    elsif (my $last_ws_error = $self->{_last_ws_error}) {
+        $self->{_last_ws_error} = "$last_ws_error on $context";
+    }
 }
 
 sub calculate_status_update_interval ($self) {
