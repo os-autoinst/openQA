@@ -391,6 +391,12 @@ subtest 'job property editor' => sub() {
         is element_prop('editor-default-priority'), '50', 'default priority';
         ok element_prop('editor-carry_over_bugrefs-cb', 'checked'), 'bug carry over by default enabled';
         is element_prop('editor-description'), '', 'no description yet';
+        like $driver->find_element_by_id('show-advanced-cleanup-settings-button')->get_attribute('class'),
+          qr/\bbtn-outline-secondary\b/, 'advanced cleanup settings button uses secondary outline';
+        like $driver->find_element_by_id('cleanup-documentation-button')->get_attribute('class'),
+          qr/\bbtn-outline-secondary\b/, 'cleanup documentation button uses secondary outline';
+        like $driver->find_element_by_id('clear-size-limit-button')->get_attribute('class'),
+          qr/\bbtn-outline-secondary\b/, 'clear size limit button uses secondary outline';
     };
 
     subtest 'update group name with empty or blank' => sub {

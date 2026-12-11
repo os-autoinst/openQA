@@ -620,9 +620,6 @@ ul.modcategory {
     .btn-warning, .btn-warning:hover {
       color: $default-bg-color-dark;
     }
-    .modules-badge-container .btn-outline-secondary {
-      --bs-btn-color: #{$btn-outline-secondary-color-dark};
-    }
   }
   #settings td {
     border-top-color: rgba(255, 255, 255, 3 / 100);
