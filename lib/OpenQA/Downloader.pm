@@ -97,8 +97,8 @@ sub _download_repo ($self, $url, $target, $options) {
     catch ($e) { return (undef, "Unable to create temporary directory $tmp_target: $e") }    # uncoverable statement
 
     # pass credentials in a file instead of the command line, which every local user can read via
-    # /proc/<pid>/cmdline and which is logged by run_cmd_with_log_return_error; wget reads them from
-    # $HOME/.netrc, so wget gets a temporary home directory to keep them per-host scoped
+    # /proc/<pid>/cmdline and which is logged by run_cmd_with_log_return_error; wget reads
+    # $HOME/.netrc by default, so wget gets a temporary home directory to keep them per-host scoped
     my ($user, $password) = split /:/, ($url_obj->userinfo // ''), 2;
     my ($credentials_dir, $credentials_file, $res);
     try {
@@ -129,7 +129,6 @@ sub _download_repo ($self, $url, $target, $options) {
             my $cut_dirs = scalar @{$url_obj->path->parts};
             my @cmd = (
                 qw(wget --mirror --no-parent --no-host-directories),
-                ($credentials_file ? '--netrc' : ()),
                 "--cut-dirs=$cut_dirs", qw(--reject index.html* --directory-prefix),
                 $tmp_target->to_string, $http_url
             );

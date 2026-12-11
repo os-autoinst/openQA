@@ -246,10 +246,13 @@ subtest 'Repository download with wget command execution' => sub {
     is $downloader->download($from, $repo_dir, {is_repo => 1}), undef, 'wget download succeeds';
     ok -d $repo_dir, 'Repository directory created';
     ok -e $repo_dir->child('repodata', 'repomd.xml'), 'Repomd file exists in repo directory';
-    is_deeply [splice @$called_cmd, 0, 4], [qw(wget --mirror --no-parent --no-host-directories)],
-      'wget command has long options';
-    is $called_cmd->[3], '--directory-prefix', 'directory prefix option is long';
-    is $called_cmd->[0], '--cut-dirs=3', 'cut-dirs calculated correctly';
+    is_deeply $called_cmd,
+      [
+        qw(wget --mirror --no-parent --no-host-directories), '--cut-dirs=3',
+        qw(--reject index.html* --directory-prefix), $called_cmd->[-2],
+        $from
+      ],
+      'wget command holds only supported options';
     $cache_log = '';
 };
 
@@ -262,7 +265,7 @@ subtest 'Repository download keeps credentials out of the command line and the l
     $utils_mock->redefine(
         run_cmd_with_log_return_error => sub ($cmd, %args) {
             $called_cmd = [@$cmd];
-            if (grep { $_ eq '--netrc' } @$cmd) {
+            if ($cmd->[0] ne 'rsync') {
                 $credentials_dir = $ENV{HOME};
                 $credentials_path = path($credentials_dir, '.netrc')->to_string;
                 is S_IMODE((stat $credentials_dir)[2]), 0700, 'credentials directory is readable by its owner only';
