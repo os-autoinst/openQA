@@ -594,6 +594,28 @@ subtest 'Repository download retries network-level failures' => sub {
     $cache_log = '';
 };
 
+subtest 'Repository download retries a transient rsync failure' => sub {
+    my $repo_dir = $tempdir->child('repo', 'timeoutrepo');
+    my $from = 'rsync://example.com/repos/timeout';
+    my $downloader_mock = Test::MockModule->new('OpenQA::Downloader');
+    $downloader_mock->redefine(which => sub ($cmd) { '/usr/bin/' . $cmd });
+    my $utils_mock = Test::MockModule->new('OpenQA::Utils');
+    $utils_mock->redefine(
+        run_cmd_with_log_return_error => sub ($cmd, %args) {
+            return {
+                status => 0,
+                return_code => 35,
+                exit_status => 35,
+                stdout => '',
+                stderr => 'rsync: [Receiver] io timeout after 60 seconds -- exiting'
+            };
+        });
+    like $downloader->download($from, $repo_dir), qr/io timeout/, 'Rsync timeout reported';
+    like $cache_log, qr/Download error 500, waiting .* seconds for next try \(2 remaining\)/,
+      'A transient rsync failure is retried';
+    $cache_log = '';
+};
+
 subtest 'Repository download retries an rsync killed by a signal' => sub {
     my $repo_dir = $tempdir->child('repo', 'signalrepo');
     my $from = 'rsync://example.com/repos/signal';
