@@ -1672,7 +1672,7 @@ can also be defined once for an architecture in the `defaults.<arch>.settings`
 section of a job group YAML.
 
 The values of the above parameters are expected to be the name of a file - or, in the case of
-`REPO_n`, a directory - that exists under the path `/var/lib/openqa/share/factory` on the openQA
+`REPO` and `REPO_n`, a directory - that exists under the path `/var/lib/openqa/share/factory` on the openQA
 web-UI. That path has subdirectories for each of the asset types, and the file or directory must
 be in the correct subdirectory, so e.g. the file for an asset `HDD_1` must be under
 `/var/lib/openqa/share/factory/hdd`. You may create a subdirectory called `fixed` for any asset type and place assets there (e.g. in `/var/lib/openqa/share/factory/hdd/fixed` for `hdd`-type
@@ -1703,8 +1703,11 @@ For example `ISO_1_URL=http://trusted.com/foo.iso` would, if `trusted.com` is se
 Similarly, repository assets can be specified via `REPO_1_URL=http://trusted.com/repos/standard/`
 or `REPO_1_URL=rsync://trusted.com/repos/standard/` which will download or sync the repository
 into `/var/lib/openqa/share/factory/repo/standard` (using `wget` for HTTP/HTTPS/FTP or `rsync` for
-`rsync://` URLs) and set `REPO_1=standard`. Standard URL credentials (e.g. `rsync://user@trusted.com/...`
-or `https://user:pass@trusted.com/...`) are supported if authentication is required by the remote server.
+`rsync://` URLs) and set `REPO_1=standard`. An existing repository is re-synced on every scheduled
+job; a failed sync keeps the previous copy in place and fails the job. Credentials in the URL (e.g.
+`https://user:pass@host/...`) are used for the download and stripped from openQA's log output, but
+the URL is a job setting, so it still reaches the job settings tab, the jobs API, `vars.json` and
+the download job arguments unredacted.
 
 \_DECOMPRESS_URL
 Specify a compressed asset to be downloaded that will be uncompressed by openQA.
