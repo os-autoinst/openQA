@@ -181,10 +181,9 @@ sub _download_repo ($self, $url, $target, $options) {
     }
 
     $self->_remove_tree($tmp_target);
-    my $code = $res->{return_code};
-    if ($res->{stderr} =~ /\b([45]\d{2})\b/) {
-        $code = $1;
-    }
+    # wget reports the server's answer as "ERROR 404: Not Found"; a failure without such a line is
+    # network-level, which download() retries like it retries a regular asset download
+    my $code = $res->{stderr} =~ /\bERROR ([45]\d{2})\b/ ? $1 : HTTP_INTERNAL_SERVER_ERROR;
     my $error_detail = $res->{stderr} || ($res->{return_code} ? "exit code $res->{return_code}" : 'unknown error');
     # wget/rsync print one diagnostic per missing or forbidden file; bound what ends up in the log
     # and in the job result shown via the API and the UI

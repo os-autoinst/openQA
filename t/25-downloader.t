@@ -532,6 +532,49 @@ subtest 'Repository download server error 500 and retries' => sub {
     $cache_log = '';
 };
 
+subtest 'Repository download retries network-level failures' => sub {
+    my $repo_dir = $tempdir->child('repo', 'networkfailrepo');
+    my $from = 'http://example.com/repos/networkfail/';
+    my $downloader_mock = Test::MockModule->new('OpenQA::Downloader');
+    $downloader_mock->redefine(which => sub ($cmd) { '/usr/bin/' . $cmd });
+    my $utils_mock = Test::MockModule->new('OpenQA::Utils');
+    $utils_mock->redefine(
+        run_cmd_with_log_return_error => sub ($cmd, %args) {
+            return {
+                status => 0,
+                return_code => 4,
+                exit_status => 4,
+                stdout => '',
+                stderr => 'wget: unable to resolve host address "example.com"'
+            };
+        });
+    like $downloader->download($from, $repo_dir, {is_repo => 1}), qr/unable to resolve host address/,
+      'Network failure reported';
+    like $cache_log, qr/Download error 500, waiting .* seconds for next try \(2 remaining\)/,
+      'Network failure retried as a server error';
+    $cache_log = '';
+};
+
+subtest 'Repository download does not read a status code from unrelated output' => sub {
+    my $repo_dir = $tempdir->child('repo', 'pathnumberrepo');
+    my $from = 'rsync://example.com/repos/pathnumber';
+    my $utils_mock = Test::MockModule->new('OpenQA::Utils');
+    $utils_mock->redefine(
+        run_cmd_with_log_return_error => sub ($cmd, %args) {
+            return {
+                status => 0,
+                return_code => 23,
+                exit_status => 23,
+                stdout => '',
+                stderr => 'rsync: [sender] change_dir "/srv/404/repos" failed: No such file or directory (2)'
+            };
+        });
+    like $downloader->download($from, $repo_dir), qr/No such file or directory/, 'Rsync failure reported';
+    like $cache_log, qr/Download error 500, waiting .* seconds for next try \(2 remaining\)/,
+      'A number in a path is not read as the error code';
+    $cache_log = '';
+};
+
 subtest 'Repository download keeps dotfiles like .treeinfo' => sub {
     my $repo_dir = $tempdir->child('repo', 'dotfilesrepo');
     my $from = 'http://example.com/repos/dotfiles/';
