@@ -62,6 +62,8 @@ sub new ($class, $instance_number = undef, $cli_options = {}) {
     # assign default retry-delay for web UI connection
     $global_settings{RETRY_DELAY} //= 5;
     $global_settings{RETRY_DELAY_IF_WEBUI_BUSY} //= ONE_MINUTE;
+    # Ensure retries span typical short web UI maintenance outages instead of aborting jobs after a few minutes.
+    $global_settings{RETRY_MAX_TIME} //= 30 * ONE_MINUTE;
 
     my $self = $class->SUPER::new(
         global_settings => \%global_settings,
