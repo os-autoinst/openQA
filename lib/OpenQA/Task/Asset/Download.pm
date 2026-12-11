@@ -4,7 +4,7 @@
 package OpenQA::Task::Asset::Download;
 use Mojo::Base 'Mojolicious::Plugin', -signatures;
 use OpenQA::Task::SignalGuard;
-use OpenQA::Utils qw(check_download_url redact_url_credentials);
+use OpenQA::Utils qw(check_download_url is_repo_download redact_url_credentials);
 use OpenQA::Downloader;
 use Mojo::File 'path';
 use Time::Seconds;
@@ -49,7 +49,7 @@ sub _download ($job, $url, $assetpaths, $do_extract) {
     my $ctx = $log->context("[#$job_id]");
     my $log_url = redact_url_credentials($url);
 
-    my $is_repo = path($assetpath)->dirname->basename eq 'repo' || (Mojo::URL->new($url)->scheme // '') eq 'rsync';
+    my $is_repo = is_repo_download($url, $assetpath);
 
     # skip download if the one dest file exists (in case multiple downloads of same ISO are scheduled);
     # repo assets must not be skipped because re-syncing an existing directory is the point

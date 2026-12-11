@@ -136,6 +136,7 @@ our @EXPORT =    ## no critic (Modules::ProhibitAutomaticExportation)
   check_download_passlist
   get_url_short
   create_downloads_list
+  is_repo_download
   create_git_clone_list
   human_readable_size
   locate_asset
@@ -613,6 +614,11 @@ sub create_downloads_list ($job_settings) {
 
 sub _empty_or_relates_to_default_checkout ($dir_job_var) {
     return !(defined $dir_job_var) || (length $dir_job_var == 0) || _relates_to_default_checkout($dir_job_var);
+}
+
+sub is_repo_download ($url, $target) {
+    return 1 if (path($target)->dirname->basename // '') eq 'repo';
+    return (Mojo::URL->new($url)->scheme // '') eq 'rsync';
 }
 
 sub create_git_clone_list ($job_settings, $clones = {}) {

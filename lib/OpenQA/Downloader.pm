@@ -9,7 +9,7 @@ use Mojo::File 'path';
 use Mojo::URL;
 use OpenQA::Constants 'DOWNLOAD_PERMISSION';
 use OpenQA::UserAgent;
-use OpenQA::Utils qw(human_readable_size redact_url_credentials);
+use OpenQA::Utils qw(human_readable_size is_repo_download redact_url_credentials);
 use Time::HiRes 'sleep';
 use Feature::Compat::Try;
 use HTTP::Status qw(:constants);
@@ -29,7 +29,7 @@ sub download ($self, $url, $target, $options = {}) {
     catch ($e) { return "Unable to create temporary directory: $e" }
     local $ENV{MOJO_TMPDIR} = $tmpdir;
 
-    my $is_repo = $options->{is_repo} // ((Mojo::URL->new($url)->scheme // '') eq 'rsync');
+    my $is_repo = $options->{is_repo} // is_repo_download($url, $target);
 
     my $remaining_attempts = $self->attempts;
     my $log = $self->log;
