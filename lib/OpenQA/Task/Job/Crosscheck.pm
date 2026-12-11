@@ -374,11 +374,13 @@ sub _parent ($job, $args) {
     }
 
     # the summary can only aggregate once every batch noted its counts, and the parent it notes into must be kept
-    # alive until then, so it is a parent of the summary as well
+    # alive until then, so it is a parent of the summary as well. A batch that failed must not keep the summary
+    # inactive: Minion runs a dependent only once every parent is finished, so without lax the failed batch would
+    # hold the summary until its ttl, and the enqueue limit of this task counts that inactive summary as a run.
     my $summary = $gru->enqueue(
         TASK_NAME,
         {phase => 'summary', parent_job_id => $job->id, child_ids => \@child_ids},
-        {priority => TASK_PRIORITY, ttl => TASK_TTL, parents => [@child_ids, $job->id]});
+        {priority => TASK_PRIORITY, ttl => TASK_TTL, parents => [@child_ids, $job->id], lax => 1});
     # only a run whose batches are all enqueued counts for the interval, and the status file outlives the job
     _write_cursor(last_run => time);
 
