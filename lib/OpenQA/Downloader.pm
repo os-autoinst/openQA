@@ -92,9 +92,10 @@ sub _download_repo ($self, $url, $target, $options) {
     if ($scheme !~ /^(?:rsync|https?|ftp)$/) {
         return (HTTP_BAD_REQUEST, qq{Unsupported URL scheme "$scheme" for repository download});
     }
-    if ($scheme =~ /^(?:https?|ftp)$/ && !which('wget')) {
+    my $required_tool = $scheme eq 'rsync' ? 'rsync' : 'wget';
+    if (!which($required_tool)) {
         return (HTTP_BAD_REQUEST,
-            q{External command "wget" is not available. Repository download from HTTP/HTTPS/FTP is not supported.});
+            qq{External command "$required_tool" is not available. Repository download from $scheme is not supported.});
     }
 
     my $target_path = path($target);

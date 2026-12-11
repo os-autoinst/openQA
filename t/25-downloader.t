@@ -368,6 +368,18 @@ subtest 'Repository download when wget is missing' => sub {
     $cache_log = '';
 };
 
+subtest 'Repository download when rsync is missing' => sub {
+    my $repo_dir = $tempdir->child('repo', 'missingrsync');
+    my $from = 'rsync://example.com/repos/standard';
+    my $downloader_mock = Test::MockModule->new('OpenQA::Downloader');
+    $downloader_mock->redefine(which => sub ($cmd) { return $cmd eq 'rsync' ? undef : '/usr/bin/' . $cmd });
+
+    like $downloader->download($from, $repo_dir, {is_repo => 1}), qr/External command "rsync" is not available/,
+      'Reported missing rsync error gracefully';
+    unlike $cache_log, qr/waiting .* seconds for next try/, 'Missing rsync is not retried';
+    $cache_log = '';
+};
+
 subtest 'Repository download re-syncs existing repo directory' => sub {
     my $repo_dir = $tempdir->child('repo', 'resyncrepo');
     $repo_dir->make_path->child('stale-file')->spurt('outdated');
