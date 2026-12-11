@@ -10,7 +10,7 @@ use OpenQA::Constants qw(WEBSOCKET_API_VERSION WORKER_SR_API_FAILURE MIN_TIMER M
 use OpenQA::Worker::CommandHandler;
 
 use Mojo::IOLoop;
-use HTTP::Status qw(:constants);
+use HTTP::Status qw(:constants is_client_error);
 # In HTTP-Message < 6.26 HTTP::Status did not have HTTP_TOO_EARLY yet, so we
 # define it here for now until we can drop support for Leap 15.6
 use constant _HTTP_TOO_EARLY => 425;
@@ -136,7 +136,7 @@ sub register ($self) {
         $error_message //= $tx->res->body || $error->{message};
         $error_message = "Failed to register at $webui_host - $error_class: $error_message";
         my $is_webui_busy = _is_webui_busy($error);
-        my $status = (!$is_webui_busy && defined $error_code && $error_code =~ /^4\d\d$/ ? 'disabled' : 'failed');
+        my $status = (!$is_webui_busy && is_client_error($error_code) ? 'disabled' : 'failed');
         $status = 'failed'
           if $error_message
           =~ /timestamp mismatch - check whether clocks on the local host and the web UI host are in sync/;
