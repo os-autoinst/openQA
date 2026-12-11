@@ -203,8 +203,8 @@ sub _download_repo ($self, $url, $target, $options) {
     elsif ($scheme eq 'rsync' && ($res->{return_code} // 0) !~ /^(?:10|11|12|30|35)$/) { $code = HTTP_BAD_REQUEST }
     else { $code = HTTP_INTERNAL_SERVER_ERROR }
     my $error_detail = $res->{stderr} || ($res->{return_code} ? "exit code $res->{return_code}" : 'unknown error');
-    # wget/rsync print one diagnostic per missing or forbidden file; bound what ends up in the log
-    # and in the job result shown via the API and the UI
+    # wget/rsync print one diagnostic per missing or forbidden file; bound what ends up in the job
+    # result shown via the API and the UI (run_cmd_with_log_return_error already logged all of stderr)
     my $max_error_detail_length = 2000;
     if (length $error_detail > $max_error_detail_length) {
         $error_detail = qq{[error output truncated, showing only the last $max_error_detail_length characters]\n}
