@@ -201,6 +201,17 @@ subtest 'load_needle_validation_config from instance configuration' => sub {
       'Drop empty entries from the rule list of the instance configuration';
 };
 
+subtest 'load_needle_validation_config normalises invalid settings' => sub {
+    is_deeply load_needle_validation_config('/nonexistent',
+        {validation => 'off', validation_rules => 'timestamp,bogus'}),
+      {validation => 'disabled', validation_rules => ['timestamp']},
+      'Fall back to disabled and drop the unknown rule for an unknown mode and rule name';
+
+    is_deeply load_needle_validation_config('/nonexistent', {validation => 'Block'}),
+      {validation => 'disabled', validation_rules => ['timestamp', 'workaround_bugref', 'single_click_area']},
+      'Treat a mode with wrong case as invalid';
+};
+
 subtest 'load_needle_validation_config only reads the configuration of its own repository' => sub {
     my $instance_config = {validation => 'disabled', validation_rules => ['timestamp']};
 

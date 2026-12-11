@@ -1177,6 +1177,18 @@ The supported rules are:
   `%BUGREFS` in `lib/OpenQA/Utils.pm`).
 - `single_click_area`: Restricts needles to at most one area with `type=click`.
 
+An unknown `validation` value or an unknown rule name is logged and ignored: the
+mode falls back to `disabled` and unknown rules are dropped, so a typo does not
+silently change the behaviour.
+
+The `workaround_bugref` rule checks the filename for every `workaround` property,
+including the object form written by the editor
+(`{"name": "workaround", "value": ...}`). This is stricter than
+`os-autoinst-needles-tests/test.py`, which only inspects the legacy string form.
+
+In `warn` mode violations are logged and shown in the editor, and the save is
+still performed.
+
 #### Needle repository specific rules
 
 Instead of using the global ruleset, individual needle repositories can

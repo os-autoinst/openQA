@@ -32,22 +32,43 @@ sub load_needle_validation_config ($needledir, $instance_config) {
         validation_rules =>
           _rule_list($instance_config->{validation_rules} // 'timestamp,workaround_bugref,single_click_area'),
     };
-    return $config unless defined $needledir && -d $needledir;
+    _merge_repo_config($config, $needledir);
+    return _finalize_config($config);
+}
+
+sub _merge_repo_config ($config, $needledir) {
+    return unless defined $needledir && -d $needledir;
     my $real_needledir = realpath $needledir;
-    return $config unless defined $real_needledir;
+    return unless defined $real_needledir;
     my $real_yaml_path = realpath "$real_needledir/.openqa-needle-validation.yaml";
-    return $config unless defined $real_yaml_path && -f $real_yaml_path;
-    return $config unless dirname($real_yaml_path) eq $real_needledir;
+    return unless defined $real_yaml_path && -f $real_yaml_path;
+    return unless dirname($real_yaml_path) eq $real_needledir;
     my $repo_config;
     try { $repo_config = load_yaml 'file', $real_yaml_path }
     catch ($e) {
         log_warning "Failed to load repo needle validation config from $real_yaml_path: $e";
-        return $config;
+        return;
     }
-    return $config unless ref $repo_config eq 'HASH';
+    return unless ref $repo_config eq 'HASH';
     $config->{validation} = $repo_config->{validation} if defined $repo_config->{validation};
     $config->{validation_rules} = _rule_list($repo_config->{validation_rules})
       if defined $repo_config->{validation_rules};
+}
+
+sub _finalize_config ($config) {
+    my $mode = $config->{validation};
+    if (!defined $mode || $mode !~ /^(?:disabled|warn|block)$/) {
+        my $shown = defined $mode ? $mode : '';
+        log_warning "Invalid needle validation mode '$shown', falling back to 'disabled'";
+        $config->{validation} = 'disabled';
+    }
+    my (@rules, @unknown);
+    for my $rule (@{$config->{validation_rules}}) {
+        if ($SUPPORTED_RULES{$rule}) { push @rules, $rule }
+        else { push @unknown, $rule }
+    }
+    log_warning "Ignoring unknown needle validation rule(s): @unknown" if @unknown;
+    $config->{validation_rules} = \@rules;
     return $config;
 }
 
