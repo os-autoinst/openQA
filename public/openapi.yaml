@@ -149,3 +149,33 @@ paths:
             type: integer
             enum: [0, 1]
       responses: {}
+
+  /users:
+    get:
+      security: [ {apiKey: [admin]}, {BearerAuth: [admin]}, {BasicAuth: [admin]}, {CsrfAuth: [admin]} ]
+      description: >
+        List users. Accepts optional pagination parameters `limit` and
+        `offset`, and optional `deleted` query parameter to filter by active
+        or deleted users.
+      tags: [users]
+      x-mojo-name: apiv1_delete_user
+      x-mojo-to: user#list
+      parameters:
+        - name: limit
+          description: Limit
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+        - name: offset
+          description: Offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+        - in: query
+          name: deleted
+          schema:
+            type: integer
+            enum: [0, 1]
+      responses: {}
