@@ -102,23 +102,29 @@ sub _is_stale ($dir) {
 
 sub _add_sample ($samples, $path) { push @$samples, $path if @$samples < MAX_SAMPLES }
 
-# a group can hold more jobs with expired results than fit into memory, so the rows are read page by page
-sub _each_result_job ($jobs, $page_size, $check) {
+# a group can hold more jobs with expired results than fit into memory, so the rows are read page by page, and a
+# cleanup that starts after the batch checked the guard removes directories and records the rows as cleaned after the
+# page was read, so the page boundary is where the batch gives up. A batch that gives up is retried from scratch, so
+# the counts of the pages it already read are recomputed rather than doubled.
+sub _each_result_job ($jobs, $page_size, $cleanup_running, $check) {
     my $last_id = 0;
     while (1) {
+        return 0 if $cleanup_running->();
         my @page = $jobs->search({id => {'>' => $last_id}}, {order_by => 'id', rows => $page_size})->all;
         last unless @page;
         $check->($_) for @page;
         $last_id = $page[-1]->id;
     }
+    return 1;
 }
 
 # jobs whose results are recorded as cleaned must not have a directory anymore
-sub _count_cleaned_with_dir ($group, $counts, $samples, $page_size) {
-    return undef unless my $jobs = $group->find_jobs_with_cleaned_results;
-    _each_result_job(
+sub _count_cleaned_with_dir ($group, $counts, $samples, $page_size, $cleanup_running) {
+    return 1 unless my $jobs = $group->find_jobs_with_cleaned_results;
+    return _each_result_job(
         $jobs,
         $page_size,
+        $cleanup_running,
         sub ($openqa_job) {
             $counts->{checked_jobs} += 1;
             return unless my $dir = $openqa_job->result_dir;
@@ -130,11 +136,12 @@ sub _count_cleaned_with_dir ($group, $counts, $samples, $page_size) {
 }
 
 # jobs whose results are recorded as present must have a directory
-sub _count_results_without_dir ($group, $counts, $samples, $page_size) {
-    return undef unless my $jobs = $group->find_jobs_with_present_results;
-    _each_result_job(
+sub _count_results_without_dir ($group, $counts, $samples, $page_size, $cleanup_running) {
+    return 1 unless my $jobs = $group->find_jobs_with_present_results;
+    return _each_result_job(
         $jobs,
         $page_size,
+        $cleanup_running,
         sub ($openqa_job) {
             $counts->{checked_jobs} += 1;
             my $dir = $openqa_job->result_dir;
@@ -160,13 +167,15 @@ sub _groups ($job, $args) {
       // DEFAULT_JOBS_PAGE_SIZE;
     my %counts = (checked_jobs => 0, cleaned_with_dir => 0, results_without_dir => 0, groups_checked => 0);
     my @samples;
+    my $cleanup_running = sub { $job->app->minion->is_locked(CLEANUP_GUARD) };
     for my $group_id (@$group_ids) {
         # a group can be deleted between the parent job and the batch, and NO_GROUP_ID stands for the homeless jobs
         my $group = $group_id ? $groups->find($group_id) : $groups->new({});
         next unless $group;
         $counts{groups_checked} += 1;
-        _count_cleaned_with_dir($group, \%counts, \@samples, $page_size);
-        _count_results_without_dir($group, \%counts, \@samples, $page_size);
+        my $pages_read = _count_cleaned_with_dir($group, \%counts, \@samples, $page_size, $cleanup_running)
+          && _count_results_without_dir($group, \%counts, \@samples, $page_size, $cleanup_running);
+        return $job->retry({delay => ONE_MINUTE}) unless $pages_read;
     }
 
     $counts{samples} = \@samples;
@@ -197,6 +206,9 @@ sub _prefixes ($job, $args) {
     my $ensure_task_retry_on_termination_signal_guard = OpenQA::Task::SignalGuard->new($job);
     return $job->retry({delay => ONE_MINUTE})
       unless my $crosscheck_guard = $job->app->minion->guard(GUARD_NAME, ONE_DAY);
+    # a running cleanup deletes a row before its directory and records a job as archived before it removes the source
+    # tree, so a sample of the trees lists leftovers that are just on their way out
+    return $job->retry({delay => ONE_MINUTE}) if $job->app->minion->is_locked(CLEANUP_GUARD);
 
     my $page_size = $args->{jobs_page_size} // $job->app->config->{misc_limits}->{crosscheck_jobs_page_size}
       // DEFAULT_JOBS_PAGE_SIZE;
