@@ -6,6 +6,7 @@ package OpenQA::Schema::ResultSet::JobTemplates;
 
 use Mojo::Base 'DBIx::Class::ResultSet', -signatures;
 use OpenQA::JobSettings::Lifecycle qw(validate_settings_for_submission);
+use OpenQA::App;
 
 use constant EMPTY_TESTSUITE_NAME => '-';
 use constant EMPTY_TESTSUITE_DESCRIPTION =>
