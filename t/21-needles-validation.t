@@ -52,6 +52,19 @@ subtest 'validate_needle_name with timestamp rule' => sub {
       'Accept larger indexes matching python test.py behavior';
 };
 
+subtest 'validate_needle_name with name_whitespace rule' => sub {
+    my $rules = ['name_whitespace'];
+
+    is_deeply validate_needle_name('needle-20260813', {}, $rules), [], 'Accept a name without surrounding whitespace';
+    is_deeply validate_needle_name('needle with spaces-20260813', {}, $rules), [], 'Accept interior whitespace';
+
+    is_deeply validate_needle_name('grub-menu-sles16-highlighted-systemd-20261211 ', {}, $rules),
+      ["Needle 'grub-menu-sles16-highlighted-systemd-20261211 ' has leading or trailing whitespace!"],
+      'Reject the needle name from #211626 with its trailing space';
+
+    is scalar(@{validate_needle_name(' needle-20260813', {}, $rules)}), 1, 'Reject a leading space';
+};
+
 subtest 'validate_needle_name with workaround_bugref rule' => sub {
     my $rules = ['workaround_bugref'];
 
@@ -120,7 +133,7 @@ subtest 'validate_needle_name with single_click_area rule' => sub {
 };
 
 subtest 'validate_needle_name with input it must not die on' => sub {
-    my $rules = ['timestamp', 'workaround_bugref', 'single_click_area'];
+    my $rules = ['timestamp', 'name_whitespace', 'workaround_bugref', 'single_click_area'];
 
     is_deeply validate_needle_name('needle-20260813', [], $rules), [],
       'Skip all rules for a JSON payload that is no object';
@@ -189,7 +202,10 @@ YAML
 
 subtest 'load_needle_validation_config from instance configuration' => sub {
     is_deeply load_needle_validation_config('/nonexistent', {}),
-      {validation => 'disabled', validation_rules => ['timestamp', 'workaround_bugref', 'single_click_area']},
+      {
+        validation => 'disabled',
+        validation_rules => ['timestamp', 'name_whitespace', 'workaround_bugref', 'single_click_area']
+      },
       'Fall back to the default rule list when the instance configures nothing';
 
     is_deeply load_needle_validation_config('/nonexistent', {validation_rules => 'timestamp, workaround_bugref'}),
@@ -208,7 +224,10 @@ subtest 'load_needle_validation_config normalises invalid settings' => sub {
       'Fall back to disabled and drop the unknown rule for an unknown mode and rule name';
 
     is_deeply load_needle_validation_config('/nonexistent', {validation => 'Block'}),
-      {validation => 'disabled', validation_rules => ['timestamp', 'workaround_bugref', 'single_click_area']},
+      {
+        validation => 'disabled',
+        validation_rules => ['timestamp', 'name_whitespace', 'workaround_bugref', 'single_click_area']
+      },
       'Treat a mode with wrong case as invalid';
 };
 

@@ -181,7 +181,7 @@ sub default_config () {
         },
         needles => {
             validation => 'disabled',
-            validation_rules => 'timestamp,workaround_bugref,single_click_area',
+            validation_rules => 'timestamp,name_whitespace,workaround_bugref,single_click_area',
         },
         scheduler => {
             max_job_scheduled_time => 7,

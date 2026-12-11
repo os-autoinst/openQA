@@ -1165,13 +1165,15 @@ To enable needle validation globally, configure the `[needles]` section in your
 # Mode can be "disabled" (default), "warn" (only displays warnings on save), or "block" (prevents saving on rule violations)
 validation = block
 # Comma-separated list of validation rules to enable
-validation_rules = timestamp,workaround_bugref,single_click_area
+validation_rules = timestamp,name_whitespace,workaround_bugref,single_click_area
 ```
 
 The supported rules are:
 
 - `timestamp`: Verifies that the needle name ends with a valid timestamp suffix
   (`-YYYYMMDD` or `-YYYYMMDD_n`, where year ≥ 2013).
+- `name_whitespace`: Rejects names that start or end with whitespace, which the
+  `timestamp` rule would otherwise report as a broken timestamp suffix.
 - `workaround_bugref`: Checks that workaround needles contain a valid bug
   tracker reference in their filename (matching any trackers configured under
   `%BUGREFS` in `lib/OpenQA/Utils.pm`).

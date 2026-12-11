@@ -16,6 +16,7 @@ our @EXPORT_OK = qw(validate_needle_name load_needle_validation_config);
 
 my %SUPPORTED_RULES = (
     timestamp => \&_rule_timestamp,
+    name_whitespace => \&_rule_name_whitespace,
     workaround_bugref => \&_rule_workaround_bugref,
     single_click_area => \&_rule_single_click_area,
 );
@@ -29,8 +30,9 @@ sub _rule_list ($value) {
 sub load_needle_validation_config ($needledir, $instance_config) {
     my $config = {
         validation => $instance_config->{validation} // 'disabled',
-        validation_rules =>
-          _rule_list($instance_config->{validation_rules} // 'timestamp,workaround_bugref,single_click_area'),
+        validation_rules => _rule_list(
+            $instance_config->{validation_rules} // 'timestamp,name_whitespace,workaround_bugref,single_click_area'
+        ),
     };
     _merge_repo_config($config, $needledir);
     return _finalize_config($config);
@@ -92,6 +94,11 @@ sub _rule_timestamp ($needle, $json) {
 "Needle '$needle' has missing or invalid timestamp suffix (valid suffixes: -YYYYMMDD or -YYYYMMDD_n with n=0…99) at the end!";
     }
     return undef;
+}
+
+sub _rule_name_whitespace ($needle, $json) {
+    return undef unless $needle =~ /(?:^\s|\s$)/;
+    return "Needle '$needle' has leading or trailing whitespace!";
 }
 
 sub _rule_workaround_bugref ($needle, $json) {
