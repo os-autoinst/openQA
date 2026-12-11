@@ -1703,8 +1703,9 @@ For example `ISO_1_URL=http://trusted.com/foo.iso` would, if `trusted.com` is se
 Similarly, repository assets can be specified via `REPO_1_URL=http://trusted.com/repos/standard/`
 or `REPO_1_URL=rsync://trusted.com/repos/standard/` which will download or sync the repository
 into `/var/lib/openqa/share/factory/repo/standard` (using `wget` for HTTP/HTTPS/FTP or `rsync` for
-`rsync://` URLs) and set `REPO_1=standard`. An existing repository is re-synced on every scheduled
-job; a failed sync keeps the previous copy in place and fails the job. Credentials in the URL (e.g.
+`rsync://` URLs) and set `REPO_1=standard`. An existing repository outside `fixed` is re-synced on
+every scheduled job; a failed or empty sync keeps the previous copy in place, and only an
+unreachable remote fails the job. Credentials in the URL (e.g.
 `https://user:pass@host/...`) are used for the download and stripped from openQA's log output, but
 the URL is a job setting, so it still reaches the job settings tab, the jobs API, `vars.json` and
 the download job arguments unredacted.
