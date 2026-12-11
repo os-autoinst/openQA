@@ -26,8 +26,10 @@ function setupHostPreviousJobs() {
 }
 
 function setupWorkerNeedles() {
-  const table = $('#previous_jobs').DataTable({
-    ajax: $('#previous_jobs').data('ajax-url'),
+  const previousJobsEl = document.getElementById('previous_jobs');
+  if (!previousJobsEl) return;
+  const table = new DataTable('#previous_jobs', {
+    ajax: previousJobsEl.dataset.ajaxUrl,
     deferRender: true,
     columns: [{data: 'name'}, {data: 'result_stats'}, {data: 'finished'}],
     processing: true,
@@ -44,7 +46,8 @@ function setupWorkerNeedles() {
     ]
   });
   table.on('draw.dt', setupTestButtons);
-  $('#previous_jobs_filter').hide();
+  const filter = document.getElementById('previous_jobs_filter');
+  if (filter) filter.style.display = 'none';
 }
 
 // a reserved worker running a job is labelled "Working (Reserved)" and matches both filters on purpose
@@ -56,28 +59,46 @@ function filterWorkerStatus(column, status) {
 }
 
 function loadWorkerTable() {
-  const table = $('#workers').DataTable({
+  const table = new DataTable('#workers', {
     initComplete: function () {
       this.api()
         .columns()
         .every(function () {
           const column = this;
-          if ($(this.header()).text().trim() !== 'Status') return;
-          const options = WORKER_STATUS_FILTERS.map(s => `<option value="${s}">${s}</option>`).join('');
-          $(`<select id="workers_online"><option value="">All</option>${options}</select>`)
-            .appendTo($(column.header()).empty())
-            .on('change', function () {
-              filterWorkerStatus(column, $(this).val());
-            })
-            .val(DEFAULT_WORKER_STATUS_FILTER);
+          const colheader = this.header();
+          const title = colheader.textContent.trim();
+          if (title !== 'Status') return;
+
+          colheader.innerHTML = '';
+          const select = document.createElement('select');
+          select.id = 'workers_online';
+          const allOption = document.createElement('option');
+          allOption.value = '';
+          allOption.textContent = 'All';
+          select.appendChild(allOption);
+          colheader.appendChild(select);
+
+          select.addEventListener('change', function () {
+            filterWorkerStatus(column, this.value);
+          });
+
+          WORKER_STATUS_FILTERS.forEach(val => {
+            const opt = document.createElement('option');
+            opt.value = val;
+            opt.textContent = val;
+            select.appendChild(opt);
+          });
+          select.value = DEFAULT_WORKER_STATUS_FILTER;
           filterWorkerStatus(column, DEFAULT_WORKER_STATUS_FILTER);
         });
     }
   });
 
   // prevent sorting when worker status selection clicked
-  $('#workers_online').on('click', function (event) {
-    event.stopPropagation();
+  document.addEventListener('click', function (event) {
+    if (event.target.id === 'workers_online') {
+      event.stopPropagation();
+    }
   });
 
   setupTablePersistence(table, {
@@ -203,11 +224,13 @@ function releaseHost(host) {
 
 function deleteWorker(deleteBtn) {
   requestWorkerChange(
-    $(deleteBtn).attr('post_delete_url'),
+    deleteBtn.getAttribute('post_delete_url'),
     {method: 'DELETE'},
     "The worker couldn't be deleted: ",
     response => {
-      $('#workers').DataTable().row($(deleteBtn).parents('tr')).remove().draw();
+      const table = new DataTable('#workers');
+      const tr = deleteBtn.closest('tr');
+      if (tr) table.row(tr).remove().draw();
       addFlash('info', response.message);
     }
   );
