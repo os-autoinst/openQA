@@ -63,6 +63,14 @@ sub _remove_tree ($self, $path) {
     catch ($e) { $log->warn("Unable to remove $path: $e") }    # uncoverable statement
 }
 
+# the process start time tells a live worker apart from an unrelated process that reused its PID
+sub _process_start_time ($self, $pid) {
+    my $content;
+    try { $content = path("/proc/$pid/stat")->slurp }
+    catch ($e) { return undef }
+    return (split ' ', substr $content, (rindex $content, ')') + 1)[19];
+}
+
 sub _download_repo ($self, $url, $target, $options) {
     my $log = $self->log;
     my $name = path($target)->basename;
@@ -76,8 +84,8 @@ sub _download_repo ($self, $url, $target, $options) {
     # keeping the directories of concurrent downloads alive
     my $tmpdir = path($self->tmpdir);
     for my $stale ($tmpdir->list({dir => 1, hidden => 1})->each) {
-        next unless $stale->basename =~ /^\.credentials_(\d+)_\d+$/;
-        next if -e "/proc/$1";
+        next unless $stale->basename =~ /^\.credentials_(\d+)_(\d+)_\d+$/;
+        next if ($self->_process_start_time($1) // '') eq $2;
         $self->_remove_tree($stale);
     }
     # report configuration errors with a non-retryable code so download() does not retry them
@@ -102,7 +110,8 @@ sub _download_repo ($self, $url, $target, $options) {
     my ($credentials_dir, $credentials_file, $res);
     try {
         if (defined $password && length $password) {
-            $credentials_dir = path($self->tmpdir, ".credentials_${$}_" . int rand 1_000_000);
+            $credentials_dir
+              = path($self->tmpdir, join '_', ".credentials_$$", $self->_process_start_time($$), int rand 1_000_000);
             $credentials_dir->make_path({mode => 0700});
             $credentials_file = $credentials_dir->child($scheme eq 'rsync' ? 'password' : '.netrc');
             $credentials_file->spew(

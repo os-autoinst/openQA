@@ -318,10 +318,15 @@ subtest 'Repository download removes credentials when the command runner dies' =
 
 subtest 'Repository download sweeps credentials directories left behind by dead worker processes' => sub {
     my $repo_dir = $tempdir->child('repo', 'stalecredrepo');
-    my $stale_dir = $mojo_tmpdir->child('.credentials_999999999_1');
+    my $content = path("/proc/$$/stat")->slurp;
+    my $own_start_time = (split ' ', substr $content, (rindex $content, ')') + 1)[19];
+    my $stale_dir = $mojo_tmpdir->child('.credentials_999999999_1_1');
     $stale_dir->make_path({mode => 0700})->child('.netrc')->spurt("machine example.com login user password stale\n");
-    my $live_dir = $mojo_tmpdir->child(".credentials_${$}_1");
+    my $live_dir = $mojo_tmpdir->child(".credentials_${$}_${own_start_time}_1");
     $live_dir->make_path({mode => 0700})->child('.netrc')->spurt("machine example.com login user password live\n");
+    my $reused_pid_dir = $mojo_tmpdir->child(".credentials_${$}_0_1");
+    $reused_pid_dir->make_path({mode => 0700})->child('.netrc')
+      ->spurt("machine example.com login user password reused\n");
     my $unparsed_dir = $mojo_tmpdir->child('.credentials_notapid');
     $unparsed_dir->make_path;
     my $from = 'http://example.com/repos/stale/';
@@ -336,6 +341,7 @@ subtest 'Repository download sweeps credentials directories left behind by dead 
         });
     is $downloader->download($from, $repo_dir, {is_repo => 1}), undef, 'Download succeeds';
     ok !-e $stale_dir, 'Credentials directory of a dead worker process removed';
+    ok !-e $reused_pid_dir, 'Credentials directory of a reused PID removed';
     ok -e $live_dir, 'Credentials directory of a living process kept';
     ok -e $unparsed_dir, 'Directory not matching the credentials pattern kept';
     $live_dir->remove_tree;
