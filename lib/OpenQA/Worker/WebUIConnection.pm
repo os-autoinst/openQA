@@ -11,11 +11,14 @@ use OpenQA::Worker::CommandHandler;
 
 use Mojo::IOLoop;
 use HTTP::Status qw(:constants);
+use Time::Seconds qw(ONE_MINUTE);
 # In HTTP-Message < 6.26 HTTP::Status did not have HTTP_TOO_EARLY yet, so we
 # define it here for now until we can drop support for Leap 15.6
 use constant _HTTP_TOO_EARLY => 425;
 
 use constant DEFAULT_OPENQA_WORKER_CONNECT_RETRIES => 60;
+use constant DEFAULT_OPENQA_WORKER_RETRY_TIME => 30 * ONE_MINUTE;
+use constant RETRY_DELAY_JITTER => 0.2;
 use constant MAX_WEBSOCKET_SIZE => 1024 * 1024 * 10;
 use constant EPHEMERAL_RECHECK_INTERVAL => $ENV{OPENQA_WORKER_EPHEMERAL_RECHECK_INTERVAL} // 10;
 
@@ -256,7 +259,10 @@ sub _retry_delay ($self, $is_webui_busy, $tx = undef) {
     my $settings = $self->worker->settings;
     my $host_specific_settings = $settings->webui_host_specific_settings->{$self->webui_host} // {};
     my $retry_after_delay = $self->ua->evaluate_retry_after($tx);
-    return $retry_after_delay // $host_specific_settings->{$key} // $settings->global_settings->{$key};
+    return $retry_after_delay if defined $retry_after_delay;
+    my $delay = $host_specific_settings->{$key} // $settings->global_settings->{$key};
+    # Only shorten the configured delay so the configured upper bound is still respected.
+    return $delay * (1 - rand RETRY_DELAY_JITTER);
 }
 
 sub evaluate_error ($self, $tx, $remaining_tries) {
@@ -277,12 +283,15 @@ sub evaluate_error ($self, $tx, $remaining_tries) {
             $$remaining_tries = 0;
         }
         else {
-            $is_webui_busy = $BUSY_ERROR_CODES{$error_code};
+            # A database restart or an overloaded web UI yields arbitrary 5xx responses, not only the explicit
+            # "busy" codes, so treat all of them as such to avoid giving up while a maintenance outage is ongoing.
+            $is_webui_busy = $BUSY_ERROR_CODES{$error_code} || $error_code >= HTTP_INTERNAL_SERVER_ERROR;
         }
     }
     else {
         $msg = "Connection error: $msg";
-        $is_webui_busy = 1 if $error->{message} =~ qr/timeout/i;
+        # The web UI is likely restarting or unreachable, so back off like when it is busy.
+        $is_webui_busy = 1;
     }
     $retry_delay = $self->_retry_delay($is_webui_busy, $tx) if $$remaining_tries > 0;
     return ($msg, $retry_delay);
@@ -291,6 +300,14 @@ sub evaluate_error ($self, $tx, $remaining_tries) {
 sub configured_retries ($self) {
     $ENV{OPENQA_WORKER_CONNECT_RETRIES} // $self->worker->settings->global_settings->{RETRIES}
       // DEFAULT_OPENQA_WORKER_CONNECT_RETRIES;
+}
+
+# The number of attempts alone is not a reliable bound because the actual delay depends on the error, so additionally
+# limit the overall time spent on retries. This ensures a worker survives a web UI maintenance outage which is shorter
+# than the web UI's own worker timeout instead of aborting jobs prematurely.
+sub configured_retry_time ($self) {
+    $ENV{OPENQA_WORKER_RETRY_MAX_TIME} // $self->worker->settings->global_settings->{RETRY_MAX_TIME}
+      // DEFAULT_OPENQA_WORKER_RETRY_TIME;
 }
 
 # sends a command to the web UI via its REST API
@@ -302,6 +319,7 @@ sub send ($self, $method, $path, %args) {
     my $json_data = $args{json};
     my $callback = $args{callback} // sub { };
     my $tries = $args{tries} // $self->configured_retries;
+    my $deadline = time + ($args{max_time} // $self->configured_retry_time);
 
     # if set ignore errors completely and don't retry
     my $ignore_errors = $args{ignore_errors} // 0;
@@ -339,13 +357,22 @@ sub send ($self, $method, $path, %args) {
         my ($ua, $tx, $tries) = @_;
 
         # check for errors
+        my $json = $tx->res ? $tx->res->json : undef;
         my ($error_msg, $retry_delay) = $self->evaluate_error($tx, \$tries);
-        return $callback->($tx->res->json) if !$error_msg && $tx->res->json;
+        return $callback->($json) if !$error_msg && $json;
         return $callback->() if $ignore_errors;
+        if (!$error_msg) {
+            # Without valid JSON the response cannot be processed. Count this as a failure so we do not retry forever.
+            $error_msg = 'Response does not contain valid JSON';
+            $tries--;
+            $retry_delay = $self->_retry_delay(1, $tx);
+        }
         log_error(qq{REST-API error ($method "$ua_url"): $error_msg (remaining tries: $tries)});
+        my $out_of_time = time >= $deadline;
+        log_error(qq{REST-API retry time exceeded for $method "$ua_url"}) if $out_of_time;
 
         # handle critical error when no more attempts remain
-        if ($tries <= 0 && !$non_critical) {
+        if (($tries <= 0 || $out_of_time) && !$non_critical) {
             # abort the current job, we're in trouble - but keep running to grab the next
             my $worker = $self->worker;
             $self->{_last_error} = $error_msg;
@@ -358,7 +385,7 @@ sub send ($self, $method, $path, %args) {
         }
 
         # handle non-critical error when no more attempts remain
-        if ($tries <= 0) {
+        if ($tries <= 0 || $out_of_time) {
             # uncoverable subroutine
             # we reach here in full stack tests which produce flaky results
             # https://progress.opensuse.org/issues/55364

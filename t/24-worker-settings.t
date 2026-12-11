@@ -31,6 +31,7 @@ my @common_settings = (
     LOG_DIR => 'log/dir',
     RETRY_DELAY => 5,
     RETRY_DELAY_IF_WEBUI_BUSY => 60,
+    RETRY_MAX_TIME => 1800,
 );
 
 is_deeply $settings->global_settings, {@common_settings, TERMINATE_AFTER_JOBS_DONE => 1},

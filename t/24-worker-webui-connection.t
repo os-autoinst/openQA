@@ -229,9 +229,15 @@ subtest 'retry behavior' => sub {
         has res => undef;
     }
 
+    package Test::FakeResponse {
+        use Mojo::Base -base;
+        has json => undef;
+    }
+
     package Test::FakeUserAgent {
         use Mojo::Base -base;
         has fake_error => undef;
+        has fake_res => undef;
         has start_count => 0;
 
         sub build_tx {
@@ -242,6 +248,7 @@ subtest 'retry behavior' => sub {
         sub start {
             my ($self, $tx, $callback) = @_;
             $tx->error($self->fake_error);
+            $tx->res($self->fake_res);
             $self->start_count($self->start_count + 1);
             $callback->($self, $tx);
         }
@@ -314,18 +321,54 @@ qr/$code response: some timeout \(remaining tries: 2\).*$code response: some tim
         }
     };
 
-    subtest 'retry after unknown API error' => sub {
+    subtest 'retry after 5xx response' => sub {
         $callback_invoked = $retry_delay_invoked = 0;
         $fake_ua->start_count(0);
         $fake_error->{message} = 'some error';
         $fake_error->{code} = 500;
-        $web_ui_supposed_to_be_considered_busy = undef;
+        $web_ui_supposed_to_be_considered_busy = 1;
         send_once(\@send_args,
             qr/500 response: some error \(remaining tries: 1\).*500 response: some error \(remaining tries: 0\)/s,
             undef, tries => 2);
         is $fake_ua->start_count, 2, 'tried 2 times';
         is $callback_invoked, 1, 'callback invoked exactly one time';
         is $retry_delay_invoked, 1, 'retry delay queried';
+    };
+
+    subtest 'retry after connection error' => sub {
+        $callback_invoked = $retry_delay_invoked = 0;
+        $fake_ua->start_count(0);
+        delete $fake_error->{code};
+        $fake_error->{message} = 'Connection refused';
+        $web_ui_supposed_to_be_considered_busy = 1;
+        send_once(\@send_args,
+qr/Connection error: Connection refused \(remaining tries: 2\).*Connection error: Connection refused \(remaining tries: 1\).*Connection error: Connection refused \(remaining tries: 0\)/s
+        );
+        is $fake_ua->start_count, 3, 'tried 3 times';
+        is $callback_invoked, 1, 'callback invoked exactly one time';
+    };
+
+    subtest 'give up after maximum retry time' => sub {
+        $callback_invoked = $retry_delay_invoked = 0;
+        $fake_ua->start_count(0);
+        $fake_error->{code} = 500;
+        $fake_error->{message} = 'some error';
+        send_once(\@send_args, qr/REST-API retry time exceeded/, undef, tries => 3, max_time => 0);
+        is $fake_ua->start_count, 1, 'tried only once';
+        is $callback_invoked, 1, 'callback invoked exactly one time';
+    };
+
+    subtest 'retry without consuming attempts on missing JSON' => sub {
+        $callback_invoked = $retry_delay_invoked = 0;
+        $fake_ua->start_count(0);
+        $fake_ua->fake_error(undef)->fake_res(Test::FakeResponse->new);
+        send_once(\@send_args,
+qr/Response does not contain valid JSON \(remaining tries: 2\).*Response does not contain valid JSON \(remaining tries: 1\).*Response does not contain valid JSON \(remaining tries: 0\)/s
+        );
+        is $fake_ua->start_count, 3, 'tried 3 times';
+        is $callback_invoked, 1, 'callback invoked exactly one time';
+        $fake_ua->fake_res(undef);
+        $fake_ua->fake_error($fake_error);
     };
 
     subtest 'no retry after 4XX (with exceptions)' => sub {
@@ -369,15 +412,28 @@ qr/$code response: some timeout \(remaining tries: 2\).*$code response: some tim
 };
 
 subtest 'retry delay configurable' => sub {
-    is $client->_retry_delay(0), 10, 'default delay used from global settings';
-    is $client->_retry_delay(1), 90, '"busy" delay used from global settings';
+    my $check_delay = sub ($is_webui_busy, $expected) {
+        my $delay = $client->_retry_delay($is_webui_busy);
+        cmp_ok $delay, '>', $expected * 0.8, 'delay is shortened by jitter but not below the lower bound';
+        cmp_ok $delay, '<=', $expected, 'configured delay is an upper bound';
+    };
+    $check_delay->(0, 10);
+    $check_delay->(1, 90);
+
+    my $tx_with_retry_after = Mojo::Transaction::HTTP->new;
+    $tx_with_retry_after->res->headers->header('Retry-After' => 42);
+    is $client->_retry_delay(0, $tx_with_retry_after), 42, 'Retry-After header is used without jitter';
 
     $client->worker->settings->webui_host_specific_settings->{$client->webui_host} = {
         RETRY_DELAY => 30,
         RETRY_DELAY_IF_WEBUI_BUSY => 120,
     };
-    is $client->_retry_delay(0), 30, 'default delay used from host-specific settings';
-    is $client->_retry_delay(1), 120, '"busy" delay used from host-sepcific settings';
+    $check_delay->(0, 30);
+    $check_delay->(1, 120);
+
+    is $client->configured_retry_time, 1800, 'default maximum retry time used';
+    local $ENV{OPENQA_WORKER_RETRY_MAX_TIME} = 60;
+    is $client->configured_retry_time, 60, 'maximum retry time can be overridden via environment variable';
 };
 
 subtest 'send status' => sub {
