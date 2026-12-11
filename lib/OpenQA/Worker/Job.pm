@@ -590,18 +590,16 @@ sub _stop_step_5_2_upload ($self, $reason, $callback) {
     }
 
     if ($reason eq WORKER_SR_API_FAILURE) {
-        # give the API one last try to incomplete the job at least
-        # note: Setting 'ignore_errors' here is important. Otherwise we would endlessly repeat
-        #       that API call.
+        # Give the API a fair chance to incomplete the job at least. The upload timeouts must not interfere with these
+        # retries, otherwise the job would be finalized as timeout while the web UI is still unreachable.
+        $self->_remove_timer([qw(_upload_timeout_timer _upload_inactivity_timer)]);
         return $self->_set_job_done(
             $reason,
             {result => OpenQA::Jobs::Constants::INCOMPLETE},
-            sub {
+            sub ($response = {}) {
                 return undef if $self->_is_upload_timeout;    # _terminate_upload_due_to_timeout will finalize
-
-                # try to replenish registration (maybe the error is caused by wrong registration)
                 $self->client->register;
-                $callback->();
+                $self->_set_stopped_status($reason, $response);
             });
     }
 
@@ -726,20 +724,19 @@ sub _set_job_done ($self, $reason, $params, $callback) {
         post => "jobs/$job_id/set_done",
         params => $params,
         non_critical => 1,
-        ignore_errors => 1,
         callback => $callback,
     );
 }
 
+sub _set_stopped_status ($self, $reason, $response = {}) {
+    my $result = $response->{result};
+    my $ok = defined $result && grep { $result eq $_ } OK_RESULTS;
+    $self->_set_status(stopped => {ok => $ok, reason => $reason});
+}
+
 sub _stop_step_5_finalize ($self, $reason, $params) {
     $self->_remove_timer([qw(_upload_timeout_timer _upload_inactivity_timer)]);
-    $self->_set_job_done(
-        $reason, $params,
-        sub ($response = {}) {
-            my $result = $response->{result};
-            my $ok = defined $result && grep { $result eq $_ } OK_RESULTS;
-            $self->_set_status(stopped => {ok => $ok, reason => $reason});
-        });
+    $self->_set_job_done($reason, $params, sub ($response = {}) { $self->_set_stopped_status($reason, $response) });
 
     # note: The worker itself will react the the changed status and unassign this job object
     #       from its current_job property and will clean the pool directory.

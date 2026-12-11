@@ -335,6 +335,25 @@ qr/$code response: some timeout \(remaining tries: 2\).*$code response: some tim
         is $retry_delay_invoked, 1, 'retry delay queried';
     };
 
+    subtest 'retry non-critical API error without aborting job' => sub {
+        $callback_invoked = $retry_delay_invoked = 0;
+        $fake_ua->start_count(0);
+        $client->worker->stop_current_job_called(0);
+        $fake_error->{code} = 500;
+        $fake_error->{message} = 'some error';
+        $web_ui_supposed_to_be_considered_busy = 1;
+        send_once(
+            \@send_args,
+            qr/500 response: some error \(remaining tries: 1\).*500 response: some error \(remaining tries: 0\)/s,
+            undef,
+            tries => 2,
+            non_critical => 1
+        );
+        is $fake_ua->start_count, 2, 'tried 2 times';
+        is $callback_invoked, 1, 'callback invoked exactly one time';
+        is $client->worker->stop_current_job_called, 0, 'job not aborted despite the error';
+    };
+
     subtest 'retry after connection error' => sub {
         $callback_invoked = $retry_delay_invoked = 0;
         $fake_ua->start_count(0);
