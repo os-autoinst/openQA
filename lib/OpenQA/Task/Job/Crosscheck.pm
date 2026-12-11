@@ -419,7 +419,9 @@ L<OpenQA::Task::Job::Crosscheck> registers the C<crosscheck_results_consistency>
 chunks the job groups and the result prefix directories of the results and the archives into batches. A group
 batch reports jobs whose results are recorded as cleaned but that still have a directory, and jobs whose results
 are recorded as present but that have no directory, and it checks the jobs without a job group through an
-in-memory group row like the daily cleanup does. A prefix batch reports directories without a job row and
+in-memory group row like the daily cleanup does. The group batch compares the jobs past the results retention of
+their group, so a job still inside its retention and a group that keeps results forever are not part of it. A prefix
+batch reports directories without a job row and
 directories that are not the place their job row records. Each phase counts the leftovers it sees under its own
 name, C<prefix_cleaned_with_dir> for the prefix batch, so a directory that both phases see is not counted twice. A
 summary job aggregates the counts of all batches into the note of the parent job and counts a batch that failed or
