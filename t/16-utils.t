@@ -622,6 +622,14 @@ subtest 'create downloads list' => sub {
       'an empty fixed asset is not replaced by a download';
 };
 
+subtest 'repository download detection' => sub {
+    ok is_repo_download('http://example.com/standard/', '/var/lib/openqa/share/factory/repo/standard'),
+      'a target below repo is a repository download';
+    ok is_repo_download('rsync://example.com/standard', '/tmp/standard'), 'an rsync URL is a repository download';
+    ok !is_repo_download('http://example.com/foo.iso', '/tmp/foo.iso'),
+      'a regular asset download is not a repository download';
+};
+
 subtest 'URL credentials are redacted in logged messages' => sub {
     my @logged;
     my $log_mock = Test::MockModule->new('OpenQA::Utils');
