@@ -184,7 +184,10 @@ subcommands:
       - comment|c=s            --Comment describing the reason for reservation
       - duration|d=s           --Duration of the reservation (e.g. 5h, 30m, 2d, 0 for indefinite)
       - force|f                --Force reservation even if worker is already reserved
+      - poll-interval|i=i      --Poll interval in seconds used with --wait-idle (at least 1, defaults to 10)
       - release|r              --Release an existing reservation
+      - timeout=s              --Timeout for --wait-idle (e.g. 30m, 1h; 0 polls once), defaults to 30m
+      - wait-idle              --Wait until all workers of the host are idle (requires --worker-host)
       - worker-host=s          --Reserve or release an entire worker host instead of individual WORKER_ID
     parameters:
       - name: worker_id

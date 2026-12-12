@@ -3,6 +3,9 @@
 
 use Test::Most;
 use Test::Warnings qw(:report_warnings warning);
+use Test::MockModule;
+use Mojo::URL;
+use Time::HiRes ();
 
 use FindBin;
 use lib "$FindBin::Bin/lib", "$FindBin::Bin/../external/os-autoinst-common/lib";
@@ -38,6 +41,9 @@ subtest 'Help' => sub {
     like $stdout, qr/--duration/, 'help describes duration option';
     like $stdout, qr/--force/, 'help describes force option';
     like $stdout, qr/--release/, 'help describes release option';
+    like $stdout, qr/--timeout/, 'help describes timeout option';
+    like $stdout, qr/--wait-idle/, 'help describes wait-idle option';
+    like $stdout, qr/--poll-interval/, 'help describes poll-interval option';
 };
 
 subtest 'Unknown options' => sub {
@@ -136,6 +142,146 @@ subtest 'Reserve and Release Host via CLI' => sub {
 
     $w1->delete;
     $w2->delete;
+};
+
+subtest 'Wait for idle' => sub {
+    my $workers = $app->schema->resultset('Workers');
+    my $idle = $workers->create({host => 'idle-host', instance => 1});
+
+    my ($stdout, $stderr, @result) = capture sub {
+        $cli->run('reservation', @auth_op, '--worker-host=idle-host', '--comment=idle', '--duration=1h', '--wait-idle',
+            '--timeout=5s', '--poll-interval=1');
+    };
+    is_deeply \@result, [0], 'Reserving an idle host with --wait-idle succeeds with exit code 0';
+    like $stdout, qr/reserved successfully/, 'The command reports the reservation of the idle host';
+    like $stdout, qr/idle-host is idle/, 'The command reports the idle host';
+
+    my $timeout_started = Time::HiRes::time();
+    ($stdout, $stderr, @result) = capture sub {
+        $cli->run('reservation', @auth_op, '--worker-host=localhost', '--comment=busy', '--duration=1h', '--wait-idle',
+            '--timeout=0', '--poll-interval=5');
+    };
+    cmp_ok Time::HiRes::time() - $timeout_started, '<', 2,
+      'A zero timeout times out without sleeping a poll interval first';
+    is_deeply \@result, [1], 'A host with a worker holding a job times out with a non-zero exit code';
+    like $stderr, qr/Timed out after 0s waiting for localhost to become idle/,
+      'The timeout names the host and duration';
+    like $stderr, qr/The reservation of localhost is still active; release it with --worker-host=localhost --release/,
+      'The timeout points at the active reservation';
+    unlike $stdout, qr/"workers":\[\{/, 'Polling for idle does not dump the workers document';
+
+    ($stdout, $stderr, @result)
+      = capture sub { $cli->run('reservation', @auth_op, '--worker-host=localhost', '--release') };
+    is_deeply \@result, [0], 'The reservation of the timed out host can be released';
+
+    my $polls = 0;
+    my $mock = Test::MockModule->new('OpenQA::CLI::reservation');
+    $mock->redefine(
+        _worker_list => sub {
+            return ++$polls == 1
+              ? [{host => 'later-host', instance => 1, jobid => 42}]
+              : [{host => 'later-host', instance => 1}];
+        });
+    my $later = $workers->create({host => 'later-host', instance => 1});
+    my $wait_started = Time::HiRes::time();
+    ($stdout, $stderr, @result) = capture sub {
+        $cli->run('reservation', @auth_op, '--worker-host=later-host', '--comment=later', '--duration=1h',
+            '--wait-idle', '--timeout=5s', '--poll-interval=2');
+    };
+    my $wait_duration = Time::HiRes::time() - $wait_started;
+    $mock->unmock_all;
+    cmp_ok $wait_duration, '>=', 2, 'The wait sleeps for the interval from --poll-interval between polls';
+    cmp_ok $wait_duration, '<', 5, 'The wait uses the poll interval from --poll-interval, not the default of 10s';
+    is_deeply \@result, [0], 'A host that becomes idle on a later poll succeeds with exit code 0';
+    is $polls, 2, 'The wait polls until the host is idle';
+    like $stdout, qr/later-host is idle/, 'The command reports the host once it is idle';
+    like $stderr, qr/Waiting for later-host to become idle \(job 42 on instance \d+\)/,
+      'The wait reports the job that keeps the host busy';
+
+    ($stdout, $stderr, @result)
+      = capture sub { $cli->run('reservation', @auth_op, '--worker-host=later-host', '--release') };
+    is_deeply \@result, [0], 'The reservation of the later idle host can be released';
+
+    ($stdout, $stderr, @result)
+      = capture sub { $cli->run('reservation', @auth_op, '--worker-host=idle-host', '--release') };
+    is_deeply \@result, [0], 'The reservation of the idle host can be released';
+
+    my $failing = Test::MockModule->new('OpenQA::CLI::reservation');
+    $failing->redefine(_worker_list => undef);
+    ($stdout, $stderr, @result) = capture sub {
+        $cli->run('reservation', @auth_op, '--worker-host=idle-host', '--comment=failing', '--duration=1h',
+            '--wait-idle', '--timeout=5s');
+    };
+    $failing->unmock_all;
+    is_deeply \@result, [1], 'A failing workers query during the wait exits non-zero';
+    unlike $stdout, qr/is idle/, 'A failing workers query is not reported as an idle host';
+    unlike $stderr, qr/Timed out/, 'A failing workers query is not reported as a timeout';
+    like $stderr, qr/The reservation of idle-host is still active/,
+      'A failing workers query names the reservation it leaves active';
+
+    ($stdout, $stderr, @result)
+      = capture sub { $cli->run('reservation', @auth_op, '--worker-host=idle-host', '--release') };
+    is_deeply \@result, [0], 'The reservation after a failing query can be released';
+
+    throws_ok { $reservation->run(2, '--wait-idle') }
+    qr/Usage: openqa-cli reservation/, 'Waiting for idle without --worker-host is a usage error';
+
+    throws_ok { $reservation->run('--worker-host=idle-host', '--wait-idle', '--release') }
+    qr/Usage: openqa-cli reservation/, 'Waiting for idle combined with --release is a usage error';
+
+    throws_ok { $reservation->run('--worker-host=idle-host', '--wait-idle', '--class=poo167749') }
+    qr/Usage: openqa-cli reservation/,
+      'Waiting for idle combined with --class is a usage error because a class reservation keeps admitting jobs';
+
+    throws_ok { $reservation->run('--worker-host=idle-host', '--wait-idle', '--poll-interval=0') }
+    qr/Invalid poll interval '0', expected a whole number of seconds of at least 1/,
+      'A zero poll interval is rejected instead of polling without a pause';
+
+    throws_ok { $reservation->run('--worker-host=idle-host', '--wait-idle', '--poll-interval=-1') }
+    qr/Invalid poll interval '-1', expected a whole number of seconds of at least 1/,
+      'A negative poll interval is rejected instead of polling without a pause';
+
+    throws_ok { $reservation->run('--worker-host=idle-host', '--timeout=1h') }
+    qr/Usage: openqa-cli reservation/, 'A timeout without --wait-idle is a usage error';
+
+    throws_ok { $reservation->run('--worker-host=idle-host', '--timeout=0') }
+    qr/Usage: openqa-cli reservation/, 'A zero timeout without --wait-idle is a usage error';
+
+    throws_ok { $reservation->run('--worker-host=idle-host', '--poll-interval=5') }
+    qr/Usage: openqa-cli reservation/, 'A poll interval without --wait-idle is a usage error';
+
+    throws_ok { $reservation->run('--worker-host=idle-host', '--wait-idle', '--timeout=soon') }
+    qr/Invalid timeout 'soon'/, 'An invalid timeout is rejected before reserving';
+
+    throws_ok { $reservation->run('--worker-host=idle-host', '--duration=10m', '--wait-idle', '--timeout=30m') }
+    qr/The timeout of 1800s is not shorter than the reservation duration of 600s/,
+      'A timeout longer than the reservation duration is rejected';
+
+    throws_ok { $reservation->run('--worker-host=idle-host', '--duration=30m', '--wait-idle', '--timeout=30m') }
+    qr/The timeout of 1800s is not shorter than the reservation duration of 1800s/,
+      'A timeout equal to the reservation duration is rejected';
+
+    throws_ok { $reservation->run('--worker-host=idle-host', '--duration=20m', '--wait-idle') }
+    qr/The timeout of 1800s is not shorter than the reservation duration of 1200s/,
+      'The default timeout of 30m applies when --timeout is not given';
+
+    throws_ok { $reservation->_worker_list(Mojo::URL->new("$host/api/v1/workers/1")) }
+    qr/did not return a worker list/,
+      'A response without a worker list is rejected instead of being read as an idle host';
+
+    throws_ok { $reservation->_worker_list(Mojo::URL->new("$host/tests")) }
+    qr/did not return a worker list/, 'A non-JSON 200 response is rejected instead of being read as an idle host';
+
+    throws_ok { $reservation->_worker_list(Mojo::URL->new("$host/api/v1/workers?limit=1")) }
+    qr/the worker list is paginated/, 'A paginated worker list is rejected instead of being read as an idle host';
+
+    my ($unreachable_stdout, $unreachable_stderr, $unreachable)
+      = capture sub { $reservation->_worker_list(Mojo::URL->new('http://127.0.0.1:1/api/v1/workers')) };
+    ok !defined $unreachable, 'An unreachable workers API is reported as an error';
+    like $unreachable_stderr, qr/Unable to query workers/, 'The error names the failed query';
+
+    $later->delete;
+    $idle->delete;
 };
 
 done_testing;
