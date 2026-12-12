@@ -2299,11 +2299,16 @@ sub _compute_result_and_reason ($self, $new_val, $result, $reason, $restart) {
     }
 }
 
-# the class the worker that executed the job advertises, or the requested list when no worker is known
+# the classes the job requested and the worker that executed it advertises, in the requested order
 sub _executing_worker_class ($self, $job_settings) {
+    my $requested = $job_settings->{WORKER_CLASS} // '';
     my $advertised = $self->assigned_worker ? $self->assigned_worker->get_property('WORKER_CLASS') : undef;
-    return $advertised if defined $advertised && $advertised ne '';
-    return $job_settings->{WORKER_CLASS} // '';
+    return $requested if !defined $advertised || $advertised eq '';
+
+    # a worker advertises every class it serves, so only the requested classes it actually covers count
+    my %advertised_classes = map { $_ => 1 } split /\s*,\s*/, $advertised;
+    my @covered = grep { $advertised_classes{$_} } split /\s*,\s*/, $requested;
+    return @covered ? join(',', @covered) : $advertised;
 }
 
 sub compute_impact ($self) {
