@@ -14,6 +14,7 @@ use OpenQA::App;
 use OpenQA::CustomTest
   qw(TEST_MODULE test_module_name store_test_module custom_test_settings config_settings supported_languages);
 use OpenQA::JobSettings;
+use OpenQA::Jobs::Constants qw(valid_job_id);
 use OpenQA::Log qw(redact_settings);
 use OpenQA::Scheduler::Client;
 use OpenQA::Utils qw(create_downloads_list create_git_clone_list parse_assets_from_settings);
@@ -56,8 +57,11 @@ sub create ($self) {
     my %options = map { $_ => delete $params->{$_} } @OPTIONS;
     my $config = OpenQA::App->singleton->config->{custom_test};
     my $base_job;
-    if (my $job_id = $options{job}) {
-        $base_job = $self->schema->resultset('Jobs')->find(int $job_id);
+    my $base_job_id = $options{job} // '';
+    if (length $base_job_id) {
+        return $self->render(status => HTTP_BAD_REQUEST, json => {error => 'Invalid job ID'})
+          unless valid_job_id $base_job_id;
+        $base_job = $self->schema->resultset('Jobs')->find($base_job_id);
         return $self->render(status => HTTP_BAD_REQUEST, json => {error => 'Job does not exist'}) unless $base_job;
     }
     my $base_settings = $base_job ? $base_job->settings_hash : config_settings($config);

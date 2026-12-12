@@ -59,10 +59,26 @@ subtest 'config module of the test distribution' => sub {
     ok !exists $t->tx->res->json('/settings')->{ASSET_1}, 'no module asset added';
     $t->post_ok($url, form => {HDD_1 => 'foo.qcow2'})
       ->status_is(200, 'configured module needs no CUSTOM_TEST settings');
+    $t->post_ok($url, form => {HDD_1 => 'foo.qcow2', job => ''})->status_is(200, 'empty base job ID ignored');
 };
 
 subtest 'invalid requests' => sub {
     $t->post_ok($url, form => {HDD_1 => 'foo.qcow2', job => 12345})->status_is(400, 'non-existing base job rejected')
+      ->json_is('/error' => 'Job does not exist');
+    $t->post_ok($url, form => {HDD_1 => 'foo.qcow2', job => '6034298haha'})
+      ->status_is(400, 'base job ID with trailing garbage rejected')->json_is('/error' => 'Invalid job ID');
+    $t->post_ok($url, form => {HDD_1 => 'foo.qcow2', job => '0'})->status_is(400, 'zero base job ID rejected')
+      ->json_is('/error' => 'Invalid job ID');
+    $t->post_ok($url, form => {HDD_1 => 'foo.qcow2', job => ' 42'})
+      ->status_is(400, 'base job ID with leading whitespace rejected')->json_is('/error' => 'Invalid job ID');
+    $t->post_ok($url, form => {HDD_1 => 'foo.qcow2', job => '+42'})->status_is(400, 'signed base job ID rejected')
+      ->json_is('/error' => 'Invalid job ID');
+    $t->post_ok($url, form => {HDD_1 => 'foo.qcow2', job => '9223372036854775808'})
+      ->status_is(400, 'base job ID above the bigint maximum rejected')->json_is('/error' => 'Invalid job ID');
+    $t->post_ok($url, form => {HDD_1 => 'foo.qcow2', job => '9' x 30})
+      ->status_is(400, 'base job ID with more digits than a bigint rejected')->json_is('/error' => 'Invalid job ID');
+    $t->post_ok($url, form => {HDD_1 => 'foo.qcow2', job => '9223372036854775807'})
+      ->status_is(400, 'base job ID at the bigint boundary reaches the database')
       ->json_is('/error' => 'Job does not exist');
     $t->post_ok($url, form => {HDD_1 => 'foo.qcow2'})->status_is(400, 'request without anything to test rejected')
       ->json_like('/error' => qr/Specify custom test module code or at least one of CUSTOM_TEST_URL/);
@@ -186,6 +202,9 @@ subtest 'job based on a base job' => sub {
       ->json_is('/settings/ASSET_1' => 'misc.xml', 'unrelated asset kept')
       ->json_is('/settings/ASSET_2' => $generic_module, 'previous custom test module replaced')
       ->json_is('/settings/_SECRET_TOKEN' => '[redacted]', 'inherited secret redacted in dry run');
+    $t->post_ok($url, form => {job => '0099937', dry_run => 1, CUSTOM_TEST_URL => 'https://example.org/r'})
+      ->status_is(200, 'base job ID with leading zeros accepted')
+      ->json_is('/settings/SCHEDULE' => "boot,$generic_module", 'settings of the zero-padded job used');
 };
 
 subtest 'asset settings' => sub {
