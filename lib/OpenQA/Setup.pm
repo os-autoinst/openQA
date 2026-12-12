@@ -468,7 +468,7 @@ sub read_config ($app) {
 
 my @JOB_IMPACT_FREE_TEXT_KEYS = qw(currency);
 
-sub _validate_job_impact_section ($app, $cfg, $name, $defaults) {
+sub _validate_job_impact_section ($app, $cfg, $name, $defaults, $drop_invalid = 0) {
     for my $key (sort keys %$defaults) {
         next unless exists $cfg->{$key};
         next if grep { $_ eq $key } @JOB_IMPACT_FREE_TEXT_KEYS;
@@ -486,6 +486,12 @@ sub _validate_job_impact_section ($app, $cfg, $name, $defaults) {
             $is_valid = defined $val && looks_like_number($val) && $val >= 0;
         }
         next if $is_valid;
+        # a defaulted class key would override the global section instead of inheriting it
+        if ($drop_invalid) {
+            $app->log->warn("Invalid $name $key specified, ignoring");
+            delete $cfg->{$key};
+            next;
+        }
         my $shown_fallback = $fallback eq '' ? "''" : $fallback;
         $app->log->warn("Invalid $name $key specified, defaulting to $shown_fallback");
         $cfg->{$key} = $fallback;
@@ -496,7 +502,8 @@ sub _validate_job_impact_config ($app) {
     my $defaults = default_config()->{job_impact};
     _validate_job_impact_section($app, $app->config->{job_impact}, 'job_impact', $defaults);
     for my $class (sort keys %{$app->config->{job_impact_by_class} // {}}) {
-        _validate_job_impact_section($app, $app->config->{job_impact_by_class}{$class}, "job_impact:$class", $defaults);
+        _validate_job_impact_section($app, $app->config->{job_impact_by_class}{$class},
+            "job_impact:$class", $defaults, 1);
     }
 }
 

@@ -18,6 +18,7 @@ use OpenQA::Config;
 use OpenQA::Constants qw(DEFAULT_WORKER_TIMEOUT MAX_TIMER);
 use OpenQA::Test::TimeLimit '4';
 use OpenQA::Setup;
+use OpenQA::JobImpact qw(resolve_factors);
 use OpenQA::JobGroupDefaults;
 use OpenQA::Task::Job::Limit;
 use Mojo::File qw(path tempdir);
@@ -410,7 +411,6 @@ subtest 'Validation and parsing of job impact config' => sub {
             desc => 'non-numeric slot_base_w on class',
             key => 'slot_base_w',
             val => 'bad',
-            default => 20,
             target => 'class',
             class => 'qemu_ppc64le'
         },
@@ -418,7 +418,6 @@ subtest 'Validation and parsing of job impact config' => sub {
             desc => 'negative slot_power_w on class',
             key => 'slot_power_w',
             val => -1,
-            default => '',
             target => 'class',
             class => 'qemu_ppc64le'
         },
@@ -426,7 +425,6 @@ subtest 'Validation and parsing of job impact config' => sub {
             desc => 'non-boolean enabled on class',
             key => 'enabled',
             val => 'invalid',
-            default => 1,
             target => 'class',
             class => 'qemu_ppc64le'
         },
@@ -443,11 +441,38 @@ subtest 'Validation and parsing of job impact config' => sub {
           : 'job_impact';
 
         $target_hash->{$case->{key}} = $case->{val};
-        combined_like sub { OpenQA::Setup::_validate_job_impact_config($app) },
-          qr/Invalid $target_label $case->{key} specified, defaulting to \Q$case->{default}\E/,
-          "warning logged for $case->{desc}";
-        is $target_hash->{$case->{key}}, $case->{default}, "default value restored for $case->{desc}";
+        if ($case->{target} eq 'class') {
+            combined_like sub { OpenQA::Setup::_validate_job_impact_config($app) },
+              qr/Invalid $target_label $case->{key} specified, ignoring/,
+              "warning logged for $case->{desc}";
+            ok !exists $target_hash->{$case->{key}}, "invalid class value is dropped for $case->{desc}";
+        }
+        else {
+            combined_like sub { OpenQA::Setup::_validate_job_impact_config($app) },
+              qr/Invalid $target_label $case->{key} specified, defaulting to \Q$case->{default}\E/,
+              "warning logged for $case->{desc}";
+            is $target_hash->{$case->{key}}, $case->{default}, "default value restored for $case->{desc}";
+        }
     }
+
+    subtest 'invalid class section value falls back to the global factor' => sub {
+        my $t_dir = tempdir;
+        local $ENV{OPENQA_CONFIG} = $t_dir;
+        my $ini_data = join "\n", '[job_impact]', 'cpu_w = 20', '[job_impact:qemu_ppc64le]', 'cpu_w = abc';
+        $t_dir->child('openqa.ini')->spew($ini_data);
+        my $test_app = Mojolicious->new(log => $quiet_log);
+        my $parsed_cfg;
+        combined_like sub { $parsed_cfg = OpenQA::Setup::read_config($test_app) },
+          qr/Invalid job_impact:qemu_ppc64le cpu_w specified, ignoring/,
+          'warning logged for the invalid class value';
+        my $factors = resolve_factors(
+            config => $parsed_cfg->{job_impact},
+            by_class => $parsed_cfg->{job_impact_by_class},
+            worker_class => 'qemu_ppc64le',
+        );
+        is $factors->{cpu_w}, 20, 'dropped class value does not override the global cpu_w';
+        is $factors->{sources}->{cpu_w}, 'ini', 'cpu_w stays sourced from the global section';
+    };
 
     subtest 'parsing job impact class section from ini file' => sub {
         my $t_dir = tempdir;
