@@ -285,6 +285,9 @@ sub destroy ($self) {
     my $schema = $self->schema;
     my $settings_conds = $schema->resultset('JobSettings')->conds_for_settings({ISO => $iso});
     my @jobs = $schema->resultset('Jobs')->search($settings_conds)->all;
+    if (my $error = archive_marker_error($self->app)) {
+        return $self->render(json => {error => $error}, status => 424) if grep { $_->archived } @jobs;
+    }
 
     for my $job (@jobs) {
         $self->emit_event('openqa_job_delete', {id => $job->id});

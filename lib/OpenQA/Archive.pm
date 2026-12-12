@@ -7,7 +7,7 @@ use Mojo::Base -strict, -signatures;
 use Archive::Zip qw(:ERROR_CODES :CONSTANTS);
 use Mojo::File 'path';
 use Mojo::Util qw(scope_guard);
-use OpenQA::Utils qw(resultdir assetdir check_df locate_asset human_readable_size random_hex);
+use OpenQA::Utils qw(resultdir assetdir check_df locate_asset human_readable_size random_hex archive_marker_error);
 use OpenQA::Log qw(log_info log_error log_debug);
 use OpenQA::App;
 use File::Basename;
@@ -42,6 +42,10 @@ sub job_archive_filename ($job_id, $category) {
 }
 
 sub create_job_archive ($job, $category = 'all') {
+    if ($job->can('archived') && $job->archived && (my $error = archive_marker_error())) {
+        die "Failed to create archive: $error";
+    }
+
     my $job_id = $job->id;
     my $cache_dir = path(archive_cache_dir())->make_path;
     my $archive_name = job_archive_filename($job_id, $category);

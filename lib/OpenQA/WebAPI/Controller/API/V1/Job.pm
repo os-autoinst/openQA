@@ -461,8 +461,11 @@ sub show ($self) {
     my $check_assets = !!$self->param('check_assets');
     my $follow = $self->param('follow');
     my $unredacted = $self->param('unredacted') && $self->is_operator;
-    return unless my $job = $self->find_job_or_render_not_found($job_id, $follow ? {prefetch => 'settings'} : {});
+    return undef unless my $job = $self->find_job_or_render_not_found($job_id, $follow ? {prefetch => 'settings'} : {});
     $job = $job->latest_job if $follow;
+    if ($details && $job->archived && (my $error = archive_marker_error($self->app))) {
+        return $self->render(json => {error => $error}, status => 424);
+    }
     my $job_data = $job->to_hash(
         assets => 1,
         check_assets => $check_assets,
@@ -575,6 +578,9 @@ Deletes a job from the system.
 
 sub destroy ($self) {
     return unless my $job = $self->find_job_or_render_not_found($self->stash('jobid'));
+    if ($job->archived && (my $error = archive_marker_error($self->app))) {
+        return $self->render(json => {error => $error}, status => 424);
+    }
     $self->emit_event('openqa_job_delete', {id => $job->id});
     $job->delete;
     $self->render(json => {result => 1});

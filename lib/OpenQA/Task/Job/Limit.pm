@@ -7,7 +7,7 @@ use Mojo::Base 'Mojolicious::Plugin', -signatures;
 use OpenQA::Jobs::Constants;
 use OpenQA::Log qw(log_debug log_info log_warning);
 use OpenQA::ScreenshotDeletion;
-use OpenQA::Utils qw(:DEFAULT prjdir resultdir archivedir check_df);
+use OpenQA::Utils qw(:DEFAULT prjdir resultdir archivedir check_df archive_marker_error);
 use OpenQA::Task::Utils qw(acquire_limit_lock_or_retry is_storage_usage_below_percentage);
 use OpenQA::Task::SignalGuard;
 use Scalar::Util 'looks_like_number';
@@ -96,6 +96,15 @@ sub _limit ($job, $args = undef) {
         }
     }
 
+    my $archiving_configured
+      = $archiving_cfg->{archive_preserved_important_jobs}
+      || $min_free > 0
+      || defined $app->config->{misc_limits}->{archive_cleanup_min_free_percentage};
+    if ($archiving_configured && (my $marker_err = archive_marker_error($app))) {
+        log_info "Archive retention cleanup skipped: $marker_err";
+        $job->note(archive_cleanup_skipped => $marker_err);
+    }
+
     # create temporary job group outside of DB to collect
     # jobs without job_group_id
     my $schema = $app->schema;
@@ -165,7 +174,7 @@ sub _limit ($job, $args = undef) {
         $cleanup_stats{$_} += $stats->{$_} for keys %$stats;
 
         # archive openQA jobs that were preserved because they are important
-        if (!$dry_run) {
+        if (!$dry_run && !archive_marker_error($app)) {
             $gru->enqueue(archive_job_results => [$_->id], \%options) for @preserved_important_jobs;
         }
 
@@ -362,6 +371,12 @@ sub _dirs_on_same_device ($dir_a, $dir_b) {
 sub _archive_important_jobs_upfront (%args) {
     my ($job, $cfg, $min_free, $keep_free, $max_dur) = @args{qw(job archiving_cfg min_free keep_free max_dur)};
     return if !$cfg->{archive_preserved_important_jobs} || $min_free <= 0;
+    if (my $marker_error = archive_marker_error($job->app)) {
+        $job->note(archived_jobs => 0);
+        $job->note(archiving_stopped => $marker_error);
+        log_info "Upfront archiving skipped: $marker_error";
+        return;
+    }
     if (_dirs_on_same_device(resultdir(), archivedir())) {
         $job->note(archived_jobs => 0);
         $job->note(archiving_stopped => 'resultdir and archivedir are on the same device');
@@ -381,6 +396,10 @@ sub _archive_important_jobs_upfront (%args) {
     while (1) {
         if ($max_dur > 0 && (time - $start_time) >= $max_dur) {
             $archiving_stopped_reason = 'time budget exceeded';
+            last;
+        }
+        if (my $marker_error = archive_marker_error($app)) {
+            $archiving_stopped_reason = $marker_error;
             last;
         }
         my $results_free = _free_percentage(resultdir());
@@ -458,7 +477,12 @@ sub _ensure_results_below_threshold ($job, @) {
     my $resultdir = resultdir;
     my $archivedir = archivedir;
     my $margin_bytes = _check_remaining_storage_usage($job, $resultdir, $min_free_percentage);
-    my $margin_bytes_ar = _check_remaining_storage_usage($job, $archivedir, $min_free_percentage_ar);
+    my $archive_marker_err = archive_marker_error($app);
+    my $margin_bytes_ar
+      = $archive_marker_err ? 0 : _check_remaining_storage_usage($job, $archivedir, $min_free_percentage_ar);
+    if ($archive_marker_err && defined $min_free_percentage_ar) {
+        $job->note(archive_cleanup_skipped => $archive_marker_err);
+    }
     $job->note(resultdir => $resultdir);
     $job->note(archivedir => $archivedir);
     return $job->finish('Done, nothing to do') if $margin_bytes >= 0 && $margin_bytes_ar >= 0;
@@ -481,10 +505,10 @@ sub _ensure_results_below_threshold ($job, @) {
     # delete results as far as necessary on the results dir and the archive dir
     my $jobs = $schema->resultset('Jobs');
     my ($ok_ar, @message_ar)
-      = defined $min_free_percentage_ar
-      ? _delete_results($dry, $jobs, $max_job_id, $not_important_cond, $important_cond, \$margin_bytes_ar,
-        \$margin_bytes, 1)
-      : (1);
+      = !defined $min_free_percentage_ar ? (1)
+      : $archive_marker_err ? (1, "Archive cleanup skipped: $archive_marker_err")
+      : _delete_results($dry, $jobs, $max_job_id, $not_important_cond, $important_cond, \$margin_bytes_ar,
+        \$margin_bytes, 1);
     my ($ok, @message)
       = _delete_results($dry, $jobs, $max_job_id, $not_important_cond, $important_cond, \$margin_bytes, \$margin_bytes,
         0);
