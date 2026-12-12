@@ -37,18 +37,14 @@ and optional C<deleted> query parameter to filter by active or deleted users.
 =cut
 
 sub list ($self) {
-    my $validation = $self->validation;
-    $validation->optional('limit')->num;
-    $validation->optional('offset')->num;
-    $validation->optional('deleted')->num(0, 1);
-    return $self->reply->validation_error({format => 'json'}) if $validation->has_error;
+    $self->reply->openapi_validate or return undef;
 
     my $limits = OpenQA::App->singleton->config->{misc_limits};
     my $limit
-      = min($limits->{admin_table_max_limit}, $validation->param('limit') // $limits->{admin_table_default_limit});
-    my $offset = $validation->param('offset') // 0;
+      = min($limits->{admin_table_max_limit}, $self->param('limit') // $limits->{admin_table_default_limit});
+    my $offset = $self->param('offset') // 0;
 
-    my $deleted = $validation->param('deleted');
+    my $deleted = $self->param('deleted');
     my $condition
       = !defined $deleted ? {}
       : $deleted == 1 ? {deleted_at => {'!=' => undef}}

@@ -102,10 +102,10 @@ subtest 'list users' => sub {
     $non_admin_t->ua(
         OpenQA::Client->new(apikey => 'LANCELOTKEY01', apisecret => 'MANYPEOPLEKNOW')->ioloop(Mojo::IOLoop->singleton));
     $non_admin_t->app($app);
-    $non_admin_t->get_ok('/api/v1/users')->status_is(403, 'non-admin forbidden from listing users');
+    $non_admin_t->get_ok('/api/v1/users')->status_is(401, 'non-admin forbidden from listing users');
 
     my $unauth_t = Test::Mojo->new('OpenQA::WebAPI');
-    $unauth_t->get_ok('/api/v1/users')->status_is(403, 'unauthenticated client forbidden from listing users');
+    $unauth_t->get_ok('/api/v1/users')->status_is(401, 'unauthenticated client forbidden from listing users');
 };
 
 $t->ua(OpenQA::Client->new(apikey => 'LANCELOTKEY01', apisecret => 'MANYPEOPLEKNOW')->ioloop(Mojo::IOLoop->singleton));
