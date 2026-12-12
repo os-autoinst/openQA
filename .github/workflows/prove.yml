@@ -11,6 +11,8 @@ on:
         description: 'Makefile target'
         default: fullstack
 
+permissions: {}
+
 jobs:
   fullstack:
     permissions:

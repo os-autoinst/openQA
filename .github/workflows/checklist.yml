@@ -1,6 +1,9 @@
 ---
 # yamllint disable-line rule:truthy
 on: [pull_request_target]
+
+permissions: {}
+
 jobs:
   checklist_job:
     permissions:
