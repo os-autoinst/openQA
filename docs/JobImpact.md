@@ -127,6 +127,10 @@ slot_power_w = 250
 hw_eur_per_slot_hour = 0.05
 ```
 
+An invalid value in a `[job_impact:<WORKER_CLASS>]` section is ignored with a
+warning instead of overriding the global `[job_impact]` value; an invalid value
+in `[job_impact]` itself falls back to the built-in default.
+
 ## Calibration and Accuracy Disclaimer
 
 **Estimates are approximations**: Model estimates may diverge from physical
