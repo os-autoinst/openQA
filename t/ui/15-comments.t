@@ -272,6 +272,154 @@ qr(bsc#1234  boo#2345, poo#3456 t#4567 .*poo#6789  bsc#7890 bsc#1000629 bsc#1000
     is +(shift @urls2)->get_attribute('href'), 'https://bugzilla.suse.com/show_bug.cgi?id=1043970', 'url21-href';
 };
 
+sub load_comments_with_failing_fetch ($error_js, $prelude = '') {
+    $driver->execute_async_script('const done = arguments[arguments.length - 1];'
+          . $prelude
+          . "window.fetch = () => Promise.reject($error_js);"
+          . 'loadComments(window.location.href, false).then(done, done);');
+}
+
+subtest 'flash suppressed when leaving the page while comments load' => sub {
+    $driver->get($driver->get_current_url());
+    wait_for_element(selector => '#comment-area', description => 'comment area displayed');
+    $driver->execute_script('window.__originalFetch = window.fetch;');
+    load_comments_with_failing_fetch 'new TypeError("NetworkError when attempting to fetch resource")';
+    my @flashes = $driver->find_elements('#flash-messages .alert-danger', 'css');
+    is scalar @flashes, 1, 'comment load error still flashes on the page staying open';
+    like $flashes[0]->get_text(), qr/Failed to load comments/, 'flash mentions the comment load failure';
+    $driver->execute_script('document.querySelectorAll("#flash-messages .alert").forEach(el => el.remove());');
+    load_comments_with_failing_fetch 'new DOMException("aborted", "AbortError")';
+    my @aborted_flashes = $driver->find_elements('#flash-messages .alert-danger', 'css');
+    is scalar @aborted_flashes, 0, 'no flash when the comment fetch is aborted';
+    load_comments_with_failing_fetch 'new TypeError("NetworkError when attempting to fetch resource")',
+      'window.dispatchEvent(new Event("pagehide"));';
+    my @navigation_flashes = $driver->find_elements('#flash-messages .alert-danger', 'css');
+    is scalar @navigation_flashes, 0, 'no flash when leaving the page while comments load';
+    load_comments_with_failing_fetch 'new TypeError("NetworkError when attempting to fetch resource")',
+      'window.dispatchEvent(new Event("pageshow"));';
+    my @rearmed_flashes = $driver->find_elements('#flash-messages .alert-danger', 'css');
+    is scalar @rearmed_flashes, 1, 'flash shown again after pageshow re-arms error reporting';
+    $driver->execute_script('window.fetch = window.__originalFetch;');
+};
+
+subtest 'newer comment load aborts the stale one' => sub {
+    $driver->get($driver->get_current_url());
+    wait_for_element(selector => '#comment-area', description => 'comment area displayed');
+    my $loads
+      = $driver->execute_async_script('const done = arguments[arguments.length - 1];'
+          . 'const signals = [];'
+          . 'const originalFetch = window.fetch;'
+          . 'window.fetch = (url, init) => new Promise((resolve, reject) => {'
+          . '  signals.push(init.signal);'
+          . '  init.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));'
+          . '  if (signals.length === 2) resolve({ok: true, text: () => Promise.resolve("<h4 id=newer-comment-page>newer</h4>")});'
+          . '});'
+          . 'loadComments(window.location.href, false);'
+          . 'loadComments(window.location.href, false).then(() => {'
+          . '  const newest = !signals[1].aborted;'
+          . '  const rendered = !!document.getElementById("newer-comment-page");'
+          . '  window.fetch = originalFetch;'
+          . '  done({count: signals.length, stale: signals[0].aborted, newest, rendered});'
+          . '});');
+    is $loads->{count}, 2, 'one comment fetch per load';
+    ok $loads->{stale}, 'stale comment load aborted by the newer load';
+    ok $loads->{newest}, 'newest comment load not aborted';
+    ok $loads->{rendered}, 'newer comment page rendered';
+};
+
+subtest 'page returning after pagehide loads the aborted comments' => sub {
+    $driver->get($driver->get_current_url());
+    wait_for_element(selector => '#comment-area', description => 'comment area displayed');
+    my $returning
+      = $driver->execute_async_script('const done = arguments[arguments.length - 1];'
+          . 'const signals = [];'
+          . 'const originalFetch = window.fetch;'
+          . 'window.fetch = (url, init) => {'
+          . '  signals.push(init.signal);'
+          . '  return signals.length === 1'
+          . '    ? new Promise(() => {})'
+          . '    : Promise.resolve({ok: true, text: () => Promise.resolve("<h4 id=restored-comment-page>restored</h4>")});'
+          . '};'
+          . 'loadComments(window.location.href, false);'
+          . 'window.dispatchEvent(new Event("pagehide"));'
+          . 'const aborted = signals[0].aborted;'
+          . 'window.dispatchEvent(new PageTransitionEvent("pageshow", {persisted: true}));'
+          . 'setTimeout(() => {'
+          . '  const rendered = !!document.getElementById("restored-comment-page");'
+          . '  window.fetch = (url, init) => { signals.push(init.signal); return new Promise(() => {}); };'
+          . '  loadComments(window.location.href, false);'
+          . '  window.dispatchEvent(new Event("pagehide"));'
+          . '  const abortedAgain = signals[2].aborted;'
+          . '  Object.defineProperty(document, "visibilityState", {value: "visible", configurable: true});'
+          . '  document.dispatchEvent(new Event("visibilitychange"));'
+          . '  setTimeout(() => {'
+          . '    delete document.visibilityState;'
+          . '    window.fetch = originalFetch;'
+          . '    done({count: signals.length, aborted, abortedAgain, rendered});'
+          . '  }, 0);'
+          . '}, 0);');
+    is $returning->{count}, 4, 'pageshow restore and visibilitychange resume load the aborted comments again';
+    ok $returning->{aborted}, 'pagehide aborted the in-flight comment load';
+    ok $returning->{abortedAgain}, 'second pagehide aborted the reloaded comment load';
+    ok $returning->{rendered}, 'restored page renders the reloaded comments';
+};
+
+subtest 'reload guard: no aborted load and a typed draft' => sub {
+    $driver->get($driver->get_current_url());
+    wait_for_element(selector => '#commentForm #text', description => 'comment form loaded');
+    my $unchanged
+      = $driver->execute_async_script('const done = arguments[arguments.length - 1];'
+          . 'const originalFetch = window.fetch;'
+          . 'let calls = 0;'
+          . 'window.fetch = () => { calls++; return new Promise(() => {}); };'
+          . 'window.dispatchEvent(new Event("pagehide"));'
+          . 'Object.defineProperty(document, "visibilityState", {value: "visible", configurable: true});'
+          . 'document.dispatchEvent(new Event("visibilitychange"));'
+          . 'delete document.visibilityState;'
+          . 'window.fetch = originalFetch;'
+          . 'done(String(calls));');
+    is $unchanged, '0', 'no comment reload when nothing was aborted';
+    my $draft
+      = $driver->execute_async_script('const done = arguments[arguments.length - 1];'
+          . 'const originalFetch = window.fetch;'
+          . 'let calls = 0;'
+          . 'window.fetch = () => { calls++; return new Promise(() => {}); };'
+          . 'document.getElementById("text").value = "half-written";'
+          . 'loadComments(window.location.href, false);'
+          . 'window.dispatchEvent(new Event("pagehide"));'
+          . 'Object.defineProperty(document, "visibilityState", {value: "visible", configurable: true});'
+          . 'document.dispatchEvent(new Event("visibilitychange"));'
+          . 'const kept = document.getElementById("text").value;'
+          . 'document.getElementById("text").value = "";'
+          . 'loadComments(window.location.href, false);'
+          . 'window.dispatchEvent(new Event("pagehide"));'
+          . 'document.dispatchEvent(new Event("visibilitychange"));'
+          . 'delete document.visibilityState;'
+          . 'window.fetch = originalFetch;'
+          . 'done({kept, retried: calls === 3});');
+    is $draft->{kept}, 'half-written', 'typed draft kept instead of reloading the comments';
+    ok $draft->{retried}, 'cleared draft lets the aborted load retry';
+    my $editor
+      = $driver->execute_async_script('const done = arguments[arguments.length - 1];'
+          . 'const originalFetch = window.fetch;'
+          . 'let calls = 0;'
+          . 'window.fetch = () => { calls++; return new Promise(() => {}); };'
+          . 'const form = [...document.querySelectorAll("#comment-area form[data-put-url]")].find(form => form.editComment);'
+          . 'showCommentEditor(form);'
+          . 'form.text.value = "edited text";'
+          . 'loadComments(window.location.href, false);'
+          . 'window.dispatchEvent(new Event("pagehide"));'
+          . 'Object.defineProperty(document, "visibilityState", {value: "visible", configurable: true});'
+          . 'document.dispatchEvent(new Event("visibilitychange"));'
+          . 'delete document.visibilityState;'
+          . 'const kept = form.text.value;'
+          . 'hideCommentEditor(form);'
+          . 'window.fetch = originalFetch;'
+          . 'done({kept, reloaded: calls !== 1});');
+    is $editor->{kept}, 'edited text', 'typed comment edit kept instead of reloading the comments';
+    ok !$editor->{reloaded}, 'no reload while a comment edit is open';
+};
+
 subtest 'commenting in test results including labels' => sub {
 
     # navigate to comments tab of test result page
