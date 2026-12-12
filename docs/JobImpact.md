@@ -56,7 +56,9 @@ Power consumption in Watts is calculated through either:
    ```
 
    - `vCPUs`: Value of the job setting `QEMUCPUS` (defaults to `default_vcpus`, 1).
+     A `QEMUCPUS` value above 512 is capped.
    - `RAM_GB`: Value of `QEMURAM` in MiB divided by 1024 (defaults to `default_ram_mb`, 1024 MiB).
+     A `QEMURAM` value above 1 TiB is capped.
 
 ### Default Parameters
 

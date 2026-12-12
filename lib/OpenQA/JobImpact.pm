@@ -15,6 +15,12 @@ our @EXPORT_OK = qw(
   assess
 );
 
+# the impact columns are real, so job settings must not push them out of range
+use constant {
+    MAX_VCPUS => 512,
+    MAX_RAM_MB => 1024 * 1024,
+};
+
 sub _is_valid_factor_value ($key, $val) {
     return 0 unless defined $val;
     return 1 if $key eq 'slot_power_w' && $val eq '';
@@ -85,20 +91,20 @@ sub resolve_factors (%args) {
     return {%factors, sources => \%sources};
 }
 
+sub _bounded_setting ($value, $fallback, $max) {
+    my $setting = (defined $value && looks_like_number($value) && $value > 0) ? $value + 0 : undef;
+    return $fallback + 0 unless defined $setting;
+    return $setting > $max ? $max : $setting;
+}
+
 sub resources ($settings = {}, $factors = {}) {
     $settings //= {};
     $factors //= {};
 
-    my $default_vcpus = $factors->{default_vcpus} // 1;
-    my $vcpus = $settings->{QEMUCPUS};
-    $vcpus = (defined $vcpus && looks_like_number($vcpus) && $vcpus > 0) ? $vcpus + 0 : $default_vcpus + 0;
+    my $vcpus = _bounded_setting($settings->{QEMUCPUS}, $factors->{default_vcpus} // 1, MAX_VCPUS);
+    my $ram_mb = _bounded_setting($settings->{QEMURAM}, $factors->{default_ram_mb} // 1024, MAX_RAM_MB);
 
-    my $default_ram_mb = $factors->{default_ram_mb} // 1024;
-    my $ram_mb = $settings->{QEMURAM};
-    $ram_mb = (defined $ram_mb && looks_like_number($ram_mb) && $ram_mb > 0) ? $ram_mb + 0 : $default_ram_mb + 0;
-    my $ram_gb = $ram_mb / 1024;
-
-    return {vcpus => $vcpus, ram_gb => $ram_gb};
+    return {vcpus => $vcpus, ram_gb => $ram_mb / 1024};
 }
 
 sub power_w ($resources = {}, $factors = {}) {
