@@ -197,4 +197,30 @@ subtest 'class factors follow the worker that executed the job' => sub {
       'the requested class list stands in while the worker advertises no class';
 };
 
+subtest 'impact row of a job finished inside a caller transaction is stored' => sub {
+    my $job = _create_job({}, 'impact_row_in_txn');
+    $job->update({t_started => DateTime->now->subtract(seconds => 60)});
+    $t->app->schema->txn_do(sub { $job->done(result => PASSED) });
+
+    my $impact = $job->discard_changes->impact;
+    ok $impact, 'impact row committed together with the caller transaction';
+    is $impact->job_id, $job->id, 'committed impact row belongs to the finished job';
+};
+
+subtest 'rejected impact row does not abort the enclosing transaction' => sub {
+    local OpenQA::App->singleton->config->{job_impact}->{cpu_w} = 1e40;
+
+    my $logged_warning = '';
+    my $mock_jobs = Test::MockModule->new('OpenQA::Schema::Result::Jobs');
+    $mock_jobs->redefine(log_warning => sub ($msg, @) { $logged_warning = $msg });
+
+    my $job = _create_job({}, 'impact_row_rejected_in_txn');
+    $job->update({t_started => DateTime->now->subtract(seconds => 60)});
+    $t->app->schema->txn_do(sub { $job->done(result => PASSED) });
+
+    is $job->discard_changes->state, DONE, 'job state committed despite the rejected impact row';
+    is $job->impact, undef, 'no impact row stored for a rejected insert';
+    like $logged_warning, qr/Failed to compute job impact for job \d+/, 'warning identifies the job';
+};
+
 done_testing;

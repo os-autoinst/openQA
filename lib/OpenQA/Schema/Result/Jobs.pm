@@ -2224,11 +2224,19 @@ sub done ($self, %args) {
     $self->update(\%new_val);
     $self->unblock;
 
+    my $schema = $self->result_source->schema;
+    my $in_txn = $schema->storage->transaction_depth;
+    # a savepoint keeps a rejected impact row from aborting a transaction the caller started
     try {
+        $schema->svp_begin('job_impact') if $in_txn;
         $self->compute_impact;
+        $schema->svp_release('job_impact') if $in_txn;
     }
     catch ($e) {
-        log_warning 'Failed to compute job impact for job ' . $self->id . ": $e";
+        # a failing rollback would die here and lose the job state this hook must not affect
+        my $rollback_ok = !$in_txn || eval { $schema->svp_rollback('job_impact'); 1 };
+        my $rollback_note = $rollback_ok ? '' : ' (savepoint rollback failed)';
+        log_warning 'Failed to compute job impact for job ' . $self->id . ": $e$rollback_note";
     }
 
     my %finalize_opts = (lax => 1);

@@ -157,6 +157,20 @@ subtest 'resources parsing and default fallbacks' => sub {
             exp_vcpus => 1,
             exp_ram_gb => 1,
         },
+        {
+            desc => 'settings above the resource maximum are capped',
+            settings => {QEMUCPUS => 1e9, QEMURAM => 1e45},
+            factors => {},
+            exp_vcpus => 512,
+            exp_ram_gb => 1024,
+        },
+        {
+            desc => 'factor defaults above the maximum are kept as configured',
+            settings => {},
+            factors => {default_vcpus => 1024, default_ram_mb => 4_194_304},
+            exp_vcpus => 1024,
+            exp_ram_gb => 4096,
+        },
     );
 
     for my $case (@cases) {
