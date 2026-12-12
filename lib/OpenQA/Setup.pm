@@ -179,6 +179,9 @@ sub default_config () {
             allow_arbitrary_url_fetch => 'no',
             temp_needle_refs_retention => 120,
         },
+        needles => {
+            validation_config => '',
+        },
         scheduler => {
             max_job_scheduled_time => 7,
             dynamic_job_limit_enabled => 0,

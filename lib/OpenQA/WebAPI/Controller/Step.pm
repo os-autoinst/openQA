@@ -445,6 +445,14 @@ sub save_needle_ajax ($self) {
                 return $self->render(json => $initial_request);
             }
 
+            # refuse to save a needle the configured validation rules reject
+            if (my $validation_errors = $result->{validation_errors}) {
+                return $self->render(
+                    json => {error => join(' ', @$validation_errors), validation_errors => $validation_errors},
+                    status => 400
+                );
+            }
+
             # trigger needle scan and emit event on success
             if (my $json_data = $result->{json_data}) {
                 $app->gru->enqueue('scan_needles');

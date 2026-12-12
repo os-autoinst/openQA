@@ -9,6 +9,7 @@ use File::Copy;
 use Encode 'encode_utf8';
 use OpenQA::Git;
 use OpenQA::Jobs::Constants;
+use OpenQA::Needles::Validation qw(validate_needle_name load_needle_validation_config);
 use OpenQA::Task::SignalGuard;
 use OpenQA::Utils;
 use Mojo::File 'path';
@@ -71,6 +72,16 @@ sub _save_needle ($app, $minion_job, $args) {
         $app->log->error("Error validating needle: $e");
         return $minion_job->finish({error => "<strong>Failed to validate $needlename.</strong><br>$e"});
     }
+
+    # validate the needle against the rules configured for this instance and needle repository
+    my $val_config = load_needle_validation_config($needledir, $app->config->{needles} // {});
+    my $val_mode = $val_config->{validation} // 'disabled';
+    my $validation_errors
+      = $val_mode eq 'disabled' ? [] : validate_needle_name($needlename, $json_data, $val_config->{validation_rules});
+    if (@$validation_errors && $val_mode eq 'block') {
+        return $minion_job->finish({validation_errors => $validation_errors});
+    }
+    $app->log->warn("Needle '$needlename' failed validation: $_") for @$validation_errors;
 
     # determine imagepath
     my $imagepath;
@@ -150,6 +161,7 @@ sub _save_needle ($app, $minion_job, $args) {
         success => "Needle $needlename created/updated",
         json_data => $json_data,
     };
+    $info->{validation_warnings} = $validation_errors if @$validation_errors;
     if ($openqa_job->state eq OpenQA::Jobs::Constants::RUNNING && $openqa_job->developer_session) {
         $info->{developer_session_job_id} = $openqa_job->id;
     }
