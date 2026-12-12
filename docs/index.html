@@ -549,7 +549,9 @@ padding: 20px;
       <ul>
       <li><a href="#specifying-assets-required-by-a-job" id="toc-specifying-assets-required-by-a-job"><span class="toc-section-number">3.7.1</span> Specifying assets required
       by a job</a></li>
-      <li><a href="#specifying-assets-created-by-a-job" id="toc-specifying-assets-created-by-a-job"><span class="toc-section-number">3.7.2</span> Specifying assets created
+      <li><a href="#where-assets-are-available-on-workers" id="toc-where-assets-are-available-on-workers"><span class="toc-section-number">3.7.2</span> Where assets are available
+      on workers</a></li>
+      <li><a href="#specifying-assets-created-by-a-job" id="toc-specifying-assets-created-by-a-job"><span class="toc-section-number">3.7.3</span> Specifying assets created
       by a job</a></li>
       </ul></li>
       <li><a href="#cleanup-of-assets-results-and-other-data" id="toc-cleanup-of-assets-results-and-other-data"><span class="toc-section-number">3.8</span> Cleanup of assets, results
@@ -1241,9 +1243,11 @@ may need. For every key, a secret is automatically generated. The user
 can then configure the workers or any other client application to use
 whatever pair of API key and secret owned by him. Any client to the
 REST-like API using one of those API keys will be considered to be
-acting on behalf of the associated user. So the API key not only has to
-be correct and valid (not expired), it also has to belong to a user with
-operator rights.</p>
+acting on behalf of the associated user, limited to the role chosen for
+the key. A key can only narrow the roles of its user, never widen them.
+So the API key not only has to be correct and valid (not expired), it
+also has to belong to a user with operator rights and carry at least the
+operator role.</p>
 <p>For more insights about authentication, authorization and the
 technical details of the openQA security model, refer to the <a href="http://lizards.opensuse.org/2014/02/28/about-openqa-and-authentication/">detailed
 blog post</a> about the subject by the openQA development team.</p>
@@ -4927,7 +4931,27 @@ the file <code>foo2.iso.xz</code>, uncompress it to
 <code>/var/lib/openqa/share/factory/iso</code> and set
 <code>ISO_1=foo2.iso</code>. Again, you can also set <code>ISO_1</code>
 to change the name the file will be downloaded and uncompressed as.</p>
-<h3 data-number="3.7.2" id="specifying-assets-created-by-a-job"><span class="header-section-number">3.7.2</span> Specifying assets created by
+<p><a id="where_assets_are_available_on_workers"></a></p>
+<h3 data-number="3.7.2" id="where-assets-are-available-on-workers"><span class="header-section-number">3.7.2</span> Where assets are available on
+workers</h3>
+<p>By default openQA links job assets into the job&#39;s pool directory, the
+working directory of isotovideo, and sets the asset setting to the
+linked file name. The link source is the asset below
+<code>/var/lib/openqa/share/factory</code> on the web-UI host when
+web-UI and workers share a file system, and the downloaded file with <a href="#asset-caching">asset caching</a>. Regular files are hardlinked so
+that the pool entry survives removal of the source file; a symlink is
+used only when the source is itself a symlink or hardlinking fails.</p>
+<p>With <code>ABSOLUTE_TEST_CONFIG_PATHS</code> the asset setting is an
+absolute path instead. For a cached asset that path is the pool link.
+For an asset on a shared file system the worker creates no pool link at
+all and sets the setting to the asset below the web-UI&#39;s
+<code>/var/lib/openqa/share/factory</code> directory itself.</p>
+<p>Code that consumes a job asset must therefore resolve it from the
+pool directory first, except when the setting is already an absolute
+factory path as described above. The job setting <code>ASSETDIR</code>
+defaults to the worker&#39;s own factory directory and holds job assets only
+when it shares the web-UI&#39;s file system.</p>
+<h3 data-number="3.7.3" id="specifying-assets-created-by-a-job"><span class="header-section-number">3.7.3</span> Specifying assets created by
 a job</h3>
 <p>Jobs can upload assets to the web-UI so other jobs can used them as
 <code>HDD_n</code> and <code>UEFI_PFLASH_VARS</code> assets as described
@@ -4956,7 +4980,7 @@ variable.</p>
 want to use the <a href="#variable-expansion">variable expansion</a>
 mechanism.</p>
 </blockquote>
-<h4 data-number="3.7.2.1" id="private-assets"><span class="header-section-number">3.7.2.1</span> Private assets</h4>
+<h4 data-number="3.7.3.1" id="private-assets"><span class="header-section-number">3.7.3.1</span> Private assets</h4>
 <p>There is a mechanism to alter an asset&#39;s file name automatically to
 associate it with the particular job that produced it (currently, by
 prepending the job ID to the filename). To make use of it, use
@@ -7408,7 +7432,10 @@ downloaded as an asset from an external trusted download domain:</p>
 <p><strong>NOTE:</strong> The asset number doesn&#39;t affect the schedule
 order. The test modules foo.pm and bar.pm will be downloaded into the
 root of the pool directory where tests and assets are used by
-isotovideo. For this reason, to schedule them, no path is needed.</p>
+isotovideo. For this reason, to schedule them, no path is needed. This
+also holds when the worker does not share the web-UI&#39;s asset directory,
+e.g. with <a href="#asset-caching">asset caching</a>; see <a href="#where_assets_are_available_on_workers">where assets are available
+on workers</a>.</p>
 </blockquote>
 <p>A valid test module format looks like this:</p>
 <div class="sourceCode" id="cb235"><pre class="sourceCode perl"><code class="sourceCode perl"><span id="cb235-1"><a href="#cb235-1" aria-hidden="true" tabindex="-1"></a><span class="im">use</span><span class="co"> </span>Mojo::Base <span class="ot">&#39;</span><span class="ss">consoletest</span><span class="ot">&#39;</span>;</span>
@@ -9653,6 +9680,12 @@ chromedriver instance the variable
 <code>OPENQA_SELENIUM_TEST_STARTUP_TIMEOUT</code> can be set to a higher
 value. See <a href="https://metacpan.org/pod/Selenium">https://metacpan.org/pod/Selenium</a>::Chrome#startup_timeout
 for details.</p>
+<p>The variable <code>OPENQA_SELENIUM_SCRIPT_TIMEOUT_MS</code> (default
+2000) sets how long a script executed via <code>execute_script</code>
+may run before chromedriver reports it as stuck. It is scaled by the
+same factor as the TimeLimit budgets. Note that chromedriver treats 0 as
+a zero budget rather than as &quot;no timeout&quot;, which makes every
+<code>execute_script</code> fail.</p>
 <p><a id="circleci-local-container"></a></p>
 <h3 data-number="9.11.5" id="run-tests-using-the-circleci-tool"><span class="header-section-number">9.11.5</span> Run tests using the circleci
 tool</h3>
