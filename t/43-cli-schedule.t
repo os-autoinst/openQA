@@ -19,7 +19,7 @@ use OpenQA::Test::Utils qw(perform_minion_jobs);
 use OpenQA::Schema::Result::ScheduledProducts;
 use Mojo::Server::Daemon;
 use Mojo::File qw(tempdir tempfile);
-use Test::Output qw(combined_like);
+use Test::Output qw(combined_like combined_from);
 use Test::MockModule;
 
 $ENV{OPENQA_CLI_RETRIES} = 0;
@@ -30,14 +30,14 @@ my $schedule = OpenQA::CLI::schedule->new;
 # change API to simulate job state/result changes
 my $job_controller_mock = Test::MockModule->new('OpenQA::WebAPI::Controller::API::V1::Job');
 my @job_mock_results = (PASSED, SOFTFAILED, PASSED, USER_CANCELLED, PASSED, SOFTFAILED, PASSED, SOFTFAILED);
-$job_controller_mock->redefine(
-    get_status => sub ($self) {
-        # reply as usual
-        $job_controller_mock->original('get_status')->($self);
-        # fake that the job is done which will affect the next status query
-        my $job = $self->schema->resultset('Jobs')->find(int($self->stash('jobid')));
-        $job->done(result => (shift(@job_mock_results) // PASSED), reason => 'mocked') if $job && $job->result eq NONE;
-    });
+my $mock_job_completion = sub ($self) {
+    # reply as usual
+    $job_controller_mock->original('get_status')->($self);
+    # fake that the job is done which will affect the next status query
+    my $job = $self->schema->resultset('Jobs')->find(int($self->stash('jobid')));
+    $job->done(result => (shift(@job_mock_results) // PASSED), reason => 'mocked') if $job && $job->result eq NONE;
+};
+$job_controller_mock->redefine(get_status => $mock_job_completion);
 
 # start web server
 my $daemon = Mojo::Server::Daemon->new(listen => ['http://127.0.0.1']);
@@ -137,6 +137,158 @@ subtest 'monitor jobs as a separate command' => sub {
     $job_controller_mock->unmock('get_status');
     combined_like { $res = $monitor->run(@basic_options, '-f', 104) } qr/105/s, 'followed job via clone';
     is $res, 0, 'zero return-code if clone of followed jobs ok';
+};
+
+subtest 'monitor scheduled product as a separate command' => sub {
+    my $res;
+    my $monitor = OpenQA::CLI::monitor->new;
+    my $jobs = $schema->resultset('Jobs');
+    $jobs->create({id => $_, TEST => "test-$_"}) for (200 .. 201);
+    $schema->resultset('ScheduledProducts')->create(
+        {
+            id => 50,
+            distri => 'opensuse',
+            version => '13.1',
+            flavor => 'DVD',
+            arch => 'i586',
+            status => 'scheduled',
+            settings => {},
+            results => {
+                successful_job_ids => [200, 201]}});
+    $job_controller_mock->mock(
+        get_status => sub ($self) {
+            $job_controller_mock->original('get_status')->($self);
+            my $job = $self->schema->resultset('Jobs')->find(int($self->stash('jobid')));
+            $job->done(result => (shift(@job_mock_results) // PASSED), reason => 'mocked')
+              if $job && $job->result eq NONE;
+        });
+    @job_mock_results = (PASSED, SOFTFAILED);
+    combined_like { $res = $monitor->run(@basic_options, '--scheduled-product-id', 50) }
+    qr/Job state of job ID 200.*Job state of job ID 201/s, 'jobs of scheduled product monitored';
+    is $res, 0, 'zero return-code if all jobs of scheduled product ok';
+    $job_controller_mock->unmock('get_status');
+};
+
+subtest 'monitor scheduled product error case' => sub {
+    my $res;
+    my $monitor = OpenQA::CLI::monitor->new;
+    $schema->resultset('ScheduledProducts')->create(
+        {
+            id => 51,
+            distri => 'opensuse',
+            version => '13.1',
+            flavor => 'DVD',
+            arch => 'i586',
+            status => 'fatal_error',
+            settings => {},
+            results => {
+                error => 'scheduling failed'
+            }});
+    combined_like { $res = $monitor->run(@basic_options, '--scheduled-product-id', 51) } qr/scheduling failed/s,
+      'error logged for scheduled product failure';
+    is $res, 1, 'non-zero return-code if scheduled product failed';
+};
+
+subtest 'monitor scheduled product without jobs' => sub {
+    my $res;
+    my $monitor = OpenQA::CLI::monitor->new;
+    $schema->resultset('ScheduledProducts')->create(
+        {
+            id => 52,
+            distri => 'opensuse',
+            version => '13.1',
+            flavor => 'DVD',
+            arch => 'i586',
+            status => 'scheduled',
+            settings => {},
+            results => {
+                successful_job_ids => []}});
+    combined_like { $res = $monitor->run(@basic_options, '--scheduled-product-id', 52) }
+    qr/Scheduled product 52 scheduled no jobs/, 'message logged for scheduled product without jobs';
+    is $res, 0, 'zero return-code if scheduled product scheduled no jobs';
+};
+
+subtest 'monitor scheduled product in addition to job IDs' => sub {
+    my $res;
+    my $monitor = OpenQA::CLI::monitor->new;
+    $schema->resultset('Jobs')->create({id => $_, TEST => "test-$_"}) for (210 .. 211);
+    $schema->resultset('ScheduledProducts')->create(
+        {
+            id => 54,
+            distri => 'opensuse',
+            version => '13.1',
+            flavor => 'DVD',
+            arch => 'i586',
+            status => 'scheduled',
+            settings => {},
+            results => {
+                successful_job_ids => [210]}});
+    @job_mock_results = (PASSED, PASSED);
+    $job_controller_mock->mock(get_status => $mock_job_completion);
+    my $output = combined_from { $res = $monitor->run(@basic_options, '--scheduled-product-id', 54, 211) };
+    like $output, qr/Job state of job ID 210/s, 'job of scheduled product monitored';
+    like $output, qr/Job state of job ID 211/s, 'job ID given as argument monitored as well';
+    is $res, 0, 'zero return-code if all monitored jobs ok';
+    $job_controller_mock->unmock('get_status');
+};
+
+subtest 'monitor scheduled product with failed job creation' => sub {
+    my $res;
+    my $monitor = OpenQA::CLI::monitor->new;
+    $schema->resultset('ScheduledProducts')->create(
+        {
+            id => 55,
+            distri => 'opensuse',
+            version => '13.1',
+            flavor => 'DVD',
+            arch => 'i586',
+            status => 'scheduled',
+            settings => {},
+            results => {
+                successful_job_ids => [212],
+                failed_job_info => [
+                    {job_id => 213, error_messages => ['parent job not found']},
+                    {job_name => 'test-214', error_message => 'duplicate job detected'}]}});
+    my $output = combined_from { $res = $monitor->run(@basic_options, '--scheduled-product-id', 55) };
+    like $output, qr/parent job not found/, 'failure of job creation reported';
+    like $output, qr/duplicate job detected/, 'failure of further job creation reported';
+    is $res, 1, 'non-zero return-code if jobs of the scheduled product could not be created';
+};
+
+subtest 'monitor non-existent scheduled product' => sub {
+    my $res;
+    my $monitor = OpenQA::CLI::monitor->new;
+    my $output = combined_from { $res = $monitor->run(@basic_options, '--scheduled-product-id', 999999) };
+    like $output, qr/Scheduled product does not exist/, 'api error reported for non-existent scheduled product';
+    (my $plain_output = $output) =~ s/\e\[[0-9;]*m//g;
+    unlike $plain_output, qr/^\d+$/m, 'no bare return code printed as error message';
+    is $res, 1, 'non-zero return-code if scheduled product does not exist';
+};
+
+subtest 'monitor without job IDs or scheduled product' => sub {
+    my $monitor = OpenQA::CLI::monitor->new;
+    throws_ok { $monitor->run(@basic_options) } qr/Usage: openqa-cli monitor/, 'usage error without job IDs';
+};
+
+subtest 'monitor scheduled product still being scheduled' => sub {
+    my $res;
+    my $monitor = OpenQA::CLI::monitor->new;
+    $schema->resultset('Jobs')->create({id => 220, TEST => 'test-220'});
+    my @statuses = qw(scheduling scheduled);
+    my $iso_mock = Test::MockModule->new('OpenQA::WebAPI::Controller::API::V1::Iso');
+    $iso_mock->redefine(
+        show_scheduled_product => sub ($self) {
+            $self->render(
+                json => {status => (shift @statuses // 'scheduled'), results => {successful_job_ids => [220]}});
+        });
+    @job_mock_results = (PASSED);
+    $job_controller_mock->mock(get_status => $mock_job_completion);
+    my $output = combined_from { $res = $monitor->run(@basic_options, '--scheduled-product-id', 56) };
+    is scalar @statuses, 0, 'product polled again while it was still being scheduled';
+    like $output, qr/Job state of job ID 220/s, 'job of the product monitored after scheduling finished';
+    is $res, 0, 'zero return-code if the product scheduled an ok job';
+    $job_controller_mock->unmock('get_status');
+    $iso_mock->unmock('show_scheduled_product');
 };
 
 subtest 'api command preserves lowercase keys for routes expecting them' => sub {
