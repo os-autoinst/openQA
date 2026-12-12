@@ -682,6 +682,7 @@ subtest 'failed step details request resets the preview' => sub {
         desc => 'preview of the first fetched step shown'
     );
 
+    $driver->get_log('browser');
     $driver->execute_script('window.fetch = () => Promise.reject(new Error("simulated network failure"));');
     my @step_links = @{$driver->find_elements('.links_a a[data-url]', 'css')};
     $step_links[1]->click();
@@ -696,6 +697,10 @@ subtest 'failed step details request resets the preview' => sub {
       'hash does not point at the step that failed to load';
     is $driver->execute_script('return document.getElementById("preview_container_out").style.display;'), 'none',
       'preview container hidden';
+    my @console_messages = grep { $_->{level} ne 'DEBUG' && $_->{level} ne 'INFO' } @{$driver->get_log('browser')};
+    is scalar @console_messages, 1, 'only the expected console message logged';
+    like $console_messages[0]->{message}, qr{Failed to load data from: .*simulated network failure},
+      'failure reported on the console';
 };
 
 subtest 'misc details: title, favicon, go back, go to source view, go to log view' => sub {
