@@ -1272,6 +1272,25 @@ openqa-cli reservation --worker-host=worker01.infra.opensuse.org --release
 openqa-cli reservation --worker-host=worker01.infra.opensuse.org --class=poo167749 --comment="poo#167749 host verification" --duration=1d
 ```
 
+- **Wait for idle before updating**: `--wait-idle` blocks after the reservation
+  until no instance of the host is running a job, which makes a host update safe
+  while verification jobs on other hosts keep running. `--timeout` caps the wait
+  (same syntax as `--duration`, default `30m`), so the command can return up to
+  one `--poll-interval` later; it exits non-zero on timeout and leaves the
+  reservation active. An explicit `--duration` must be longer than `--timeout`,
+  otherwise the command refuses to start; without `--duration` the instance's
+  default duration applies, so a longer `--timeout` can let the reservation
+  expire while the command still waits. `--poll-interval` sets the seconds
+  between checks (default `10`, at least `1`), and `--timeout=0` polls exactly
+  once. Each check reports the jobs that keep the host busy. A class-tagged
+  reservation (`--class`) keeps admitting jobs that require that class, so the
+  host cannot be expected to settle and `--wait-idle` refuses to run with
+  `--class`. For a host update, reserve the host without a class:
+
+```bash
+openqa-cli reservation --worker-host=worker01.infra.opensuse.org --comment="Kernel update" --duration=2h --wait-idle --timeout=1h
+```
+
 ### Worker host administration
 
 Clicking on any host name in the workers table or a worker's detail page
