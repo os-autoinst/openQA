@@ -191,6 +191,23 @@ subtest 'displaying image result with candidates' => sub {
     $step_el->click();
 };
 
+subtest 'showing only the screenshot clears the selected needle' => sub {
+    my $step_el = $driver->find_element('[href="#step/bootloader/1"]');
+    $step_el->click();
+    wait_for_element(selector => '#candidatesMenu', is_displayed => 1)->click;
+    wait_for_element(selector => '#needlediff_selector tbody tr', desc => 'candidate needle row shown')->click;
+    wait_for_element(selector => '#needlediff_selector tbody tr.selected', desc => 'needle row selected');
+    like $driver->find_element('#current_needle_label')->get_text,
+      qr/bootmenu-dvd-12\.3/, 'selected needle shown as label';
+
+    $driver->find_element('#screenshot_button')->click;
+    is $driver->find_element('#current_needle_label')->get_text, 'Screenshot',
+      'label shows screenshot after clearing the needle';
+    is scalar @{$driver->find_elements('#needlediff_selector tbody tr.selected')}, 0, 'no needle row selected anymore';
+    ok !$driver->find_element('#screenshot_button')->is_enabled, 'screenshot button disabled after clearing the needle';
+    $step_el->click();
+};
+
 subtest 'displaying image result with deleted candidate' => sub {
     my $step_el = wait_for_element(selector => '[href="#step/installer_timezone/1"]');
     $step_el->click();
