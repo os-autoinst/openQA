@@ -132,9 +132,11 @@ our @EXPORT =    ## no critic (Modules::ProhibitAutomaticExportation)
   render_escaped_refs
   asset_type_from_setting
   check_download_url
+  redact_url_credentials
   check_download_passlist
   get_url_short
   create_downloads_list
+  is_repo_download
   create_git_clone_list
   human_readable_size
   locate_asset
@@ -347,11 +349,17 @@ sub get_ws_status_only_url ($job_id) { "liveviewhandler/tests/$job_id/developer/
 
 sub run_cmd_with_log ($cmd) { run_cmd_with_log_return_error($cmd)->{status} }
 
+# replaces the password of a URL with '***' so it can be logged
+sub redact_url_credentials ($url) {
+    return $url if !defined $url;
+    return $url =~ s{(://[^/?#@]*):[^/?#@]*@}{$1:***@}gr;
+}
+
 sub run_cmd_with_log_return_error ($cmd, %args) {
     my $stdout_level = $args{stdout} // 'debug';
     my $stderr_level = $args{stderr} // 'debug';
     my $output_file = $args{output_file};
-    log_info('Running cmd: ' . (join ' ', @$cmd));
+    log_info('Running cmd: ' . (join ' ', map { redact_url_credentials($_) } @$cmd));
     try {
         my ($stdin, $stdout, $stderr) = ('') x 3;
         my @out_args = defined $output_file ? ('>', $output_file, '2>', \$stderr) : (\$stdout, \$stderr);
@@ -412,7 +420,7 @@ sub asset_type_from_setting ($setting, $value = undef) {
     return 'hdd' if $setting =~ /^HDD_\d+$/;
     # non-absolute-path value of UEFI_PFLASH_(CODE|VARS) treated as HDD asset
     return 'hdd' if $setting =~ /^UEFI_PFLASH_(?:CODE|VARS)$/ && ($value // '') !~ m{^/};
-    return 'repo' if $setting =~ /^REPO_\d+$/;
+    return 'repo' if $setting eq 'REPO' || $setting =~ /^REPO_\d+$/;
     return 'other' if $setting =~ /^ASSET_\d+$/ || $setting eq 'KERNEL' || $setting eq 'INITRD';
     # empty string if this doesn't look like an asset type
     return '';
@@ -579,7 +587,7 @@ sub create_downloads_list ($job_settings) {
         next unless ($short);
         my $filename = $job_settings->{$short};
         unless ($filename) {
-            log_debug("No target filename set for $url. Ignoring $arg");
+            log_debug('No target filename set for ' . redact_url_credentials($url) . ". Ignoring $arg");
             next;
         }
         # We're only going to allow downloading of asset types. We also
@@ -592,7 +600,11 @@ sub create_downloads_list ($job_settings) {
         # Find where we should download the file to
         my $fullpath = locate_asset($assettype, $filename, mustexist => 0);
 
-        unless (-s $fullpath) {
+        # a repo asset is re-synced on every scheduled download, so an existing directory does not skip
+        # it, but a fixed asset is managed by the admin and a download must not replace it; a name equal
+        # to "fixed" addresses the fixed directory itself
+        my $skip = $fullpath =~ m{/fixed(?:/|$)} || ($assettype ne 'repo' && -s $fullpath);
+        unless ($skip) {
             # if the file doesn't exist, add the url/target path and extraction
             # flag as a key/value pair to the %downloads hash
             $downloads{$url} = [$fullpath, $do_extract];
@@ -603,6 +615,11 @@ sub create_downloads_list ($job_settings) {
 
 sub _empty_or_relates_to_default_checkout ($dir_job_var) {
     return !(defined $dir_job_var) || (length $dir_job_var == 0) || _relates_to_default_checkout($dir_job_var);
+}
+
+sub is_repo_download ($url, $target) {
+    return 1 if path($target)->dirname->basename eq 'repo';
+    return (Mojo::URL->new($url)->scheme // '') eq 'rsync';
 }
 
 sub create_git_clone_list ($job_settings, $clones = {}) {

@@ -332,6 +332,8 @@ subtest 'Plugins handling' => sub {
 subtest asset_type_from_setting => sub {
     use OpenQA::Utils 'asset_type_from_setting';
     is asset_type_from_setting('ISO'), 'iso', 'simple from ISO';
+    is asset_type_from_setting('REPO'), 'repo', 'simple from REPO';
+    is asset_type_from_setting('REPO_1'), 'repo', 'simple from REPO_1';
     is asset_type_from_setting('UEFI_PFLASH_CODE'), 'hdd', 'simple from UEFI_PFLASH_CODE';
     is asset_type_from_setting('UEFI_PFLASH_CODE', 'relative'), 'hdd', 'relative from UEFI_PFLASH_CODE';
     is asset_type_from_setting('UEFI_PFLASH_CODE', '/absolute'), '', 'absolute from UEFI_PFLASH_CODE';
@@ -370,6 +372,7 @@ subtest parse_assets_from_settings => sub {
         ISO_2 => {type => 'iso', name => 'foo_2.iso'},
         HDD_1 => {type => 'hdd', name => 'hdd_1.qcow2'},
         HDD_2 => {type => 'hdd', name => 'hdd_2.qcow2'},
+        REPO => {type => 'repo', name => 'repo'},
         REPO_1 => {type => 'repo', name => 'repo_1'},
         REPO_2 => {type => 'repo', name => 'repo_2'},
         ASSET_1 => {type => 'other', name => 'asset_1.pm'},
@@ -585,6 +588,75 @@ subtest 'create downloads list' => sub {
     my $utils_mocked = Test::MockModule->new('OpenQA::Utils')->redefine(locate_asset => 'foo/bar');
     is_deeply create_downloads_list({ISO_URL => 'test', ISO => 'test'}), {test => ['foo/bar', '0']},
       'valid download for asset URL';
+    is_deeply create_downloads_list({REPO_1_URL => 'http://example.com/repo', REPO_1 => 'repo'}),
+      {'http://example.com/repo' => ['foo/bar', '0']},
+      'valid download for REPO_1_URL';
+    is_deeply create_downloads_list({REPO_URL => 'http://example.com/repo', REPO => 'repo'}),
+      {'http://example.com/repo' => ['foo/bar', '0']},
+      'valid download for REPO_URL';
+
+    my $existing_tempdir = tempdir;
+    my $existing = $existing_tempdir->child('existing');
+    $existing->spurt('existing');
+    $utils_mocked->redefine(locate_asset => $existing->to_string);
+    is_deeply create_downloads_list({ISO_URL => 'test', ISO => 'test'}), {},
+      'existing ISO asset is not downloaded again';
+    is_deeply create_downloads_list({REPO_URL => 'http://example.com/repo', REPO => 'repo'}),
+      {'http://example.com/repo' => [$existing->to_string, '0']},
+      'existing repo directory is scheduled for a re-sync';
+
+    my $fixed = $existing_tempdir->child('repo', 'fixed', 'existing');
+    $fixed->make_path->child('repodata')->make_path;
+    $utils_mocked->redefine(locate_asset => $fixed->to_string);
+    is_deeply create_downloads_list({REPO_URL => 'http://example.com/repo', REPO => 'repo'}), {},
+      'a repository in the fixed directory is not replaced by a download';
+
+    $utils_mocked->redefine(locate_asset => $existing_tempdir->child('repo', 'fixed')->to_string);
+    is_deeply create_downloads_list({REPO_URL => 'http://example.com/repo', REPO => 'fixed'}), {},
+      'a repository named like the fixed directory does not replace it';
+
+    $existing_tempdir->child('iso', 'fixed')->make_path;
+    my $empty_fixed = $existing_tempdir->child('iso', 'fixed', 'empty.iso')->spurt('');
+    $utils_mocked->redefine(locate_asset => $empty_fixed->to_string);
+    is_deeply create_downloads_list({ISO_URL => 'test', ISO => 'empty.iso'}), {},
+      'an empty fixed asset is not replaced by a download';
+};
+
+subtest 'repository download detection' => sub {
+    ok is_repo_download('http://example.com/standard/', '/var/lib/openqa/share/factory/repo/standard'),
+      'a target below repo is a repository download';
+    ok is_repo_download('rsync://example.com/standard', '/tmp/standard'), 'an rsync URL is a repository download';
+    ok !is_repo_download('http://example.com/foo.iso', '/tmp/foo.iso'),
+      'a regular asset download is not a repository download';
+};
+
+subtest 'URL credentials are redacted in logged messages' => sub {
+    my @logged;
+    my $log_mock = Test::MockModule->new('OpenQA::Utils');
+    $log_mock->redefine(log_debug => sub { push @logged, @_ });
+    is_deeply create_downloads_list({REPO_URL => 'https://user:s3cret@example.com/repo'}), {},
+      'a URL without a target filename is ignored';
+    is scalar @logged, 1, 'the ignored setting is logged once';
+    like $logged[0], qr{No target filename set for https://user:\*\*\*\@example\.com/repo},
+      'the logged URL has the password redacted';
+    unlike $logged[0], qr/s3cret/, 'the password is not logged';
+};
+
+subtest 'credentials are redacted in logged commands' => sub {
+    is redact_url_credentials('https://user:pass@example.com/repo'), 'https://user:***@example.com/repo',
+      'password replaced';
+    is redact_url_credentials('rsync://user@example.com/repo'), 'rsync://user@example.com/repo',
+      'user without a password kept';
+    is redact_url_credentials('https://example.com/repo'), 'https://example.com/repo', 'URL without credentials kept';
+    is redact_url_credentials(undef), undef, 'undefined URL kept';
+
+    my @logged;
+    my $log_mock = Test::MockModule->new('OpenQA::Utils');
+    $log_mock->redefine(log_info => sub { push @logged, @_ });
+    run_cmd_with_log_return_error([qw(true https://user:pass@example.com/repo/)]);
+    like join(' ', @logged), qr{Running cmd: true https://user:\*\*\*\@example\.com/repo/},
+      'logged command has the password redacted';
+    unlike join(' ', @logged), qr/pass/, 'password not logged';
 };
 
 subtest 'reserved ports' => sub {
