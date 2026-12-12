@@ -7,32 +7,24 @@ the web UI and workers in the
 [Container based setup section](Installing.md#container_setup).
 
 This chapter describes how to deploy the containers for the openQA web UI
-and the workers using `docker-compose` or `podman-compose`.
-
-There is also an approach using Fedora-based images mentioned but it is not
-supported by upstream.
+and the workers using `podman` or `docker-compose`.
 
 ## Get container images
 
-You can either build the images locally or use Fedora images from Docker Hub.
+The images are built from the sub-directories of `container/`:
 
-For the `docker-compose` setup it is required to build the images locally.
-However, it is done via `docker-compose` and explained later so this section can
-be skipped.
-
-### Download Fedora-based images from the Docker Hub
-
-    podman pull fedoraqa/openqa_data
-    podman pull fedoraqa/openqa_webui
-    podman pull fedoraqa/openqa_worker
-
-### Build openSUSE-based images locally
-
+    cd container
     podman build -t openqa_data ./openqa_data
     podman build -t openqa_webui ./webui
     podman build -t openqa_worker ./worker
 
-## Setup with Fedora-based images
+The `docker-compose` setup builds its web UI and worker images itself and is
+explained below, so this section can be skipped for it. The `openqa_data` image
+is only needed for the podman data-container setup in the next section and for
+the data container on a worker host further below; the `*.service` units in
+`container/systemd` only start the containers that setup creates.
+
+## Setup with a data container using podman
 
 ### Data storage and directory structure
 
@@ -59,8 +51,9 @@ and
 respectively.
 
 Otherwise, when you want to have the big files (isos and disk images, tests and
-needles) outside of the Volume container, you should create this file
-structure from within the directory you are going to execute the container:
+needles) outside of the Volume container, create this file structure from
+within `container/` in your checkout, which is the `$PWD` the `podman run`
+commands below mount from:
 
     mkdir -p data/factory/{iso,hdd} data/tests
 
@@ -69,22 +62,10 @@ setup SELinux properly. If you are having problems with it, run this command:
 
     chcon -Rt svirt_sandbox_file_t data
 
-### Update firewall rules
-
-There is a [bug in Fedora](https://bugzilla.redhat.com/show_bug.cgi?id=1244124)
-with `docker-1.7.0-6` package that prevents containers to communicate with
-each other. This bug prevents workers to connect to the web UI. If you use
-docker, as a workaround, run:
-
-    sudo iptables -A DOCKER --source 0.0.0.0/0 --destination 172.17.0.0/16 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
-    sudo iptables -A DOCKER --destination 0.0.0.0/0 --source 172.17.0.0/16 -j ACCEPT
-
-on the host machine.
-
 ### Run the data and web UI containers
 
-    podman run -d -h openqa_data --name openqa_data -v "$PWD"/data/factory:/data/factory -v "$PWD"/data/tests:/data/tests fedoraqa/openqa_data
-    podman run -d -h openqa_webui --name openqa_webui --volumes-from openqa_data -p 80:80 -p 443:443 fedoraqa/openqa_webui
+    podman run -d -h openqa_data --name openqa_data -v "$PWD"/data/factory:/data/factory -v "$PWD"/data/tests:/data/tests openqa_data
+    podman run -d -h openqa_webui --name openqa_webui --volumes-from openqa_data -p 80:80 -p 443:443 openqa_webui
 
 You can change the `-p` parameters if you do not want the openQA instance to occupy ports 80 and 443, e.g. `-p 8080:80 -p 8043:443`, but this will cause
 problems if you wish to set up workers on other hosts (see below). You do need
@@ -103,20 +84,20 @@ becomes its administrator.
 
 Then log in, go to <https://localhost/api_keys>, generate key and secret. Then
 run the following command substituting `KEY` and `SECRET` with the generated
-values:
+values, which writes both client.conf sections the data container ships:
 
-    exec -it openqa_data /scripts/client-conf set -l KEY SECRET
+    podman exec -it openqa_data sh -c 'printf "[openqa_webui]\nkey = KEY\nsecret = SECRET\n\n[localhost]\nkey = KEY\nsecret = SECRET\n" > /data/conf/client.conf'
 
 ### Run the worker container
 
-    podman run -d -h openqa_worker_1 --name openqa_worker_1 --link openqa_webui:openqa_webui --volumes-from openqa_data --privileged fedoraqa/openqa_worker
+    podman run -d -h openqa_worker_1 --name openqa_worker_1 --link openqa_webui:openqa_webui --volumes-from openqa_data --privileged openqa_worker
 
 Check whether the worker connected in the web UI's administration interface.
 
 To add more workers, increase the number that is used in hostname and
 container name, so to add worker 2 use:
 
-    podman run -d -h openqa_worker_2 --name openqa_worker_2 --link openqa_webui:openqa_webui --volumes-from openqa_data --privileged fedoraqa/openqa_worker
+    podman run -d -h openqa_worker_2 --name openqa_worker_2 --link openqa_webui:openqa_webui --volumes-from openqa_data --privileged openqa_worker
 
 ### Enable services
 
@@ -132,43 +113,43 @@ have to keep doing it manually. To install and enable them:
 Of course, if you set up two workers, also do `sudo systemctl enable`
 `openqa-worker@2.service`, and so on.
 
-### Get tests, ISOs and create disks
+### Get tests and ISOs
 
-You have to put your tests under `data/tests` directory and ISOs under
-`data/factory/iso` directory. For testing Fedora, run:
+You have to put your tests under `data/tests` and your ISOs under
+`data/factory/iso`, both relative to `container/` as above. For testing
+openSUSE, follow [this guide](GettingStarted.md#get-testing).
 
-    git clone https://bitbucket.org/rajcze/openqa_fedora data/tests/fedora
-    wget https://dl.fedoraproject.org/pub/alt/stage/22_Beta_RC3/Server/x86_64/iso/Fedora-Server-netinst-x86_64-22_Beta.iso -O data/factory/iso/Fedora-Server-netinst-x86_64-22_Beta_RC3.iso
+The mounted directories are owned by your user on the host. The services in the
+web UI container run as `geekotest` and the worker runs its jobs as
+`_openqa-worker`. Each image gives its account a private group of its own, and
+both accounts are members of `nogroup`, so hand the directories to `geekotest`
+with `nogroup` as the group and let the group write the directory the worker
+fills with HDD images, instead of making everything world-writable:
 
-And set permissions, so any user can read/write the data:
+    podman exec openqa_webui id -u geekotest
+    podman exec openqa_webui getent group nogroup
+    sudo chown -R <uid>:<nogroup-gid> data/tests data/factory
+    sudo chmod -R g+rwX data/factory
 
-    chmod -R 777 data
-
-This step is unfortunately necessary with Docker because Docker
-[can not mount a volume with
-specific user ownership](https://github.com/docker/docker/issues/7198) in
-container, so ownership of mounted folders (uid and gid) is the same as on your
-host system (presumably 1000:1000 which maps into nonexistent user in all of the
-containers).
+Your user can no longer write there, so adding an ISO or editing needles on the
+host needs `sudo` again. The `sudo` assumes rootful `podman`, as the port
+bindings above do; with a rootless setup run both commands through
+`podman unshare` as your own user instead.
 
 If you wish to keep the tests (for example) separate from the shared directory,
 for any reason (we do, in our development scenario) refer to the
-[Developing tests with Container setup] section at the end of this document.
+[Developing tests with container setup](#developing-tests-with-container-setup)
+section at the end of this document.
 
-Populate the openQA database:
+Populate the openQA database with the templates of your test distribution, e.g.:
 
-    podman exec openqa_webui /var/lib/openqa/tests/fedora/templates
+    podman exec openqa_webui /var/lib/openqa/share/tests/<test-distribution>/products/<product>/templates
 
-Create all necessary disk images:
+`<test-distribution>` is the directory name under `data/tests` and
+`<product>` is a directory under its `products/` directory; the two do not have
+to match.
 
-    cd data/factory/hdd && createhdds.sh VERSION
-
-where `VERSION` is the current stable Fedora version (its images will be created
-for upgrade tests) and createhdds.sh is in `openqa_fedora_tools` repository in
-`/tools` directory. Note that you have to have `libguestfs-tools` and
-`libguestfs-xfs` installed.
-
-## Setup openQA with openSUSE-based images and docker-compose
+## Setup openQA with docker-compose
 
 All relative paths in this section are relative to a checkout of openQA's Git
 repository.
@@ -201,6 +182,12 @@ livehandler and gru.
 All the data which normally ends up under `/var/lib/openqa` in the default setup
 will be stored under `container/webui/workdir/data`. The database will be stored
 under `container/webui/workdir/db`.
+
+Create those bind mount sources as your own user, otherwise `docker-compose`
+creates the missing ones as `root`:
+
+    cd container/webui
+    mkdir -p workdir/data/factory/{hdd,iso,other,tmp} workdir/data/{images,testresults,tests} workdir/db
 
 ### Build images
 
@@ -266,10 +253,11 @@ consecutive numbers for the `--instance` parameter:
     cd container/worker
     ./launch_workers_pool.sh --size=<number-of-workers>
 
-### Get tests, ISOs and create disks
+### Get tests and ISOs
 
-You have to put your tests under `data/tests` directory and ISOs under
-`data/factory/iso` directory. For testing openSUSE, follow
+You have to put your tests under `container/webui/workdir/data/tests` and your
+ISOs under `container/webui/workdir/data/factory/iso`, both relative to the
+checkout. For testing openSUSE, follow
 [this guide](GettingStarted.md#get-testing).
 
 The test distribution might have additional dependencies which need to be
@@ -316,22 +304,32 @@ For instance, to use sshfs on the new worker host, run:
     sshfs -o context=unconfined_u:object_r:svirt_sandbox_file_t:s0 openqa_webui:/path/to/data /path/to/data
 
 Of course, the worker host must have an ssh key the web UI host will accept.
-You can add this mount to `/etc/fstab` to make it permanent. Then check `openqa_fedora_tools` out on the worker host and run the data
-container, as described above:
+You can add this mount to `/etc/fstab` to make it permanent. Build the
+`openqa_data` and `openqa_worker` images on the worker host first, as described
+in [Get container images](#get-container-images), which needs a checkout of
+openQA there. Then run the data container on the worker host:
 
-    podman run -d -h openqa_data --name openqa_data -v /path/to/data/factory:/data/factory -v /path/to/data/tests:/data/tests fedoraqa/openqa_data
+    podman run -d -h openqa_data --name openqa_data -v /path/to/data/factory:/data/factory -v /path/to/data/tests:/data/tests openqa_data
 
-and set up the API key with `podman exec -ti openqa_data /scripts/set_keys`. Finally create a worker container, but omit the use of `--link`. Ensure you
+and set up the API key with:
+
+    podman exec -it openqa_data sh -c 'printf "[openqa_webui]\nkey = KEY\nsecret = SECRET\n\n[localhost]\nkey = KEY\nsecret = SECRET\n" > /data/conf/client.conf'
+
+substituting `KEY` and `SECRET` with the generated values. The
+`data.template/conf/workers.ini` the image ships already points `HOST` at
+`openqa_webui`.
+
+Finally create a worker container, but omit the use of `--link`. Ensure you
 use a hostname which is different from all other worker instances on all other
 hosts. The container name only has to be unique on this host, but it probably
 makes sense to always match the hostname to the container name:
 
-    podman run -h openqa_worker_3 --name openqa_worker_3 -d --volumes-from openqa_data --privileged fedoraqa/openqa_worker
+    podman run -h openqa_worker_3 --name openqa_worker_3 -d --volumes-from openqa_data --privileged openqa_worker
 
 If the container will not be able to resolve the `openqa_webui` hostname (this depends on your network setup) you can use `--add-host` to add a line to
 `/etc/hosts` when running the container:
 
-    podman run -h openqa_worker_3 --name openqa_worker_3 -d --add-host="openqa_webui:10.0.0.1" --volumes-from openqa_data --privileged fedoraqa/openqa_worker
+    podman run -h openqa_worker_3 --name openqa_worker_3 -d --add-host="openqa_webui:10.0.0.1" --volumes-from openqa_data --privileged openqa_worker
 
 Worker instances always expect to find the server as `openqa_webui`; if this will not work you must adjust the `/data/conf/client.conf` and
 `/data/conf/workers.ini` files in the data container. You will also need to
@@ -339,45 +337,75 @@ adjust these files if you use non-standard ports (see above).
 
 ### Keeping all data in the Data Volume container
 
-If you decided to keep all the data in the Volume container (`openqa_data`), run the following commands:
-
-    podman exec openqa_data mkdir -p data/factory/{iso,hdd} data/tests
-    podman exec openqa_data chmod -R 777 data/factory/{iso,hdd} data/tests
+If you decided to keep all the data in the Volume container (`openqa_data`), the
+image creates `data/factory/hdd`, `data/factory/iso` and `data/tests` writable
+for the containers.
 
 In the
 [section about running the web UI and data container](ContainerizedSetup.md#run-the-data-and-web-ui-containers),
 use the `openqa_data`
 container like this instead:
 
-    podman run -d -h openqa_data --name openqa_data fedoraqa/openqa_data
+    podman run -d -h openqa_data --name openqa_data openqa_data
 
-And finally, download the tests and ISOs directly into the container:
+The template has no `data/images` directory, which the web UI image expects, so
+create it once in the running container:
 
-    podman exec openqa_data git clone https://bitbucket.org/rajcze/openqa_fedora /data/tests/fedora
-    podman exec openqa_data wget https://dl.fedoraproject.org/pub/alt/stage/22_Beta_RC3/Server/x86_64/iso/Fedora-Server-netinst-x86_64-22_Beta.iso -O /data/factory/iso/Fedora-Server-netinst-x86_64-22_Beta_RC3
+    podman exec openqa_data mkdir -p /data/images
 
-The rest of the steps should be the same.
+And finally, download the tests and ISOs directly into the container rather than
+into the checkout paths above, e.g.:
+
+    podman exec openqa_data git clone <test-distribution-repository> /data/tests/<test-distribution>
+    podman exec openqa_data wget <iso-url> -O /data/factory/iso/<iso-name>
+
+Those commands run as root inside the container, so hand the downloaded files,
+and the `data/images` directory created above, to the web UI's user afterwards,
+with the `<uid>` and `<nogroup-gid>` shown above:
+
+    podman exec openqa_data chown -R <uid>:<nogroup-gid> /data/images /data/tests /data/factory/iso
+
+The remaining steps are the same, except the ownership change of the host
+directories above, which does not apply to this variant.
 
 ### Keeping all data on the host system
 
 If you want to keep all the data in the host system and you prefer not to use
-a Volume Container, run the following commands:
+a Volume Container, run the following commands from within `container/`:
 
-    cp -a openqa_data/data.template data
+    cp -a openqa_data/data.template/. data
+    mkdir -p data/images
     chcon -Rt svirt_sandbox_file_t data
+    sudo chown -R <uid>:<nogroup-gid> data
+    sudo chmod -R g+rwX data/factory data/testresults
+
+`<uid>` is the `geekotest` UID and `<nogroup-gid>` the `nogroup` GID inside the
+web UI image. If no container from that image runs yet, the image prints both:
+
+    podman run --rm openqa_webui sh -c 'id -u geekotest; getent group nogroup'
+
+Without that ownership change the services cannot write `data/testresults` and
+`data/images`, and without the group write the worker cannot create HDD images
+below `data/factory/hdd`. The template ships no `data/images`, which the web UI
+image expects, so the `mkdir` creates it.
 
 In the
 [section about running the web UI and data container](ContainerizedSetup.md#run-the-data-and-web-ui-containers),
-do **not** run the `openqa_data`
-container and run the `webui` container like this instead: podman run -d -h openqa_webui -v `pwd`/data:/data --name openqa_webui -p 443:443 -p 80:80 fedoraqa/openqa_webui:4.1-3.12 Change OpenID provider in `data/conf/openqa.ini` under `provider` in
-`[openid]` section and then put Key and Secret under both sections in
-`data/conf/client.conf`.
+do **not** run the `openqa_data` container and run the `webui` container like
+this instead:
+
+    podman run -d -h openqa_webui -v "$PWD"/data:/data --name openqa_webui -p 443:443 -p 80:80 openqa_webui
+
+The configuration files below `data/conf` belong to `geekotest` too, so edit
+them with `sudo`. Set the provider in the `[openid]` section of
+`data/conf/openqa.ini` and put the key and secret under both sections in
+`data/conf/client.conf` as described above.
 
 In the
 [run worker container section](ContainerizedSetup.md#run-the-worker-container),
 run the worker as:
 
-    podman run -h openqa_worker_1 --name openqa_worker_1 -d --link openqa_webui:openqa_webui -v `pwd`/data:/data --volumes-from openqa_webui --privileged fedoraqa/openqa_worker:4.1-3.12 1
+    podman run -h openqa_worker_1 --name openqa_worker_1 -d --link openqa_webui:openqa_webui -v "$PWD"/data:/data --volumes-from openqa_webui --privileged openqa_worker
 
 Then continue with tests and ISOs downloading as before.
 
@@ -389,7 +417,9 @@ Git, we still want to retain the original owner and permissions, even when we
 update/create needles from openQA. To accomplish this, we can use BindFS.
 An example entry in `/etc/fstab`:
 
-    bindfs#/home/jskladan/src/openQA/openqa_fedora    /home/jskladan/src/openQA/openqa_fedora_tools/docker/data/tests/fedora    fuse    create-for-user=jskladan,create-for-group=jskladan,create-with-perms=664:a+X,perms=777    0    0
+    bindfs#/home/jskladan/src/os-autoinst-distri-opensuse    /home/jskladan/src/openQA/container/data/tests/opensuse    fuse    create-for-user=jskladan,create-for-group=jskladan,create-with-perms=664:a+X,perms=777    0    0
 
-Mounts the `openqa_fedora` directory to the `…/tests/fedora directory`. All files in the `tests/fedora` directory seem to have 777 permissions set, but new files are created (in the underlying `openqa_fedora` directory) with
-`jskladan:jskladan` user and group, and 664:a+X permissions.
+Mounts the test distribution checkout to the `container/data/tests/opensuse`
+directory. Files there appear with 777 permissions, but new files are created in
+the underlying checkout with the `jskladan:jskladan` user and group, and
+`664:a+X` permissions.
