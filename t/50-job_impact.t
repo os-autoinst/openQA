@@ -180,6 +180,16 @@ subtest 'resources parsing and default fallbacks' => sub {
     }
 };
 
+subtest 'class section without an applicable value does not stop the search' => sub {
+    my $factors = resolve_factors(
+        config => {},
+        by_class => {qemu_empty => {}, qemu_b => {slot_base_w => 60}},
+        worker_class => 'qemu_empty,qemu_b',
+    );
+    is $factors->{slot_base_w}, 60, 'the next class with an applicable value decides';
+    is $factors->{sources}->{slot_base_w}, 'ini_class:qemu_b', 'the factor is sourced from that class';
+};
+
 subtest 'power wattage calculation' => sub {
     my @cases = (
         {

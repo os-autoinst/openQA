@@ -170,21 +170,52 @@ subtest 'recomputing impact updates existing record' => sub {
 
 subtest 'class factors follow the worker that executed the job' => sub {
     local OpenQA::App->singleton->config->{job_impact_by_class} = {
+        tap => {slot_base_w => 80},
         qemu_a => {slot_base_w => 40},
         qemu_b => {slot_base_w => 60},
+        qemu_empty => {},
     };
 
     my $worker = $workers->create({host => 'impact-class-worker', instance => 1});
-    $worker->set_property(WORKER_CLASS => 'qemu_b');
-    my $job = _create_job({WORKER_CLASS => 'qemu_a,qemu_b'}, 'executing_worker_class');
+    $worker->set_property(WORKER_CLASS => 'tap,qemu_b');
+    my $job = _create_job({WORKER_CLASS => 'qemu_b'}, 'executing_worker_class');
     $job->update({assigned_worker_id => $worker->id, t_started => DateTime->now->subtract(seconds => 60)});
     $job->done(result => PASSED);
 
     my $impact = $job->discard_changes->impact;
     ok $impact, 'impact record created for a job executed by a class-specific worker';
     is $impact->factors->{sources}->{slot_base_w}, 'ini_class:qemu_b',
-      'class factors are resolved from the class the worker advertises';
-    is $impact->factors->{slot_base_w}, 60, 'slot_base_w of the executing worker class is stored';
+      'the class the job requested wins over a class the worker advertises first';
+    is $impact->factors->{slot_base_w}, 60, 'slot_base_w of the requested and advertised class is stored';
+
+    my $ordered_worker = $workers->create({host => 'impact-order-worker', instance => 1});
+    $ordered_worker->set_property(WORKER_CLASS => 'qemu_b,qemu_a');
+    my $ordered_job = _create_job({WORKER_CLASS => 'qemu_a,qemu_b'}, 'requested_class_order');
+    $ordered_job->update(
+        {assigned_worker_id => $ordered_worker->id, t_started => DateTime->now->subtract(seconds => 60)});
+    $ordered_job->done(result => PASSED);
+
+    my $ordered_impact = $ordered_job->discard_changes->impact;
+    is $ordered_impact->factors->{sources}->{slot_base_w}, 'ini_class:qemu_a',
+      'the requested order decides between two covered classes that both have a section';
+
+    my $empty_worker = $workers->create({host => 'impact-empty-worker', instance => 1});
+    $empty_worker->set_property(WORKER_CLASS => 'qemu_empty,qemu_b');
+    my $empty_job = _create_job({WORKER_CLASS => 'qemu_empty,qemu_b'}, 'empty_class_section');
+    $empty_job->update({assigned_worker_id => $empty_worker->id, t_started => DateTime->now->subtract(seconds => 60)});
+    $empty_job->done(result => PASSED);
+
+    my $empty_impact = $empty_job->discard_changes->impact;
+    is $empty_impact->factors->{sources}->{slot_base_w}, 'ini_class:qemu_b',
+      'an empty class section does not mask the next class with a value';
+
+    my $unrequested_job = _create_job({WORKER_CLASS => 'qemu_a'}, 'uncovered_requested_class');
+    $unrequested_job->update({assigned_worker_id => $worker->id, t_started => DateTime->now->subtract(seconds => 60)});
+    $unrequested_job->done(result => PASSED);
+
+    my $unrequested_impact = $unrequested_job->discard_changes->impact;
+    is $unrequested_impact->factors->{sources}->{slot_base_w}, 'ini_class:tap',
+      'the advertised classes stand in while none of them is requested';
 
     my $classless_worker = $workers->create({host => 'impact-classless-worker', instance => 1});
     my $fallback_job = _create_job({WORKER_CLASS => 'qemu_a,qemu_b'}, 'requested_worker_class_fallback');

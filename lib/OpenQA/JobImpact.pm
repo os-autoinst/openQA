@@ -60,6 +60,7 @@ sub resolve_factors (%args) {
     for my $c (@classes) {
         next unless $c && exists $by_class->{$c} && ref $by_class->{$c} eq 'HASH';
         my $class_factors = $by_class->{$c};
+        my $applied = 0;
         for my $k (keys %$class_factors) {
             my $v = $class_factors->{$k};
             next unless exists $defaults->{$k};
@@ -68,8 +69,9 @@ sub resolve_factors (%args) {
             next unless _is_valid_factor_value($k, $v);
             $factors{$k} = $v;
             $sources{$k} = "ini_class:$c";
+            $applied++;
         }
-        last;
+        last if $applied;
     }
 
     if ($factors{allow_job_setting_overrides}) {

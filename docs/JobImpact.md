@@ -89,8 +89,11 @@ priority first):
    (only if `allow_job_setting_overrides = 1` in configuration). A job setting
    that merely shares a factor name, e.g. `PUE`, is never read as a factor.
 2. **Class-specific configuration**: `[job_impact:<WORKER_CLASS>]` in `openqa.ini`,
-   selected by the class the worker that executed the job advertises. The job's
-   requested `WORKER_CLASS` list stands in while no worker is known.
+   selected by the first class that the job requested, that the worker that
+   executed the job advertises, and whose section provides an applicable value.
+   A worker advertises every class it serves, so its plain list is only used
+   while no requested class is covered, and the job's requested list while no
+   worker is known.
 3. **Global configuration**: `[job_impact]` section in `openqa.ini`.
 4. **System defaults**: Built into the configuration defaults shipped with
    openQA.
