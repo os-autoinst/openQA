@@ -369,7 +369,7 @@ subtest 'retry delay configurable' => sub {
     is $client->_retry_delay(0), 10, 'default delay used from global settings';
     is $client->_retry_delay(1), 90, '"busy" delay used from global settings';
 
-    $client->worker->settings->webui_host_specific_settings->{$client->webui_host} = {
+    local $client->worker->settings->webui_host_specific_settings->{$client->webui_host} = {
         RETRY_DELAY => 30,
         RETRY_DELAY_IF_WEBUI_BUSY => 120,
     };
@@ -674,6 +674,54 @@ subtest 'destruction' => sub {
     $client->{_send_status_timer} = 42;
     undef $client;
     is_deeply \@removed_timers, [42], 'timer removed on destruction';
+};
+
+subtest 'registration failure when web UI is busy' => sub {
+    local $client->worker->settings->{webui_host_specific_settings} = {};
+    my $ua_mock = Test::MockModule->new('Mojo::UserAgent');
+    my $fake_tx = Mojo::Transaction::HTTP->new;
+    $ua_mock->redefine(post => sub { $fake_tx });
+    my @events;
+    my $cb = $client->on(status_changed => sub ($client, $event_data) { push @events, $event_data });
+    my $make_res = sub ($code, $retry_after = undef) {
+        $fake_tx = Mojo::Transaction::HTTP->new;
+        $fake_tx->res->code($code)->body('busy');
+        $fake_tx->res->headers->header('Retry-After' => $retry_after) if defined $retry_after;
+        $fake_tx->res->error({message => 'busy', code => $code});
+        @events = ();
+        $client->register;
+    };
+    for my $code (408, 425, 429, 503) {
+        $make_res->($code);
+        is $client->status, 'failed', "client not disabled on $code";
+        is $events[-1]->{retry_after}, 90, "busy retry delay used on $code";
+    }
+    $make_res->(429, 300);
+    is $events[-1]->{retry_after}, 300, 'Retry-After header honored';
+    like $events[-1]->{error_message}, qr/Failed to register.*429 response: busy/, 'error message';
+    $make_res->(429, 0);
+    is $events[-1]->{retry_after}, 90, 'busy retry delay used on Retry-After of 0';
+    $make_res->(429, 'Wed, 21 Oct 2015 07:28:00 GMT');
+    is $events[-1]->{retry_after}, 90, 'busy retry delay used on Retry-After date in the past';
+    $make_res->(403);
+    is $client->status, 'disabled', 'client still disabled on other 4xx';
+    ok !exists $events[-1]->{retry_after}, 'no retry delay on other 4xx';
+    $make_res->(500);
+    is $client->status, 'failed', 'client not disabled on 500';
+    ok !exists $events[-1]->{retry_after}, 'default retry interval on 500';
+    my $make_conn_error = sub ($message) {
+        $fake_tx = Mojo::Transaction::HTTP->new;
+        $fake_tx->res->error({message => $message});
+        @events = ();
+        $client->register;
+    };
+    $make_conn_error->('Connect timeout');
+    is $client->status, 'failed', 'client not disabled on connection timeout';
+    is $events[-1]->{retry_after}, 90, 'busy retry delay used on connection timeout';
+    $make_conn_error->('Connection refused');
+    is $client->status, 'failed', 'client not disabled on other connection error';
+    ok !exists $events[-1]->{retry_after}, 'default retry interval on other connection error';
+    $client->unsubscribe(status_changed => $cb);
 };
 
 subtest 'hostname checks' => sub {
