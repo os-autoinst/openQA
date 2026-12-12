@@ -22,6 +22,7 @@ use OpenQA::JobGroupDefaults;
 use OpenQA::Jobs::Constants qw(OK_RESULTS);
 use OpenQA::Scheduler::DynamicLimit;
 use OpenQA::Task::Job::Limit;
+use OpenQA::Task::Job::Crosscheck;
 use Feature::Compat::Try;
 
 my %CARRY_OVER_DEFAULTS = (lookup_depth => 10, state_changes_limit => 3);
@@ -267,6 +268,8 @@ sub default_config () {
         },
         cleanup => {
             concurrent => 0,
+            crosscheck => 0,
+            crosscheck_interval_days => OpenQA::Task::Job::Crosscheck::DEFAULT_INTERVAL_DAYS,
         },
         default_group_limits => {
             asset_size_limit => OpenQA::JobGroupDefaults::SIZE_LIMIT_GB,
@@ -294,6 +297,9 @@ sub default_config () {
             asset_cleanup_max_free_percentage => 100,
             screenshot_cleanup_batch_size => OpenQA::Task::Job::Limit::DEFAULT_SCREENSHOTS_PER_BATCH,
             screenshot_cleanup_batches_per_minion_job => OpenQA::Task::Job::Limit::DEFAULT_BATCHES_PER_MINION_JOB,
+            crosscheck_groups_per_batch => OpenQA::Task::Job::Crosscheck::DEFAULT_GROUPS_PER_BATCH,
+            crosscheck_prefixes_per_batch => OpenQA::Task::Job::Crosscheck::DEFAULT_PREFIXES_PER_BATCH,
+            crosscheck_jobs_page_size => OpenQA::Task::Job::Crosscheck::DEFAULT_JOBS_PAGE_SIZE,
             result_cleanup_min_free_percentage => undef,
             archive_cleanup_min_free_percentage => undef,
             cleanup_min_free_dry_run => undef,
