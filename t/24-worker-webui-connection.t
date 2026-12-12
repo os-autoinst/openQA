@@ -97,6 +97,7 @@ subtest 'attempt to register and send a command' => sub {
     subtest 'handling registration failure on connection error' => sub {
         $client->register;
         is $client->status, 'failed', 'client failed to register after connection error';
+        is $client->last_api_error, undef, 'registration error not considered an API error';
         push @expected_events, {status => 'registering', error_message => undef}, {status => 'failed'};
     };
     subtest 'handling registration failure due to validation error' => sub {
@@ -108,6 +109,7 @@ subtest 'attempt to register and send a command' => sub {
         $ua_mock->redefine(post => $fake_tx);
         $client->register;
         is $client->status, 'disabled', 'client failed to register after validation error';
+        is $client->last_api_error, undef, 'validation error not considered an API error';
         push @expected_events, {status => 'registering', error_message => undef},
           {
             error_message => 'Failed to register at http://127.0.0.1:1: host did not return a worker ID',
@@ -206,16 +208,17 @@ subtest 'attempt to setup websocket connection' => sub {
     $client->once(status_changed => sub ($status, @) { Mojo::IOLoop->stop if $status eq 'failed' });
     Mojo::IOLoop->start;
     is_deeply \@happened_events, \@expected_events, 'events emitted' or always_explain \@happened_events;
-    is $client->last_error, 'Unable to upgrade to ws connection via http://127.0.0.1:1/api/v1/ws/42', 'last error set';
+    is $client->{_last_ws_error}, 'Unable to upgrade to ws connection via http://127.0.0.1:1/api/v1/ws/42',
+      'last ws error set';
 };
 
 subtest 'clearning errors' => sub {
     $client->_set_status(connected => {});
-    is $client->last_error, undef, 'last error from ws connection cleared once connected again';
+    is $client->{_last_ws_error}, undef, 'ws error cleared once connected again';
 
     $client->_set_status(failed => {error_message => 'other error'});
     $client->_set_status(connected => {});
-    is $client->last_error, 'other error', 'other errors not cleared once connected again';
+    is $client->last_api_error, 'other error', 'other errors not cleared once connected again';
 };
 
 subtest 'retry behavior' => sub {
@@ -226,9 +229,15 @@ subtest 'retry behavior' => sub {
         has res => undef;
     }
 
+    package Test::FakeResponse {
+        use Mojo::Base -base;
+        has json => undef;
+    }
+
     package Test::FakeUserAgent {
         use Mojo::Base -base;
         has fake_error => undef;
+        has fake_res => undef;
         has start_count => 0;
 
         sub build_tx {
@@ -239,6 +248,7 @@ subtest 'retry behavior' => sub {
         sub start {
             my ($self, $tx, $callback) = @_;
             $tx->error($self->fake_error);
+            $tx->res($self->fake_res);
             $self->start_count($self->start_count + 1);
             $callback->($self, $tx);
         }
@@ -311,18 +321,73 @@ qr/$code response: some timeout \(remaining tries: 2\).*$code response: some tim
         }
     };
 
-    subtest 'retry after unknown API error' => sub {
+    subtest 'retry after 5xx response' => sub {
         $callback_invoked = $retry_delay_invoked = 0;
         $fake_ua->start_count(0);
         $fake_error->{message} = 'some error';
         $fake_error->{code} = 500;
-        $web_ui_supposed_to_be_considered_busy = undef;
+        $web_ui_supposed_to_be_considered_busy = 1;
         send_once(\@send_args,
             qr/500 response: some error \(remaining tries: 1\).*500 response: some error \(remaining tries: 0\)/s,
             undef, tries => 2);
         is $fake_ua->start_count, 2, 'tried 2 times';
         is $callback_invoked, 1, 'callback invoked exactly one time';
         is $retry_delay_invoked, 1, 'retry delay queried';
+    };
+
+    subtest 'retry non-critical API error without aborting job' => sub {
+        $callback_invoked = $retry_delay_invoked = 0;
+        $fake_ua->start_count(0);
+        $client->worker->stop_current_job_called(0);
+        $fake_error->{code} = 500;
+        $fake_error->{message} = 'some error';
+        $web_ui_supposed_to_be_considered_busy = 1;
+        send_once(
+            \@send_args,
+            qr/500 response: some error \(remaining tries: 1\).*500 response: some error \(remaining tries: 0\)/s,
+            undef,
+            tries => 2,
+            non_critical => 1
+        );
+        is $fake_ua->start_count, 2, 'tried 2 times';
+        is $callback_invoked, 1, 'callback invoked exactly one time';
+        is $client->worker->stop_current_job_called, 0, 'job not aborted despite the error';
+    };
+
+    subtest 'retry after connection error' => sub {
+        $callback_invoked = $retry_delay_invoked = 0;
+        $fake_ua->start_count(0);
+        delete $fake_error->{code};
+        $fake_error->{message} = 'Connection refused';
+        $web_ui_supposed_to_be_considered_busy = 1;
+        send_once(\@send_args,
+qr/Connection error: Connection refused \(remaining tries: 2\).*Connection error: Connection refused \(remaining tries: 1\).*Connection error: Connection refused \(remaining tries: 0\)/s
+        );
+        is $fake_ua->start_count, 3, 'tried 3 times';
+        is $callback_invoked, 1, 'callback invoked exactly one time';
+    };
+
+    subtest 'give up after maximum retry time' => sub {
+        $callback_invoked = $retry_delay_invoked = 0;
+        $fake_ua->start_count(0);
+        $fake_error->{code} = 500;
+        $fake_error->{message} = 'some error';
+        send_once(\@send_args, qr/REST-API retry time exceeded/, undef, tries => 3, max_time => 0);
+        is $fake_ua->start_count, 1, 'tried only once';
+        is $callback_invoked, 1, 'callback invoked exactly one time';
+    };
+
+    subtest 'retry without consuming attempts on missing JSON' => sub {
+        $callback_invoked = $retry_delay_invoked = 0;
+        $fake_ua->start_count(0);
+        $fake_ua->fake_error(undef)->fake_res(Test::FakeResponse->new);
+        send_once(\@send_args,
+qr/Response does not contain valid JSON \(remaining tries: 2\).*Response does not contain valid JSON \(remaining tries: 1\).*Response does not contain valid JSON \(remaining tries: 0\)/s
+        );
+        is $fake_ua->start_count, 3, 'tried 3 times';
+        is $callback_invoked, 1, 'callback invoked exactly one time';
+        $fake_ua->fake_res(undef);
+        $fake_ua->fake_error($fake_error);
     };
 
     subtest 'no retry after 4XX (with exceptions)' => sub {
@@ -366,15 +431,28 @@ qr/$code response: some timeout \(remaining tries: 2\).*$code response: some tim
 };
 
 subtest 'retry delay configurable' => sub {
-    is $client->_retry_delay(0), 10, 'default delay used from global settings';
-    is $client->_retry_delay(1), 90, '"busy" delay used from global settings';
+    my $check_delay = sub ($is_webui_busy, $expected) {
+        my $delay = $client->_retry_delay($is_webui_busy);
+        cmp_ok $delay, '>', $expected * 0.8, 'delay is shortened by jitter but not below the lower bound';
+        cmp_ok $delay, '<=', $expected, 'configured delay is an upper bound';
+    };
+    $check_delay->(0, 10);
+    $check_delay->(1, 90);
+
+    my $tx_with_retry_after = Mojo::Transaction::HTTP->new;
+    $tx_with_retry_after->res->headers->header('Retry-After' => 42);
+    is $client->_retry_delay(0, $tx_with_retry_after), 42, 'Retry-After header is used without jitter';
 
     $client->worker->settings->webui_host_specific_settings->{$client->webui_host} = {
         RETRY_DELAY => 30,
         RETRY_DELAY_IF_WEBUI_BUSY => 120,
     };
-    is $client->_retry_delay(0), 30, 'default delay used from host-specific settings';
-    is $client->_retry_delay(1), 120, '"busy" delay used from host-sepcific settings';
+    $check_delay->(0, 30);
+    $check_delay->(1, 120);
+
+    is $client->configured_retry_time, 1800, 'default maximum retry time used';
+    local $ENV{OPENQA_WORKER_RETRY_MAX_TIME} = 60;
+    is $client->configured_retry_time, 60, 'maximum retry time can be overridden via environment variable';
 };
 
 subtest 'send status' => sub {
@@ -649,15 +727,23 @@ subtest 'status timer interval' => sub {
 
 subtest 'last error' => sub {
     $client->{_last_error} = 'some error';
+    is $client->last_api_error, 'some error', 'error of critical API request is considered an API error';
     $client->add_context_to_last_error('setup');
-    is $client->last_error, 'some error on setup', 'context added';
+    is $client->last_api_error, 'some error on setup', 'context added';
 
     $client->reset_last_error;
+    is $client->last_api_error, undef, 'API error cleared';
     $client->add_context_to_last_error('setup');
-    is $client->last_error, undef, 'add_context_to_last_error does nothing if there is no last error';
+    is $client->last_api_error, undef, 'add_context_to_last_error does nothing if there is no last error';
+
+    $client->_set_status(failed => {ws_error_message => 'transient error'});
+    is $client->{_last_ws_error}, 'transient error', 'connectivity error recorded as ws error';
+    is $client->last_api_error, undef, 'connectivity error not considered an API error';
+    $client->add_context_to_last_error('setup');
+    is $client->{_last_ws_error}, 'transient error on setup', 'context added to connectivity error as well';
 
     $client->_set_status(failed => {error_message => 'foo'});
-    is $client->last_error, 'foo', 'error message set as last error if no other error recorded';
+    is $client->last_api_error, 'foo', 'critical error considered an API error';
 };
 
 subtest 'tear down' => sub {

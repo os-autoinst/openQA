@@ -105,7 +105,10 @@ package Test::FakeClient {
     has last_error => undef;
     has fail_job_duplication => 0;
     has configured_retries => 5;
+    has configured_retry_time => 60;
     has fake_result => undef;
+
+    sub last_api_error { shift->last_error }
 
     sub send {
         my ($self, $method, $path, %args) = @_;
@@ -223,6 +226,8 @@ subtest 'Format reason' => sub {
       $job->_format_reason({}, PASSED, WORKER_SR_DONE),
       'api failure: Unable…',
       'upload error considered API failure';
+    is $job->_format_reason({}, INCOMPLETE, WORKER_SR_API_FAILURE),
+      'api failure: Unable…', 'upload error preferred when explaining API failure';
     like $job->_format_reason({}, INCOMPLETE, WORKER_SR_DIED), qr/died: .+/, 'generic phrase appended to died';
     is $job->_format_reason({}, 'foo', 'foo'), undef, 'no reason added if it equals the result';
     is $job->_format_reason({}, 'foo', 'foobar'),
@@ -234,6 +239,19 @@ subtest 'Format reason' => sub {
       'test timeout';
     $job->{_result_upload_internal_error} = 'Unable…';
     is $job->_format_reason({}, INCOMPLETE, WORKER_SR_BROKEN), 'worker broken: Unable…', 'internal upload error';
+};
+
+subtest 'Set job done retries failures' => sub {
+    my %send_args;
+    $client_mock->redefine(
+        send => sub ($self, $method, $path, %args) {
+            %send_args = %args;
+        });
+    my $job = OpenQA::Worker::Job->new($worker, $client, {id => 1235});
+    $job->_set_job_done(WORKER_SR_DONE, {}, sub { });
+    ok !$send_args{ignore_errors}, 'errors not ignored so the request is retried';
+    ok $send_args{non_critical}, 'job not aborted again on failure';
+    $client_mock->unmock('send');
 };
 
 subtest 'Lost WebSocket connection' => sub {
@@ -274,7 +292,12 @@ subtest 'Interrupted WebSocket connection (before we can tell the WebUI that we 
     my $job = OpenQA::Worker::Job->new($worker, $client, {id => 2, URL => $engine_url});
     $job->accept;
     is $job->status, 'accepting', 'job is now being accepted';
-    $job->stop_if_out_of_acceptance_attempts;
+    $job->stop_if_out_of_acceptance_attempts($client);
+    is $job->status, 'accepting', 'job not abandoned before the acceptance timeout';
+    $job->stop_if_out_of_acceptance_attempts($disconnected_client);
+    is $job->status, 'accepting', 'failure of a different web UI host does not affect the job';
+    $job->{_accept_deadline} = time - 1;
+    $job->stop_if_out_of_acceptance_attempts($client);
     is $job->status, 'stopped', 'job is abandoned if unable to confirm to the web UI that we are working on it';
     throws_ok { $job->start } qr/attempt to start job which is not accepted/, 'starting job prevented unless accepted';
 
@@ -725,9 +748,8 @@ subtest 'Successful job' => sub {
       [
         {json => {status => {uploading => 1, worker_id => 1}}, path => 'jobs/4/status'},
         {json => undef, path => 'jobs/4/set_done', worker_id => 1, result => 'incomplete', reason => 'api failure'},
-        {json => undef, path => 'jobs/4/set_done', worker_id => 1},
       ],
-      'expected REST-API calls happened (last API call is actually useless and could be avoided)'
+      'expected REST-API calls happened'
       or always_explain $client->sent_messages;
     ok defined $job_ok && !$job_ok, 'job not considered successful';
     is $client->register_called, 1, 're-registration attempted';
@@ -1044,12 +1066,6 @@ subtest 'handling API failures' => sub {
             result => 'incomplete',
             reason => 'api failure: fake API error',
             worker_id => 1,
-        },
-        {
-            json => undef,
-            path => 'jobs/6/set_done',
-            reason => 'api failure: fake API error',
-            worker_id => 1,
         }
       ],
       'expected REST-API calls happened'
@@ -1129,11 +1145,6 @@ subtest 'handle upload failure' => sub {
             path => 'jobs/7/set_done',
             result => 'incomplete',
             reason => 'api failure',
-            worker_id => 1,
-        },
-        {
-            json => undef,
-            path => 'jobs/7/set_done',
             worker_id => 1,
         }
       ],
@@ -1939,15 +1950,19 @@ subtest 'calculating md5sum of result file' => sub {
 
 subtest 'posting setup status' => sub {
     my $job = OpenQA::Worker::Job->new($worker, $client, {id => 13, URL => $engine_url});
+    $client->sent_messages([]);
     $job->post_setup_status;
     my %expected_msg = (json => {status => {setup => 1, worker_id => 1}}, path => 'jobs/13/status');
     is_deeply $client->sent_messages->[-1], \%expected_msg, 'sent status' or always_explain $client->sent_messages;
+    $job->post_setup_status;
+    is scalar @{$client->sent_messages}, 1, 'no additional request while the previous one is still pending';
 };
 
 subtest 'asset upload' => sub {
     my $upload_mock = Test::MockModule->new('OpenQA::Client::Upload');
     my @params;
     my $mock_failure;
+    my $local_failure;
     my $chunk = Test::MockObject->new->set_always(index => 2)->set_always(total => 20)->set_always(end => 50)
       ->set_always(start => 25)->set_always(is_last => 0);
     my $normal_res = Test::MockObject->new->set_always(is_server_error => 0);
@@ -1965,7 +1980,8 @@ subtest 'asset upload' => sub {
             $upload->emit('upload_chunk.start');
             $upload->emit('upload_chunk.finish', $chunk);
             $upload->emit('upload_chunk.pause', 0.4);
-            $upload->emit('upload_local.response', $normal_tx, 0);
+            $upload->emit('upload_local.response', $local_failure ? $failure_tx : $normal_tx, 0);
+            $upload->emit('upload_local.error', $failure_tx) if $local_failure;
             $upload->emit('upload_chunk.response', $failure_tx, 4);
             $upload->emit('upload_chunk.fail', undef, Test::MockObject->new->set_always(index => 3), 2, 4);
             $upload->emit('upload_chunk.error') if $mock_failure;
@@ -1983,7 +1999,8 @@ subtest 'asset upload' => sub {
     combined_like { $upload_res = $job->_upload_asset(\%params) }
     qr/bar: pausing 0\.40s before the next chunk.*fake error.*404.*Upload failed for chunk 3/s, 'upload logged';
     my @chunking_params = (chunk_size => DEFAULT_UPLOAD_CHUNK_SIZE);
-    my %expected_params = (asset => undef, file => 'foo', name => 'bar', local => 1, retries => 10, @chunking_params);
+    my %expected_params
+      = (asset => undef, file => 'foo', name => 'bar', local => 1, retries => 10, max_time => 60, @chunking_params);
     is $upload_res, 1, 'upload succeeded';
     is_deeply \@params, [[14, \%expected_params]], 'expected params passed' or always_explain \@params;
 
@@ -1995,6 +2012,12 @@ subtest 'asset upload' => sub {
     like $stderr, qr/Upload failed for chunk 3 \(attempts: 2\/4\)/, 'failure is reported for chunk';
     like $stderr, qr/Upload failed, and all retry attempts have been exhausted/, 'all attempts exhausted message';
     is $result[0], 0, 'upload failed';
+
+    $mock_failure = 0;
+    $local_failure = 1;
+    my ($local_stdout, $local_stderr, @local_result) = capture sub { $job->_upload_asset(\%params) };
+    like $local_stderr, qr/Error uploading bar: 404 response: not found/, 'local upload failure reported';
+    is $local_result[0], 0, 'local upload failure considered an error';
 };
 
 subtest 'log file upload' => sub {
@@ -2016,10 +2039,20 @@ subtest 'log file upload' => sub {
 
     my $upload_res;
     $mock_failure = 1;
+    my $progress_count = 0;
+    $job->{_current_subprocess} = Test::MockObject->new->mock(progress => sub { $progress_count++ });
     combined_like { $upload_res = $job->_upload_log_file({file => {filename => 'bar', some => 'param'}}) }
     qr|Uploading artefact bar.*500 resp.*attempts.*4/5.*1/5.*All 5 upload attempts have failed for bar.*500 resp|s,
       'attempts and errors logged';
     is $upload_res, 0, 'upload failed';
+    is $progress_count, 4, 'progress reported for each retry so the upload inactivity timeout is reset';
+
+    $client->configured_retry_time(0);
+    combined_like { $upload_res = $job->_upload_log_file({file => {filename => 'bar', some => 'param'}}) }
+    qr/Timeout after 5 upload attempts for bar/, 'giving up due to retry timeout logged';
+    is $upload_res, 0, 'upload failed due to retry timeout';
+    $client->configured_retry_time(60);
+    delete $job->{_current_subprocess};
 
     my $callback_invoked = 0;
     $job->{_has_uploaded_logs_and_assets} = 1;    # assume final upload

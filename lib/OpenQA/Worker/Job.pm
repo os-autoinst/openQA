@@ -6,7 +6,8 @@ use Mojo::Base 'Mojo::EventEmitter', -signatures;
 
 use OpenQA::Constants qw(DEFAULT_MAX_JOB_TIME DEFAULT_UPLOAD_CHUNK_SIZE DEFAULT_MAX_SETUP_TIME WORKER_COMMAND_ABORT
   DEFAULT_MAX_UPLOAD_TIME DEFAULT_UPLOAD_INACTIVITY_TIMEOUT WORKER_COMMAND_QUIT WORKER_COMMAND_CANCEL WORKER_COMMAND_OBSOLETE
-  WORKER_SR_BROKEN WORKER_SR_SETUP_FAILURE WORKER_SR_API_FAILURE WORKER_SR_TIMEOUT WORKER_SR_DONE WORKER_SR_DIED DOWNLOAD_PERMISSION);
+  WORKER_SR_BROKEN WORKER_SR_SETUP_FAILURE WORKER_SR_API_FAILURE WORKER_SR_TIMEOUT WORKER_SR_DONE WORKER_SR_DIED
+  DOWNLOAD_PERMISSION DEFAULT_WORKER_TIMEOUT);
 use OpenQA::Jobs::Constants;
 use OpenQA::Worker::Engines::isotovideo;
 use OpenQA::Worker::Isotovideo::Client;
@@ -74,6 +75,8 @@ sub new ($class, $worker, $client, $job_info) {
         upload_results_interval => undef,
     );
     $self->{_accept_attempts} = $worker->is_executing_single_job ? 1 : ACCEPT_ATTEMPTS;
+    my $accept_timeout = $worker->settings->global_settings->{ACCEPT_TIMEOUT} // DEFAULT_WORKER_TIMEOUT;
+    $self->{_accept_deadline} = time + $accept_timeout;
     $self->{_status} = 'new';
     $self->{_id} = $job_info->{id};
     $self->{_info} = $job_info;
@@ -151,9 +154,9 @@ sub accept ($self) {
 
     my $websocket_connection = $client->websocket_connection;
     if (!$websocket_connection) {
-        # ignore error if there are remaining acceptance attempts, worker will re-accept on re-connect
-        return undef if --$self->{_accept_attempts} > 0;
-        # consider the job failed due to an API failure otherwise
+        # Ignore the error as long as the web UI may still come back. The worker will re-accept on re-connect.
+        $self->{_accept_attempts}--;
+        return undef if $self->{_accept_attempts} > 0 && time < $self->{_accept_deadline};
         my $webui_host = $client->webui_host;
         return $self->_set_status(
             stopped => {
@@ -171,8 +174,11 @@ sub accept ($self) {
     return 1;
 }
 
-sub stop_if_out_of_acceptance_attempts ($self) {
-    $self->stop(WORKER_SR_API_FAILURE) if --$self->{_accept_attempts} <= 0 && $self->is_supposed_to_start;
+sub stop_if_out_of_acceptance_attempts ($self, $client = undef) {
+    # A failure of another web UI host must not affect a job queued for this one.
+    return undef if $client && $self->client != $client;
+    return undef unless $self->is_supposed_to_start;
+    return $self->stop(WORKER_SR_API_FAILURE) if $self->{_accept_attempts} <= 0 || time >= $self->{_accept_deadline};
 }
 
 sub remaining_accept_attempts ($self) { $self->{_accept_attempts} }
@@ -590,18 +596,16 @@ sub _stop_step_5_2_upload ($self, $reason, $callback) {
     }
 
     if ($reason eq WORKER_SR_API_FAILURE) {
-        # give the API one last try to incomplete the job at least
-        # note: Setting 'ignore_errors' here is important. Otherwise we would endlessly repeat
-        #       that API call.
+        # Give the API a fair chance to incomplete the job at least. The upload timeouts must not interfere with these
+        # retries, otherwise the job would be finalized as timeout while the web UI is still unreachable.
+        $self->_remove_timer([qw(_upload_timeout_timer _upload_inactivity_timer)]);
         return $self->_set_job_done(
             $reason,
             {result => OpenQA::Jobs::Constants::INCOMPLETE},
-            sub {
+            sub ($response = {}) {
                 return undef if $self->_is_upload_timeout;    # _terminate_upload_due_to_timeout will finalize
-
-                # try to replenish registration (maybe the error is caused by wrong registration)
                 $self->client->register;
-                $callback->();
+                $self->_set_stopped_status($reason, $response);
             });
     }
 
@@ -657,8 +661,8 @@ sub _format_reason ($self, $state, $result, $reason) {
     }
     return "$self->{_setup_error_category}: $self->{_setup_error}" if $reason eq WORKER_SR_SETUP_FAILURE;
     if ($reason eq WORKER_SR_API_FAILURE) {
-        my $last_client_error = $self->client->last_error;
-        return $last_client_error ? "api failure: $last_client_error" : 'api failure';
+        my $error = $self->{_result_upload_error} // $self->client->last_api_error;
+        return $error ? "api failure: $error" : 'api failure';
     }
     return 'quit: worker has been stopped or restarted' if $reason eq WORKER_COMMAND_QUIT;
     # the result is sufficient here
@@ -726,20 +730,19 @@ sub _set_job_done ($self, $reason, $params, $callback) {
         post => "jobs/$job_id/set_done",
         params => $params,
         non_critical => 1,
-        ignore_errors => 1,
         callback => $callback,
     );
 }
 
+sub _set_stopped_status ($self, $reason, $response = {}) {
+    my $result = $response->{result};
+    my $ok = defined $result && grep { $result eq $_ } OK_RESULTS;
+    $self->_set_status(stopped => {ok => $ok, reason => $reason});
+}
+
 sub _stop_step_5_finalize ($self, $reason, $params) {
     $self->_remove_timer([qw(_upload_timeout_timer _upload_inactivity_timer)]);
-    $self->_set_job_done(
-        $reason, $params,
-        sub ($response = {}) {
-            my $result = $response->{result};
-            my $ok = defined $result && grep { $result eq $_ } OK_RESULTS;
-            $self->_set_status(stopped => {ok => $ok, reason => $reason});
-        });
+    $self->_set_job_done($reason, $params, sub ($response = {}) { $self->_set_stopped_status($reason, $response) });
 
     # note: The worker itself will react the the changed status and unassign this job object
     #       from its current_job property and will clean the pool directory.
@@ -784,12 +787,18 @@ sub post_setup_status ($self) {
     my $job_id = $self->id;
     my $worker_id = $client->worker_id;
     die 'attempt to post setup status without worker and/or job ID' unless defined $worker_id && defined $job_id;
+    # Avoid piling up retry chains if the web UI is unreachable; the pending request already retries on its own.
+    return 1 if $self->{_setup_status_pending};
+    $self->{_setup_status_pending} = 1;
     log_debug("Updating status so job $job_id is not considered dead.");
     $client->send(
         post => "jobs/$job_id/status",
         json => {status => {setup => 1, worker_id => $worker_id}},
-        callback => 'no',
-    );
+        non_critical => 1,
+        callback => sub ($res = undef) {
+            delete $self->{_setup_status_pending};
+            log_warning("Unable to post setup status for job $job_id") unless $res;
+        });
     return 1;
 }
 
@@ -1039,13 +1048,17 @@ sub _upload_results_step_2_2_upload_images ($self, $callback, $error) {
 sub _upload_results_step_2_upload_images ($self, $callback) {
     return undef if $self->_is_upload_timeout;    # _terminate_upload_due_to_timeout will finalize
     $self->{_upload_images_subprocess} = Mojo::IOLoop->subprocess(
-        sub { $self->_upload_results_step_2_1_upload_images },
+        sub ($subprocess) {
+            local $self->{_current_subprocess} = $subprocess;
+            $self->_upload_results_step_2_1_upload_images;
+        },
         sub ($subprocess, $error, @args) {
             delete $self->{_upload_images_subprocess};
             return undef if $self->_is_upload_timeout;    # _terminate_upload_due_to_timeout will finalize
             $self->_reset_upload_inactivity_timeout;
             $self->_upload_results_step_2_2_upload_images($callback, $error);
         });
+    $self->{_upload_images_subprocess}->on(progress => sub { $self->_reset_upload_inactivity_timeout });
 }
 
 sub _upload_results_step_3_finalize ($self, $upload_up_to, $callback) {
@@ -1126,7 +1139,11 @@ sub _upload_asset ($self, $upload_parameter) {
     my $file = $upload_parameter->{file}->{file};
     my $global_settings = $self->worker->settings->global_settings;
     my $chunk_size = $global_settings->{UPLOAD_CHUNK_SIZE} // DEFAULT_UPLOAD_CHUNK_SIZE;
-    my $retries = $global_settings->{UPLOAD_RETRIES} // 10;
+    my $retries = $global_settings->{UPLOAD_RETRIES};
+    unless (defined $retries) {
+        # Derive the default from the time budget so a few failed attempts cannot exhaust the retries prematurely.
+        $retries = UPLOAD_DELAY ? int($self->client->configured_retry_time / UPLOAD_DELAY) || 10 : 10;
+    }
     my $local_upload = $global_settings->{LOCAL_UPLOAD} // 1;
     my $ua = $self->client->ua;
     my $subprocess = $self->{_current_subprocess};
@@ -1198,6 +1215,15 @@ sub _upload_asset ($self, $upload_parameter) {
         });
 
     $ua->upload->once(
+        'upload_local.error' => sub {
+            $error = pop;
+            log_error(
+                'Local upload failed, and all retry attempts have been exhausted',
+                channels => \@channels_both,
+                default => 1
+            );
+        });
+    $ua->upload->once(
         'upload_chunk.error' => sub {
             $error = pop;
             log_error(
@@ -1215,7 +1241,8 @@ sub _upload_asset ($self, $upload_parameter) {
                 asset => $upload_parameter->{asset},
                 chunk_size => $chunk_size,
                 local => $local_upload,
-                retries => $retries
+                retries => $retries,
+                max_time => $self->client->configured_retry_time
             });
     }
     catch ($e) {
@@ -1223,8 +1250,9 @@ sub _upload_asset ($self, $upload_parameter) {
         log_error($e, channels => \@channels_both, default => 1);    # uncoverable statement
     }
     $ua->upload->unsubscribe($_)
-      for qw(upload_local.prepare upload_local.response upload_chunk.request_err upload_chunk.error upload_chunk.fail),
-      qw( upload_chunk.response upload_chunk.start upload_chunk.finish upload_chunk.prepare upload_chunk.pause);
+      for qw(upload_local.prepare upload_local.response upload_local.request_err upload_local.error),
+      qw(upload_chunk.request_err upload_chunk.error upload_chunk.fail),
+      qw(upload_chunk.response upload_chunk.start upload_chunk.finish upload_chunk.prepare upload_chunk.pause);
 
     return 0 if $error;
     return 1;
@@ -1237,6 +1265,7 @@ sub _upload_log_file ($self, $upload_parameter) {
     my $client = $self->client;
     my $retry_limit = $client->configured_retries;
     my $retry_counter = $retry_limit;
+    my $deadline = time + $client->configured_retry_time;
     my ($url, $ua) = ($client->url, $client->ua);
     my ($tx, $res, $error_message, $retry_delay);
 
@@ -1250,12 +1279,17 @@ sub _upload_log_file ($self, $upload_parameter) {
         last unless $error_message;
 
         log_warning "Error uploading $filename: $error_message";
-        if ($retry_counter <= 0) {
-            my $msg = "All $retry_limit upload attempts have failed for $filename";
+        if ($retry_counter <= 0 || time >= $deadline) {
+            my $msg
+              = $retry_counter > 0
+              ? "Timeout after $retry_limit upload attempts for $filename"
+              : "All $retry_limit upload attempts have failed for $filename";
             log_error $msg, channels => ['autoinst', 'worker'], default => 1;
             last;
         }
 
+        # Reset the upload inactivity timeout; retrying a single large file may otherwise look like a stalled upload.
+        if (my $subprocess = $self->{_current_subprocess}) { $subprocess->progress('retry') }
         sleep $retry_delay;
         log_warning "$msg (attempts remaining: $retry_counter/$retry_limit)";
     }
