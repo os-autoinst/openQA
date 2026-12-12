@@ -2881,7 +2881,8 @@ paths:
         Create a new API key. Accepts optional `expiration` datetime, optional
         `comment`, and either `role` (`admin`, `operator` or `user`) or the flag
         pair `is_operator` and `is_admin` (`0` or `1`), which must be passed
-        together. Without a role or flag pair the key inherits the scope of the
+        together. Parameters are accepted as form params or in a JSON request
+        body. Without a role or flag pair the key inherits the scope of the
         caller. Returns the key, secret, comment, `is_operator`, `is_admin` and
         expiration.
       operationId: createUserApiKey

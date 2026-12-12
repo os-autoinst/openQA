@@ -8,6 +8,7 @@ use Test::Mojo;
 use Test::Warnings ':report_warnings';
 use Date::Format 'time2str';
 use DateTime;
+use Mojo::JSON qw(false true);
 use Time::Seconds;
 use FindBin;
 use lib "$FindBin::Bin/../lib", "$FindBin::Bin/../../external/os-autoinst-common/lib";
@@ -138,12 +139,55 @@ subtest 'create_api_key with expiration' => sub {
     is $res->{comment}, 'my bot key', 'comment matches submitted form value';
     my $expected_year = time2str('%Y', $expiration_time, 'UTC');
     like $res->{t_expiration}, qr/^$expected_year-/, 'expiration matches expected year';
+
+    my $json_expiration_time = time + 2 * ONE_YEAR;
+    my $json_expiration = time2str('%Y-%m-%d %H:%M:%S', $json_expiration_time, 'UTC');
+    $res = $t->post_ok('/api/v1/users/me/api_keys' => json => {expiration => $json_expiration})
+      ->status_is(200, 'create api key with JSON payload succeeds')->tx->res->json;
+    ok $res->{key}, 'key returned for JSON payload';
+    ok $res->{secret}, 'secret returned for JSON payload';
+    my $expected_json_year = time2str('%Y', $json_expiration_time, 'UTC');
+    like $res->{t_expiration}, qr/^$expected_json_year-/, 'JSON payload expiration is used instead of the default';
 };
 
 subtest 'create_api_key with invalid expiration' => sub {
     $t->post_ok('/api/v1/users/me/api_keys' => form => {expiration => 'invalid'})
       ->status_is(400, 'invalid expiration rejected')
       ->json_like('/error' => qr/Date must be in format/, 'invalid expiration reports the expected format');
+
+    $t->post_ok('/api/v1/users/me/api_keys' => json => {expiration => 'invalid'})
+      ->status_is(400, 'invalid expiration in JSON payload rejected')->json_like(
+        '/error' => qr/Date must be in format/,
+        'invalid expiration in JSON payload reports the expected format'
+      );
+};
+
+subtest 'create_api_key with malformed JSON payload' => sub {
+    $t->post_ok('/api/v1/users/me/api_keys' => {'Content-Type' => 'application/json'} => '{"expiration":')
+      ->status_is(400, 'malformed JSON payload rejected')
+      ->json_like('/error' => qr/not valid JSON/, 'malformed JSON payload reports the decode problem');
+};
+
+subtest 'create_api_key with non-scalar JSON values' => sub {
+    $t->post_ok('/api/v1/users/me/api_keys' => json => {comment => {nested => 1}})
+      ->status_is(400, 'non-scalar comment in JSON payload rejected')
+      ->json_like('/error' => qr/value 'comment' must be a string or number/, 'error names the offending field');
+
+    $t->post_ok('/api/v1/users/me/api_keys' => json => {expiration => ['2029-01-01 00:00:00']})
+      ->status_is(400, 'non-scalar expiration in JSON payload rejected')
+      ->json_like('/error' => qr/value 'expiration' must be a string or number/, 'error names the offending field');
+};
+
+subtest 'create_api_key with JSON booleans' => sub {
+    my $t_op = Test::Mojo->new('OpenQA::WebAPI');
+    $t_op->ua(
+        OpenQA::Client->new(apikey => 'PERCIVALKEY01', apisecret => 'PERCIVALSECRET01')->ioloop(Mojo::IOLoop->singleton)
+    );
+    $t_op->app($app);
+    my $res = $t_op->post_ok('/api/v1/users/me/api_keys' => json => {is_operator => true, is_admin => false})
+      ->status_is(200, 'JSON booleans accepted for the role flags')->tx->res->json;
+    is $res->{is_operator}, 1, 'operator flag set from JSON true';
+    is $res->{is_admin}, 0, 'admin flag unset from JSON false';
 };
 
 subtest 'create_api_key comment handling' => sub {

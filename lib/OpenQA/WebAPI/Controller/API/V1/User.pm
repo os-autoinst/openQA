@@ -6,6 +6,7 @@ use Mojo::Base 'Mojolicious::Controller', -signatures;
 use DateTime::Format::Pg;
 use Feature::Compat::Try;
 use List::Util qw(min);
+use Scalar::Util qw(blessed);
 use OpenQA::App;
 use OpenQA::Constants 'API_KEY_COMMENT_MAX_LENGTH';
 
@@ -128,8 +129,9 @@ sub delete_self ($self) {
 Create a new API key. Accepts optional C<expiration> datetime, optional
 C<comment>, and either C<role> (C<admin>, C<operator> or C<user>) or the flag
 pair C<is_operator> and C<is_admin> (C<0> or C<1>), which must be passed
-together. Without a role or flag pair the key inherits the scope of the caller.
-Returns the key, secret, comment, C<is_operator>, C<is_admin> and expiration.
+together. Parameters are accepted as form params or in a JSON request body.
+Without a role or flag pair the key inherits the scope of the caller. Returns
+the key, secret, comment, C<is_operator>, C<is_admin> and expiration.
 
 =back
 
@@ -139,6 +141,26 @@ sub create_api_key ($self) {
     my $user = $self->current_user;
     my $expiration;
     my $validation = $self->validation;
+    my $json = $self->req->json;
+    my $content_type = $self->req->headers->content_type // '';
+    if ($content_type =~ m{^application/json} && !defined $json) {
+        return $self->render(json => {error => 'Request body is not valid JSON'}, status => 400);
+    }
+    if (ref $json eq 'HASH') {
+        my %input;
+        for my $name (keys %$json) {
+            my $value = $json->{$name};
+            if (blessed $value) { $value = $value ? 1 : 0 }    # JSON booleans
+            elsif (ref $value) {
+                return $self->render(
+                    json => {error => "JSON payload value '$name' must be a string or number"},
+                    status => 400
+                );
+            }
+            $input{$name} = $value;
+        }
+        $validation->input(\%input);
+    }
     $validation->optional('expiration', 'seconds_optional')->datetime;
     $validation->optional('comment')->size(0, API_KEY_COMMENT_MAX_LENGTH);
     $validation->optional('is_operator')->in('0', '1');
