@@ -200,7 +200,8 @@ test_requires:
   file:
   jq:
   os-autoinst:
-  postgresql-server: '>= 14'
+  postgresql-server: '>= 16'
+  postgresql16-server:  # the version constraint on postgresql-server does not work
   python3-pytest:
   python3-pytest-cov:
   python3-pytest-mock:
