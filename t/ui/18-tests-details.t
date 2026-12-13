@@ -1002,7 +1002,7 @@ subtest 'test candidate list' => sub {
 
     $driver->get('/tests/99946#step/installer_timezone/1');
     wait_for_ajax(msg => 'step of installer_timezone test module loaded');
-    my $clicks = 0;
+    my $checks = 0;
     wait_for_element(
         selector => '#needlediff_selector .show-needle-info',
         is_displayed => 1,
@@ -1013,9 +1013,8 @@ subtest 'test candidate list' => sub {
             #       accidentally close the menu again if it shows up after all (see poo#196829). So we now give the
             #       menu around 5 seconds to show up. If it hasn't shown up then, it is most likely also not going to
             #       show up anymore and we can try clicking again.
-            return if $clicks != 0 && ($clicks % 50) == 0;
+            return if ($checks++ % 50) != 0;
             wait_for_element(selector => '#candidatesMenu', is_displayed => 1)->click;
-            ++$clicks;
         })->click;
     like
       wait_for_element(selector => '.needle-info-table', description => 'needle info table shown')->get_text(),
