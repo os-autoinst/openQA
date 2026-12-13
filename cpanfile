@@ -73,6 +73,7 @@ requires 'Mojolicious::Commands';
 requires 'Mojolicious::Plugin';
 requires 'Mojolicious::Plugin::AssetPack', '>= 1.36';
 requires 'Mojolicious::Plugin::OAuth2';
+requires 'Mojolicious::Plugin::OpenAPI';
 requires 'Mojolicious::Static';
 requires 'Net::OpenID::Consumer';
 requires 'POSIX';

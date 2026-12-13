@@ -154,6 +154,7 @@ main_requires:
   perl(Mojolicious::Commands):
   perl(Mojolicious::Plugin):
   perl(Mojolicious::Plugin::OAuth2):
+  perl(Mojolicious::Plugin::OpenAPI):
   perl(Mojolicious::Static):
   perl(Mojo::RabbitMQ::Client):
     perl: '>= v0.2'
