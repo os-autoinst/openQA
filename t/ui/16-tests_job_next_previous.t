@@ -394,6 +394,22 @@ subtest 'history isolation toggle for "Next & Previous"' => sub {
         wait_for_ajax msg => 'table reloaded after enabling strict';
         like $driver->get_current_url, qr/strict=1/, 'URL reflects the strict view for sharing';
     };
+    subtest 'strict view restored from URL and uncheckable' => sub {
+        $driver->get("/tests/$current?strict=1#next_previous");
+        my $toggle = wait_for_element selector => '#next_previous_strict', desc => 'strict toggle present';
+        ok $toggle->is_selected, 'strict toggle checked when the URL requests the strict view';
+        wait_for_element
+          selector => "#job_next_previous_table [href='/tests/" . ($base_id + 1) . "']",
+          desc => 'strict view lists the same-PR job';
+        is scalar @{$driver->find_elements("#job_next_previous_table [href='/tests/" . ($base_id + 4) . "']")}, 0,
+          'strict view excludes the other PR';
+        $toggle->click;
+        wait_for_ajax msg => 'table reloaded after disabling strict';
+        unlike $driver->get_current_url, qr/strict=1/, 'URL no longer requests the strict view';
+        ok !$toggle->is_selected, 'strict toggle unchecked again';
+        is scalar @{$driver->find_elements("#job_next_previous_table [href='/tests/" . ($base_id + 4) . "']")}, 1,
+          'generalized view includes the other PR again';
+    };
 
     subtest 'reserved SUBMISSION_ID enables isolation without meta-setting' => sub {
         my $sub_id = $base_id + 10;
