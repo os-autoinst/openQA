@@ -428,5 +428,6 @@ subtest 'history isolation toggle for "Next & Previous"' => sub {
     };
 };
 
+ok javascript_console_has_no_warnings_or_errors, q{no JavaScript problems on the next/previous page};
 kill_driver();
 done_testing();
