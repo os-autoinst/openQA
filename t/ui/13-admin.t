@@ -474,6 +474,15 @@ subtest 'job property editor' => sub() {
         is element_prop('editor-size-limit'), '', 'size edited';
     };
 
+    subtest 'progress indication while saving properties' => sub {
+        $driver->refresh();
+        $driver->find_element_by_id('toggle-group-properties')->click();
+        $driver->execute_script('window.fetch = () => new Promise(() => {});');
+        $driver->find_element('#properties p.buttons button.btn-primary')->click();
+        ok $driver->find_element('.properties-progress-indication')->is_displayed(), 'spinner shown while saving';
+        ok !$driver->find_element('#properties p.buttons')->is_displayed(), 'buttons hidden while saving';
+    };
+
     subtest 'edit parent group properties' => sub {
         $driver->find_element('#user-action a')->click();
         $driver->find_element_by_link_text('Job groups')->click();
