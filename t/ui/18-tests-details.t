@@ -619,6 +619,7 @@ subtest 'render video link if frametime is available' => sub {
 };
 
 subtest 'arrow key navigation between steps' => sub {
+    $driver->get_log('browser');
     $driver->get('/tests/99946');
     wait_for_ajax(msg => 'test 99946 loaded');
     $driver->find_element_by_link_text('Details')->click();
@@ -641,9 +642,11 @@ subtest 'arrow key navigation between steps' => sub {
 
     $driver->execute_script(q{$(window).trigger($.Event('keydown', {key: 'Escape'}))});
     wait_for_ajax(msg => 'escape pressed to close preview');
+    ok javascript_console_has_no_warnings_or_errors, 'no JavaScript problems when navigating between steps';
 };
 
 subtest 'misc details: title, favicon, go back, go to source view, go to log view' => sub {
+    $driver->get_log('browser');
     $driver->get('/tests/99946');
     wait_for_ajax(msg => 'test 99946 loaded');
     $driver->title_is('openQA: opensuse-13.1-DVD-i586-Build0091-textmode@32bit test results', 'tests/99946 followed');
@@ -723,9 +726,11 @@ subtest 'misc details: title, favicon, go back, go to source view, go to log vie
     is $url->query->param('filename'), 'autoinst-log.txt', 'URL still contains filename after clicking on line number';
     is $url->query->param('filter'), '/kate-[12]/', 'URL still contains filter after clicking on line number';
     is $url->fragment, 'line-68', 'URL fragment points to clicked line';
+    ok javascript_console_has_no_warnings_or_errors, 'no JavaScript problems on details and log views';
 };
 
 subtest 'logfile search mode' => sub {
+    $driver->get_log('browser');
     $driver->get('/tests/99946/logfile?filename=autoinst-log.txt&search=kate');
     wait_for_ajax(msg => 'logfile with search query loaded');
     ok $driver->find_element_by_id('logfile-mode-search')->is_selected, 'search mode selected from URL';
@@ -785,6 +790,7 @@ subtest 'logfile search mode' => sub {
     );
     $url = Mojo::URL->new($driver->execute_script('return document.location.toString()'));
     is $url->query->param('search'), 'ALARM', 'URL updated with new search query';
+    ok javascript_console_has_no_warnings_or_errors, 'no JavaScript problems in logfile search mode';
 };
 
 subtest ansiToHtml => sub {
