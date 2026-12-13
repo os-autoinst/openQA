@@ -1000,7 +1000,8 @@ subtest 'test candidate list' => sub {
         like $step_details->get_text, qr/can not display/, 'info about unsupported result';
     };
 
-    $driver->get('/tests/99946#step/installer_timezone/1');
+    my $random_number = int rand 100000;
+    $driver->get("/tests/99946?prevent_caching=$random_number#step/installer_timezone/1");
     wait_for_ajax(msg => 'step of installer_timezone test module loaded');
     my $checks = 0;
     wait_for_element(
