@@ -90,10 +90,10 @@ sub _auth ($self) {
     if (!$user) {
         # Personal access token
         if (($self->req->headers->authorization // '') =~ /^Bearer\s+(.+)$/) {
-            ($user, $reason) = $self->_token_auth($reason, $1);
+            ($user, $reason) = $self->_token_auth($1);
         }
         elsif (my $userinfo = $self->req->url->to_abs->userinfo) {
-            ($user, $reason) = $self->_token_auth($reason, $userinfo);
+            ($user, $reason) = $self->_token_auth($userinfo);
         }
 
         # API key
@@ -160,10 +160,10 @@ sub _is_expired ($api_key) {
     return 1;
 }
 
-sub _token_auth ($self, $reason, $userinfo) {
+sub _token_auth ($self, $userinfo) {
     my $log = $self->app->log;
 
-    $reason = 'invalid personal access token';
+    my $reason = 'invalid personal access token';
     if ($userinfo =~ /^([^:]+):([^:]+):([^:]+)$/) {
         my ($username, $key, $secret) = ($1, $2, $3);
         $log->trace(qq{Personal access token for user "$username"});
