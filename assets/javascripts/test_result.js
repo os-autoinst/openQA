@@ -117,7 +117,7 @@ function showActionButtonsVertically() {
   }
 }
 
-function previewSuccess(stepPreviewContainer, data, force) {
+function previewSuccess(stepPreviewContainer, data) {
   if (!stepPreviewContainer) return;
   // skip if preview has been dismissed
   if (!stepPreviewContainer.classList.contains('current_preview')) {
@@ -155,13 +155,11 @@ function previewSuccess(stepPreviewContainer, data, force) {
     ) + 'px';
   const tdWidth = stepPreviewContainer.closest('td').offsetWidth;
   pout.style.width = tdWidth + 'px';
-  pout.style.display = 'none';
+  pout.style.display = 'block';
 
   const complete = function () {
     checkPreviewVisible(stepPreviewContainer, pin);
   };
-
-  pout.style.display = 'block';
 
   if (!(pin.querySelector('pre') || pin.querySelector('audio'))) {
     const stepView = pin.querySelector('#step_view');
@@ -290,7 +288,7 @@ function setCurrentPreview(stepPreviewContainer, force) {
       }
       return;
     }
-    previewSuccess(stepPreviewContainer, text, force);
+    previewSuccess(stepPreviewContainer, text);
     return;
   }
   if (!link.dataset.url) {
@@ -309,7 +307,7 @@ function setCurrentPreview(stepPreviewContainer, force) {
       return response.text();
     })
     .then(data => {
-      previewSuccess(stepPreviewContainer, data, force);
+      previewSuccess(stepPreviewContainer, data);
     })
     .catch(error => {
       console.warn('Failed to load data from: ' + link.dataset.url, error);
