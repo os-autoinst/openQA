@@ -76,7 +76,7 @@ sub _auth ($self) {
     }
 
     # Browser with a logged in user
-    my ($user, $reason) = (undef, 'Not authorized');
+    my ($user, $reason);
     if ($user = $self->current_user) {
         if ($self->req->method ne 'GET' && !$self->valid_csrf) {
             # Invalidate session-based auth if CSRF is missing; fallback to API headers if present
@@ -90,15 +90,14 @@ sub _auth ($self) {
     if (!$user) {
         # Personal access token
         if (($self->req->headers->authorization // '') =~ /^Bearer\s+(.+)$/) {
-            ($user, $reason) = $self->_token_auth($reason, $1);
+            ($user, $reason) = $self->_token_auth($1);
         }
         elsif (my $userinfo = $self->req->url->to_abs->userinfo) {
-            ($user, $reason) = $self->_token_auth($reason, $userinfo);
+            ($user, $reason) = $self->_token_auth($userinfo);
         }
-
         # API key
         elsif (my $key = $self->req->headers->header('X-API-Key')) {
-            ($user, $reason) = $self->_key_auth($reason, $key);
+            ($user, $reason) = $self->_key_auth($key);
         }
         elsif ($self->_auth_method_is_none()) {
             $user = $self->schema->resultset('Users')->find({username => DEFAULT_ADMIN});
@@ -109,6 +108,7 @@ sub _auth ($self) {
             $reason = 'no api key';
         }
     }
+    $reason //= 'Not authorized';
 
     if ($user) {
         $log->trace(sprintf 'API auth by user: %s, operator: %d', $user->username, $user->is_operator);
@@ -160,10 +160,10 @@ sub _is_expired ($api_key) {
     return 1;
 }
 
-sub _token_auth ($self, $reason, $userinfo) {
+sub _token_auth ($self, $userinfo) {
     my $log = $self->app->log;
 
-    $reason = 'invalid personal access token';
+    my $reason = 'invalid personal access token';
     if ($userinfo =~ /^([^:]+):([^:]+):([^:]+)$/) {
         my ($username, $key, $secret) = ($1, $2, $3);
         $log->trace(qq{Personal access token for user "$username"});
@@ -203,10 +203,11 @@ sub _signing_url ($self) {
     return $url;
 }
 
-sub _key_auth ($self, $reason, $key) {
+sub _key_auth ($self, $key) {
     my $log = $self->app->log;
 
     $log->trace("API key from client: *$key*");
+    my $reason;
     if (my $api_key = $self->schema->resultset('ApiKeys')->find({key => $key})) {
         $log->trace(sprintf 'Key is for user "%s"', $api_key->user->username);
 
@@ -220,7 +221,7 @@ sub _key_auth ($self, $reason, $key) {
 
         if ($self->_valid_hmac($hash, $msg, $our_timestamp, $remote_timestamp, $api_key)) {
             $self->stash(current_api_key => $api_key);
-            return ($api_key->user, $reason);
+            return $api_key->user;
         }
 
         my $reject_msg
