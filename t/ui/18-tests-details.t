@@ -1006,6 +1006,30 @@ subtest 'test candidate list' => sub {
     $expected_candidates{'sudo-passwordprompt'} = ['100%: sudo-passwordprompt', '100%: sudo-passwordprompt-lxde'];
     test_with_error(0, 0, \@tags, \%expected_candidates, '100%, 100%');
 
+    subtest 'navigation via shift+arrow keys' => sub {
+        my $selected_label = sub {
+            return $driver->execute_script(
+                q{const row = document.querySelector('#needlediff_selector tbody tr.selected');
+                  return row ? row.dataset.label : null;}
+            );
+        };
+        my $labels
+          = $driver->execute_script(
+            q{return Array.from(document.querySelectorAll('#needlediff_selector tbody tr')).map(r => r.dataset.label);}
+          );
+        cmp_ok scalar @$labels, '>=', 2, 'at least two needle candidates present';
+        $driver->execute_script(q{document.querySelectorAll('#needlediff_selector tbody tr')[0].click();});
+        is $selected_label->(), $labels->[0], 'first candidate selected after clicking it';
+        $driver->execute_script(
+            "window.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', shiftKey: true}));");
+        is $selected_label->(), $labels->[1], 'shift+arrow down selects the next candidate';
+        is $driver->find_element_by_id('current_needle_label')->get_text, $labels->[1],
+          'label shows the newly selected candidate';
+        $driver->execute_script(
+            "window.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowUp', shiftKey: true}));");
+        is $selected_label->(), $labels->[0], 'shift+arrow up selects the previous candidate again';
+    };
+
     # modify fixture tests to look for some-other-tag as well, needles should now appear twice
     %expected_candidates = (
         'sudo-passwordprompt' => $expected_candidates{'sudo-passwordprompt'},
