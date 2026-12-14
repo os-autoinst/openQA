@@ -220,7 +220,7 @@ sub create ($self) {
         status => 400,
         json => {
                 error => "Rejecting registration as ambiguous '$host' from remote address '$remote_address', "
-              . 'set WORKER_HOSTNAME to a name the web UI can reach the worker by, see '
+              . 'configure a unique system host name on the worker host (not WORKER_HOSTNAME), see '
               . 'https://open.qa/docs/#configuring-remote-workers'
         }) if is_host_local($host) && !is_host_local($remote_address);
     my $instance = $validation->param('instance');

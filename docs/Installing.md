@@ -1331,18 +1331,21 @@ NFS clients are where openQA workers are running. Run following command:
 mount -t nfs openQA-webUI-host:/var/lib/openqa/share /var/lib/openqa/share
 ```
 
-Remote workers must register under a host name the web UI can reach them by.
-The web UI rejects registrations as `localhost` (or any other loopback name or
-address) unless they originate from a loopback address of the web UI host
-itself. So if a remote worker determines its host name as `localhost`, set
-`WORKER_HOSTNAME` in the `[global]` section of its `workers.ini` to a proper
-name. The check relies on the client address determined by the web UI. When
-running behind a reverse proxy, ensure the web UI is only reachable via the
-reverse proxy and that the proxy appends the client address to the
-`X-Forwarded-For` header. The provided nginx configuration does this via
-`$proxy_add_x_forwarded_for` and the provided Apache configuration via
-`ProxyAddHeaders On` (the default of `mod_proxy_http` in reverse-proxy mode),
-so do not set `ProxyAddHeaders Off` in a custom Apache setup.
+Remote workers must register under a unique host name. Workers register under
+the system host name of the worker host. That is not affected by
+`WORKER_HOSTNAME`, which only configures the address the web UI uses to reach
+the worker. The web UI rejects registrations as `localhost` (or any other
+loopback name or address, e.g. `localhost.localdomain` as reported by hosts
+without a configured host name) unless they originate from a loopback address of
+the web UI host itself. So if a remote worker host has such a name, give it a
+unique host name, e.g. via `hostnamectl set-hostname`. The check relies on the
+client address determined by the web UI. When running behind a reverse proxy,
+ensure the web UI is only reachable via the reverse proxy and that the proxy
+appends the client address to the `X-Forwarded-For` header. The provided nginx
+configuration does this via `$proxy_add_x_forwarded_for` and the provided Apache
+configuration via `ProxyAddHeaders On` (the default of `mod_proxy_http` in
+reverse-proxy mode), so do not set `ProxyAddHeaders Off` in a custom Apache
+setup.
 
 ### Configuring AMQP message emission
 
