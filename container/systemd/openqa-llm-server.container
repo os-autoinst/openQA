@@ -3,11 +3,14 @@ Description=Llama Cpp Server for openQA
 After=network-online.target
 
 [Container]
+# Qwen4 needs llama.cpp build b12977 or newer for the qwen4exp architecture
 Image=ghcr.io/ggml-org/llama.cpp:server
 ContainerName=openqa-llm-server
 Volume=/opt/llm/models:/models
 PublishPort=8080:8080
-Exec=-hf unsloth/gemma-4-26B-A4B-it-GGUF:UD-Q4_K_M --no-mmproj --temp 1.0 --top-p 0.95 --top-k 64 --ctx-size 65536 --cache-ram 65536 -ctk q8_0 -ctv q8_0 -fa on
+# pre-pull both shards of unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M into /opt/llm/models/qwen4/;
+# llama-server finds shard 2, the engram table, by split name
+Exec=--model /models/qwen4/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf --threads 64 --ctx-size 131072 --cache-ram 65536 -ctk q8_0 -ctv q8_0 -fa on --no-mmproj --jinja --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0
 Environment=HF_HOME=/models
 Environment=LLAMA_CACHE=/models
 
