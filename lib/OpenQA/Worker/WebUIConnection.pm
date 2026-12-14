@@ -6,18 +6,16 @@ use Mojo::Base 'Mojo::EventEmitter', -signatures;
 
 use OpenQA::Log qw(log_error log_debug log_warning log_info);
 use OpenQA::Utils;
-use OpenQA::Constants qw(WEBSOCKET_API_VERSION WORKER_SR_API_FAILURE MIN_TIMER MAX_TIMER);
+use OpenQA::Constants qw(WEBSOCKET_API_VERSION WORKER_SR_API_FAILURE MIN_TIMER MAX_TIMER DEFAULT_WORKER_RETRY_TIME);
 use OpenQA::Worker::CommandHandler;
 
 use Mojo::IOLoop;
 use HTTP::Status qw(:constants);
-use Time::Seconds qw(ONE_MINUTE);
 # In HTTP-Message < 6.26 HTTP::Status did not have HTTP_TOO_EARLY yet, so we
 # define it here for now until we can drop support for Leap 15.6
 use constant _HTTP_TOO_EARLY => 425;
 
 use constant DEFAULT_OPENQA_WORKER_CONNECT_RETRIES => 60;
-use constant DEFAULT_OPENQA_WORKER_RETRY_TIME => 30 * ONE_MINUTE;
 use constant RETRY_DELAY_JITTER => 0.2;
 use constant MAX_WEBSOCKET_SIZE => 1024 * 1024 * 10;
 use constant EPHEMERAL_RECHECK_INTERVAL => $ENV{OPENQA_WORKER_EPHEMERAL_RECHECK_INTERVAL} // 10;
@@ -307,7 +305,7 @@ sub configured_retries ($self) {
 # than the web UI's own worker timeout instead of aborting jobs prematurely.
 sub configured_retry_time ($self) {
     $ENV{OPENQA_WORKER_RETRY_MAX_TIME} // $self->worker->settings->global_settings->{RETRY_MAX_TIME}
-      // DEFAULT_OPENQA_WORKER_RETRY_TIME;
+      // DEFAULT_WORKER_RETRY_TIME;
 }
 
 # sends a command to the web UI via its REST API

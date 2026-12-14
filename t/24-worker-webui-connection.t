@@ -26,7 +26,8 @@ use OpenQA::Test::TimeLimit '10';
 use OpenQA::Worker::WebUIConnection;
 use OpenQA::Worker::CommandHandler;
 use OpenQA::Worker::Job;
-use OpenQA::Constants qw(DEFAULT_WORKER_TIMEOUT WORKER_COMMAND_QUIT WORKER_COMMAND_LIVELOG_STOP
+use OpenQA::Constants
+  qw(DEFAULT_WORKER_TIMEOUT DEFAULT_WORKER_RETRY_TIME WORKER_COMMAND_QUIT WORKER_COMMAND_LIVELOG_STOP
   WORKER_COMMAND_LIVELOG_START WORKER_COMMAND_DEVELOPER_SESSION_START WORKER_COMMAND_GRAB_JOB
   WORKER_COMMAND_GRAB_JOBS WORKER_SR_API_FAILURE MIN_TIMER MAX_TIMER);
 use OpenQA::Utils;
@@ -450,7 +451,7 @@ subtest 'retry delay configurable' => sub {
     $check_delay->(0, 30);
     $check_delay->(1, 120);
 
-    is $client->configured_retry_time, 1800, 'default maximum retry time used';
+    is $client->configured_retry_time, DEFAULT_WORKER_RETRY_TIME, 'default maximum retry time used';
     local $ENV{OPENQA_WORKER_RETRY_MAX_TIME} = 60;
     is $client->configured_retry_time, 60, 'maximum retry time can be overridden via environment variable';
 };

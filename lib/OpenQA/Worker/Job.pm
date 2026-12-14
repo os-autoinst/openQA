@@ -7,7 +7,7 @@ use Mojo::Base 'Mojo::EventEmitter', -signatures;
 use OpenQA::Constants qw(DEFAULT_MAX_JOB_TIME DEFAULT_UPLOAD_CHUNK_SIZE DEFAULT_MAX_SETUP_TIME WORKER_COMMAND_ABORT
   DEFAULT_MAX_UPLOAD_TIME DEFAULT_UPLOAD_INACTIVITY_TIMEOUT WORKER_COMMAND_QUIT WORKER_COMMAND_CANCEL WORKER_COMMAND_OBSOLETE
   WORKER_SR_BROKEN WORKER_SR_SETUP_FAILURE WORKER_SR_API_FAILURE WORKER_SR_TIMEOUT WORKER_SR_DONE WORKER_SR_DIED
-  DOWNLOAD_PERMISSION DEFAULT_WORKER_TIMEOUT);
+  DOWNLOAD_PERMISSION DEFAULT_WORKER_RETRY_TIME);
 use OpenQA::Jobs::Constants;
 use OpenQA::Worker::Engines::isotovideo;
 use OpenQA::Worker::Isotovideo::Client;
@@ -140,7 +140,7 @@ sub is_supposed_to_start ($self) {
 }
 
 sub _reset_accept_deadline ($self) {
-    my $accept_timeout = $self->worker->settings->global_settings->{ACCEPT_TIMEOUT} // DEFAULT_WORKER_TIMEOUT;
+    my $accept_timeout = $self->worker->settings->global_settings->{ACCEPT_TIMEOUT} // DEFAULT_WORKER_RETRY_TIME;
     $self->{_accept_deadline} = time + $accept_timeout;
     return undef;
 }
