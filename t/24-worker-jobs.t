@@ -259,7 +259,9 @@ subtest 'Lost WebSocket connection' => sub {
     my $job = OpenQA::Worker::Job->new($worker, $disconnected_client, {id => 1, URL => $engine_url});
     my $event_data;
     $job->on(status_changed => sub ($job, $data) { $event_data = $data });
+    $job->{_accept_deadline} = time - 1;    # pretend the job was queued long before acceptance started
     ok !$job->accept, 'acceptance does not work without ws connection';
+    cmp_ok $job->{_accept_deadline}, '>', time, 'acceptance deadline reset when acceptance starts';
     is $job->status, 'accepting', 'job status is still accepting as there are retry attempts remaining';
     $job->accept;
     is $job->status, 'stopped', 'job has been stopped as retry attepts have been exhausted';

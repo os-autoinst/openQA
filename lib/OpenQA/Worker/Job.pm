@@ -75,8 +75,7 @@ sub new ($class, $worker, $client, $job_info) {
         upload_results_interval => undef,
     );
     $self->{_accept_attempts} = $worker->is_executing_single_job ? 1 : ACCEPT_ATTEMPTS;
-    my $accept_timeout = $worker->settings->global_settings->{ACCEPT_TIMEOUT} // DEFAULT_WORKER_TIMEOUT;
-    $self->{_accept_deadline} = time + $accept_timeout;
+    $self->_reset_accept_deadline;
     $self->{_status} = 'new';
     $self->{_id} = $job_info->{id};
     $self->{_info} = $job_info;
@@ -140,12 +139,22 @@ sub is_supposed_to_start ($self) {
     return $status eq 'accepting' || $status eq 'new';
 }
 
+sub _reset_accept_deadline ($self) {
+    my $accept_timeout = $self->worker->settings->global_settings->{ACCEPT_TIMEOUT} // DEFAULT_WORKER_TIMEOUT;
+    $self->{_accept_deadline} = time + $accept_timeout;
+    return undef;
+}
+
 sub accept ($self) {
     my $id = $self->id;
     my $info = $self->info;
     die 'attempt to accept job without ID and job info' unless $id && defined $info && ref $info eq 'HASH';
     die 'attempt to accept job which is not newly initialized' unless $self->is_supposed_to_start;
-    $self->_set_status(accepting => {}) if $self->status ne 'accepting';
+    if ($self->status ne 'accepting') {
+        # Start the acceptance timeout when the job becomes current instead of when its object is constructed.
+        $self->_reset_accept_deadline;
+        $self->_set_status(accepting => {});
+    }
 
     # clear last API error (which happened before this job) and is therefore unrelated
     # note: The last_error attribute is only used within job context.
