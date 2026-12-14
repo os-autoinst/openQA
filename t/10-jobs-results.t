@@ -254,9 +254,8 @@ subtest 'create result dir, delete results' => sub {
         ok !-e $archive_dir, 'no archive result directory published when copying fails';
         undef $copy_mock;
 
-        # simulate an interrupted previous archiving attempt where the archive was published
-        # and removal of normal_result_dir was partially done (e.g. some-file deleted)
-        path($archive_dir)->make_path->child('subdir')->make_path->child('some-file')->spew('test');
+        path($archive_dir)->child('subdir')->make_path->child('some-file')->spew('test');
+        path($archive_dir, '.archive_complete')->touch;
         $result_dir->child('subdir', 'some-file')->remove;
         $result_dir->child('other-file')->spew('remaining');
 
@@ -278,6 +277,7 @@ subtest 'create result dir, delete results' => sub {
         ok !-e $partial_dir, 'no partial copy left behind after publishing';
         ok !-d $result_dir, 'normal result directory removed';
         is path($archive_dir, 'subdir', 'some-file')->slurp, 'test', 'archived files intact';
+        ok -e path($archive_dir, '.archive_complete'), 'completion marker kept';
         ok !$signal_guard->retry, 'signal guard retry disabled in the end';
         undef $signal_guard;
 
@@ -287,6 +287,48 @@ subtest 'create result dir, delete results' => sub {
         is $result_dir->child('subdir')->make_path->child('some-file')->slurp, 'test', 'nested file moved';
 
         is $job->archive, undef, 'early return if job has already been archived';
+    };
+
+    subtest 'archive directory without completion marker is redone from the source' => sub {
+        my $job = $jobs->create({TEST => 'legacy-half-copy'});
+        $job->discard_changes;
+        my $result_dir = path($job->create_result_dir);
+        $result_dir->child('subdir')->make_path->child('some-file')->spew('complete');
+        $job->update({state => DONE});
+        $job->discard_changes;
+        my $archive_dir = $job->add_result_dir_prefix($job->remove_result_dir_prefix($result_dir), 1);
+        path($archive_dir)->child('subdir')->make_path->child('half-copied')->spew('partial');
+
+        $job->archive;
+
+        ok $job->archived, 'job flagged as archived';
+        is path($archive_dir, 'subdir', 'some-file')->slurp, 'complete',
+          'intact source copied over the half-written archive';
+        ok !-e path($archive_dir, 'subdir', 'half-copied'), 'half-written archive replaced';
+        ok -e path($archive_dir, '.archive_complete'), 'completion marker published with the copy';
+        ok !-d $result_dir, 'source results removed';
+    };
+
+    subtest 'incomplete archive kept when its removal fails' => sub {
+        my $job = $jobs->create({TEST => 'legacy-unremovable'});
+        $job->discard_changes;
+        my $result_dir = path($job->create_result_dir);
+        $result_dir->child('some-file')->spew('complete');
+        $job->update({state => DONE});
+        $job->discard_changes;
+        my $archive_dir = $job->add_result_dir_prefix($job->remove_result_dir_prefix($result_dir), 1);
+        path($archive_dir)->make_path->child('half-copied')->spew('partial');
+
+        my $removal_mock = Test::MockModule->new('File::Path', no_auto => 1);
+        $removal_mock->redefine(
+            remove_tree => sub ($dir, $opts) { ${$opts->{error}} = [{$dir => 'Permission denied'}]; return 0 });
+        throws_ok { $job->archive } qr/Unable to remove incomplete archive '.+': .+Permission denied/,
+          'error when removing an incomplete archive handled';
+        ok -d $archive_dir, 'incomplete archive kept when its removal fails';
+        ok -d $result_dir, 'intact source results kept when the incomplete archive cannot be removed';
+        $job->discard_changes;
+        is $job->archived, 0, 'job not flagged as archived';
+        undef $removal_mock;
     };
 };
 

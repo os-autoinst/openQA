@@ -268,8 +268,18 @@ sub archive ($self, $signal_guard = undef) {
         return undef;
     }
 
-    # an existing archive directory is already this job's complete published archive from a previous attempt
-    # that failed or was interrupted while removing source results; never re-copy from a partially removed source
+    # releases before this change copied straight into the final path, so a directory without the completion marker is
+    # an interrupted copy and is redone from the source
+    my $completion_marker = path($archived_result_dir, '.archive_complete');
+    if ($normal_result_dir && -d $normal_result_dir && -d $archived_result_dir && !-e $completion_marker) {
+        my $removal_error = remove_tree_collecting_errors($archived_result_dir);
+        die "Unable to remove incomplete archive '$archived_result_dir': $removal_error"
+          if -d $archived_result_dir;
+    }
+
+    # an archive directory carrying the completion marker is already this job's complete published archive from a
+    # previous attempt that failed or was interrupted while removing source results; never re-copy from a partially
+    # removed source
     unless (-d $archived_result_dir) {
         my $partial_result_dir = "$archived_result_dir.partial.$$";
         # create destination directory manually because directory creation of File::Copy::Recursive has a race condition
@@ -280,6 +290,7 @@ sub archive ($self, $signal_guard = undef) {
             File::Path::remove_tree($partial_result_dir);    # avoid leftovers
             die "Unable to copy '$normal_result_dir' to '$archived_result_dir': $error";
         }
+        path($partial_result_dir, '.archive_complete')->spew('');
         # publish only the complete copy so a half-populated directory is never visible as an archive
         path($partial_result_dir)->move_to($archived_result_dir);
     }
