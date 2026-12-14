@@ -169,7 +169,7 @@ subtest 'apply_lifecycle_prio' => sub {
 
 subtest 'Jobs::_apply_prio_throttling' => sub {
     my $config = $t->app->config;
-    $config->{job_settings_lifecycle} = {rule1 => 'DEPR_KEY:=~val:warning:25:De-prioritized deprecated setting',};
+    $config->{job_settings_lifecycle} = {rule1 => 'DEPR_KEY:=~val:warning:-25:De-prioritized deprecated setting',};
     delete $config->{misc_limits}->{job_settings_lifecycle_rules};
     local $config->{misc_limits}->{prio_throttling_data} = undef;
     local $config->{misc_limits}->{throttle_failing_job_threshold} = 0;
@@ -179,8 +179,8 @@ subtest 'Jobs::_apply_prio_throttling' => sub {
     my $new_job_args = {priority => 50};
     my $debug_msg = $jobs_rs->_apply_prio_throttling($settings, $new_job_args);
 
-    is $new_job_args->{priority}, 75, 'Priority adjusted from 50 to 75';
-    like $debug_msg, qr/DEPR_KEY \[\+25: value val\]/, 'Throttling debug message contains lifecycle info';
+    is $new_job_args->{priority}, 25, 'Deprecated setting lowers priority from 50 to 25';
+    like $debug_msg, qr/DEPR_KEY \[-25: value val\]/, 'Throttling debug message contains lifecycle info';
 
     delete $config->{job_settings_lifecycle};
     delete $config->{misc_limits}->{job_settings_lifecycle_rules};
