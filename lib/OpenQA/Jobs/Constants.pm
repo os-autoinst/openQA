@@ -129,6 +129,8 @@ use constant
 
 # default for new jobs that are useful outside the schema
 use constant DEFAULT_JOB_PRIORITY => 50;
+# job IDs are bigint; larger values make the database fail instead of returning no row
+use constant MAX_JOB_ID => '9223372036854775807';
 
 # priority for status aggregation (running/scheduled first, then worst finished result)
 use constant STATUS_PRIORITY =>
@@ -188,6 +190,7 @@ our @EXPORT =    ## no critic (Modules::ProhibitAutomaticExportation)
   COMMON_RESULT_FILES
   TIMEOUT_EXCEEDED
   DEFAULT_JOB_PRIORITY
+  valid_job_id
   RESULT_CLEANUP_LOG_FILES
   TAG_ID_COLUMN
   STATUS_PRIORITY
@@ -215,4 +218,12 @@ sub is_ok_result ($result) {
 sub calculate_aggregate_status ($aggregated) {
     my %counts = (%$aggregated, failed => ($aggregated->{failed} // 0) || ($aggregated->{unknown} // 0));
     return (first { $counts{$_} } STATUS_PRIORITY) // NONE;
+}
+
+sub valid_job_id ($id) {
+    return 0 unless $id =~ m/\A[0-9]+\z/;
+    $id =~ s/\A0+//;
+    return 0 unless length $id;
+    # string comparison: 19 digits would numify to 9.22e18 and lose their last digits
+    length($id) < length(MAX_JOB_ID) || (length($id) == length(MAX_JOB_ID) && $id le MAX_JOB_ID);
 }

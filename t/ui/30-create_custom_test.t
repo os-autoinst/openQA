@@ -19,6 +19,7 @@ $ENV{OPENQA_BASEDIR} = $tempdir;
 path($tempdir, 'openqa/db')->make_path;
 dircopy("$FindBin::Bin/../data/openqa/share/factory", path($tempdir, 'openqa/share/factory'));
 my $schema = OpenQA::Test::Case->new->init_data(fixtures_glob => '01-jobs.pl 03-users.pl');
+$schema->resultset('Jobs')->find(99937)->settings->create({key => 'SCHEDULE', value => 'boot'});
 driver_missing unless my $driver = call_driver;
 my $url = OpenQA::SeleniumTest::get_mojo_url;
 
@@ -37,6 +38,11 @@ subtest 'navigation to form' => sub {
     $driver->find_element_by_id('create-custom-test')->click;
     $driver->title_is('openQA: Create custom test job', 'on page to create custom test job via job details');
     is element_prop('create-custom-test-job'), '99937', 'base job pre-filled from job details';
+    is element_prop('create-custom-test-schedule'), 'boot', 'schedule of the base job pre-filled';
+    $driver->get("$url/tests/create/custom_test?job=99937haha");
+    $driver->title_is('openQA: Create custom test job', 'page with malformed base job ID rendered');
+    is element_prop('create-custom-test-schedule'), 'tests/boot',
+      'malformed base job ID falls back to the configured schedule';
 };
 
 subtest 'invalid input shows errors' => sub {
