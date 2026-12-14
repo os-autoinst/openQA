@@ -229,7 +229,7 @@ function showAdvancedFieldsIfJsonRefersToThem(response) {
 function submitProperties(form) {
   const editorForm = $(form);
   editorForm.find('.buttons').hide();
-  editorForm.find('.progress-indication').show();
+  editorForm.find('.properties-progress-indication').show();
   fetchWithCSRF(editorForm.data('put-url'), {
     method: 'PUT',
     body: new FormData(form)
@@ -282,7 +282,7 @@ function submitProperties(form) {
     })
     .finally(() => {
       editorForm.find('.buttons').show();
-      editorForm.find('.progress-indication').hide();
+      editorForm.find('.properties-progress-indication').hide();
     });
 
   return false;

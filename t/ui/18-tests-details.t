@@ -619,6 +619,7 @@ subtest 'render video link if frametime is available' => sub {
 };
 
 subtest 'arrow key navigation between steps' => sub {
+    $driver->get_log('browser');
     $driver->get('/tests/99946');
     wait_for_ajax(msg => 'test 99946 loaded');
     $driver->find_element_by_link_text('Details')->click();
@@ -641,9 +642,11 @@ subtest 'arrow key navigation between steps' => sub {
 
     $driver->execute_script(q{$(window).trigger($.Event('keydown', {key: 'Escape'}))});
     wait_for_ajax(msg => 'escape pressed to close preview');
+    ok javascript_console_has_no_warnings_or_errors, 'no JavaScript problems when navigating between steps';
 };
 
 subtest 'misc details: title, favicon, go back, go to source view, go to log view' => sub {
+    $driver->get_log('browser');
     $driver->get('/tests/99946');
     wait_for_ajax(msg => 'test 99946 loaded');
     $driver->title_is('openQA: opensuse-13.1-DVD-i586-Build0091-textmode@32bit test results', 'tests/99946 followed');
@@ -723,9 +726,11 @@ subtest 'misc details: title, favicon, go back, go to source view, go to log vie
     is $url->query->param('filename'), 'autoinst-log.txt', 'URL still contains filename after clicking on line number';
     is $url->query->param('filter'), '/kate-[12]/', 'URL still contains filter after clicking on line number';
     is $url->fragment, 'line-68', 'URL fragment points to clicked line';
+    ok javascript_console_has_no_warnings_or_errors, 'no JavaScript problems on details and log views';
 };
 
 subtest 'logfile search mode' => sub {
+    $driver->get_log('browser');
     $driver->get('/tests/99946/logfile?filename=autoinst-log.txt&search=kate');
     wait_for_ajax(msg => 'logfile with search query loaded');
     ok $driver->find_element_by_id('logfile-mode-search')->is_selected, 'search mode selected from URL';
@@ -785,6 +790,7 @@ subtest 'logfile search mode' => sub {
     );
     $url = Mojo::URL->new($driver->execute_script('return document.location.toString()'));
     is $url->query->param('search'), 'ALARM', 'URL updated with new search query';
+    ok javascript_console_has_no_warnings_or_errors, 'no JavaScript problems in logfile search mode';
 };
 
 subtest ansiToHtml => sub {
@@ -994,9 +1000,10 @@ subtest 'test candidate list' => sub {
         like $step_details->get_text, qr/can not display/, 'info about unsupported result';
     };
 
-    $driver->get('/tests/99946#step/installer_timezone/1');
+    my $random_number = int rand 100000;
+    $driver->get("/tests/99946?prevent_caching=$random_number#step/installer_timezone/1");
     wait_for_ajax(msg => 'step of installer_timezone test module loaded');
-    my $clicks = 0;
+    my $checks = 0;
     wait_for_element(
         selector => '#needlediff_selector .show-needle-info',
         is_displayed => 1,
@@ -1007,9 +1014,8 @@ subtest 'test candidate list' => sub {
             #       accidentally close the menu again if it shows up after all (see poo#196829). So we now give the
             #       menu around 5 seconds to show up. If it hasn't shown up then, it is most likely also not going to
             #       show up anymore and we can try clicking again.
-            return if $clicks != 0 && ($clicks % 50) == 0;
+            return if ($checks++ % 50) != 0;
             wait_for_element(selector => '#candidatesMenu', is_displayed => 1)->click;
-            ++$clicks;
         })->click;
     like
       wait_for_element(selector => '.needle-info-table', description => 'needle info table shown')->get_text(),

@@ -321,7 +321,6 @@ function setDiffScreenshot(screenshotSrc) {
     // set screenshot resolution
     window.differ = new NeedleDiff('needle_diff', image.width, image.height);
     window.differ.screenshotImg = image;
-    setNeedle();
 
     // create gray version of it in off screen canvas
     const gray_canvas = document.createElement('canvas');
@@ -349,6 +348,7 @@ function setDiffScreenshot(screenshotSrc) {
     gray_context.putImageData(imageData, 0, 0);
     window.differ.gray_canvas = gray_canvas;
 
+    setNeedle();
     window.differ.draw();
   });
 }
