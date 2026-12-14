@@ -217,6 +217,13 @@ subtest 'enqueue and keep track of gru task' => sub {
         my $minion_job = $minion->job($delayed_job->{minion_id});
         is $minion_job->info->{state}, 'inactive', 'job with delay is inactive';
         cmp_ok $minion_job->info->{delayed}, '>=', time + 50, 'job delayed in minion';
+        my $now_mock = Test::MockModule->new('OpenQA::Shared::Plugin::Gru', no_auto => 1);
+        $now_mock->redefine(now => sub { DateTime->from_epoch(epoch => 1_000_000_000, time_zone => 'UTC') });
+        my $mocked_job = $app->gru->enqueue('wait_for_grutask', {}, {delay => 60});
+        my $mocked_gru = $schema->resultset('GruTasks')->find($mocked_job->{gru_id});
+        is $mocked_gru->run_at->strftime('%F %T'), '2001-09-09 01:47:40',
+          'gru task run_at of a delayed task is the UTC instant of the delay';
+        undef $now_mock;
 
         my $run_at_dt = DateTime->now->add(seconds => 120);
         my $run_at_job = $app->gru->enqueue('wait_for_grutask', {}, {run_at => $run_at_dt});

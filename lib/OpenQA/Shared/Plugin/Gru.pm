@@ -270,10 +270,11 @@ sub enqueue ($self, $task, $args = [], $options = {}, $jobs = []) {
         my $run_at_epoch = ref $run_at ? $run_at->epoch : $run_at;
         my $now_dt = now();
         $delay = $run_at_epoch > $now_dt->epoch ? $run_at_epoch - $now_dt->epoch : 0;
-        $run_at = DateTime->from_epoch(epoch => $run_at_epoch) unless ref $run_at;
+        $run_at = DateTime->from_epoch(epoch => $run_at_epoch, time_zone => 'UTC');
     }
     elsif ($delay) {
-        $run_at = DateTime->now->add(seconds => $delay);
+        # gru_tasks.run_at is written in UTC like every other row in that column
+        $run_at = now()->add(seconds => $delay);
     }
     else {
         $run_at = now();
