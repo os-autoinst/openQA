@@ -312,6 +312,31 @@ e.g. `+_DROP_SETTINGS=ISO,ASSET_*`.
 Note that the `WORKER_CLASS` variable is not overridden in the way described above.
 Instead multiple occurrences are combined.
 
+### Test settings lifecycle management
+
+Administrators can phase out deprecated or removed test settings with rules in the
+`[job_settings_lifecycle]` section of the `openqa.ini` configuration file. Each rule
+reads `rule_id = KEY:PATTERN:LEVEL[:PRIO_ADJUSTMENT]:EXPLANATION`, where `PATTERN` is
+`=~<regex>` or `!~<regex>` (`=~` is implied when the prefix is omitted) and a colon
+inside the pattern is escaped as `\:`. `LEVEL` is `info`, `warning` or `error`.
+`EXPLANATION` tells the user why the setting is deprecated and what to use instead.
+
+A setting that matches an `error` rule is refused with status 400 by the API routes
+that modify job, machine, product, test suite and job template settings, so the
+deprecated setting cannot be introduced or updated; `warning` and `info` rules are
+only displayed. When a scheduled job uses a matching setting, `PRIO_ADJUSTMENT` is
+added to its priority, like `prio_throttling_patterns`; use a negative value to
+de-prioritize such jobs.
+
+The test details page shows an alert for the job and a badge per matching setting,
+and the test results row carries a `!` badge.
+
+```ini
+[job_settings_lifecycle]
+rule1 = UEFI_PFLASH_CODE:=~ovmf-.*-unsupported:warning:-30:Use released OVMF packages instead
+rule2 = OBSOLETE_SETTING:=~.*:error:OBSOLETE_SETTING has been removed; see documentation
+```
+
 ## Use of the web interface
 
 In general the web UI should be intuitive or self-explanatory. Look out for the
