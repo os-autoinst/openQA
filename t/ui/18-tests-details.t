@@ -879,6 +879,17 @@ subtest 'GRU dependency shown in infopanel' => sub {
     };
 };
 
+subtest 'dependency graph is rendered' => sub {
+    $schema->resultset('JobDependencies')->create({parent_job_id => 99937, child_job_id => 99938, dependency => 1});
+    $driver->get('/tests/99938');
+    wait_for_ajax(msg => 'job with dependencies loaded');
+    $driver->find_element_by_id('nav-item-for-dependencies')->click;
+    wait_for_element(selector => '#dependencygraph g.node', desc => 'dependency graph nodes rendered');
+    cmp_ok scalar @{$driver->find_elements('#dependencygraph g.node', 'css')}, '>=', 2,
+      'both jobs shown in the dependency graph';
+    ok javascript_console_has_no_warnings_or_errors, 'no JavaScript problems on the dependencies tab';
+};
+
 subtest 'scheduled job' => sub {
     $t->get_ok('/tests/99927/infopanel_ajax')->status_is(200);
     $t->content_like(qr/scheduled.*, created.*\d\d\d\d-\d\d-\d\d \d\d:\d\d:\d\d/s, 'creation date displayed');
