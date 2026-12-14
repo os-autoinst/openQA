@@ -4,7 +4,7 @@
 package OpenQA::Schema::ResultSet::Jobs;
 
 use Mojo::Base 'DBIx::Class::ResultSet', -signatures;
-use OpenQA::JobSettings::Lifecycle qw(apply_lifecycle_prio parse_lifecycle_rules);
+use OpenQA::JobSettings::Lifecycle qw(apply_lifecycle_prio change_prio_returning_sign parse_lifecycle_rules);
 use DBIx::Class::Timestamps 'now';
 use Date::Format 'time2str';
 use Encode qw(decode_utf8);
@@ -216,11 +216,6 @@ sub _apply_max_job_time_prio ($factor, $time, $throt_config, $job_args) {
     return $info;
 }
 
-sub _change_prio_returning_sign ($new_job_args, $adjustment) {
-    $new_job_args->{priority} += $adjustment;
-    return $adjustment >= 0 ? '+' : '';
-}
-
 sub _apply_prio_throttling ($self, $settings, $new_job_args, $group = undef) {
     my $debug_msg;
     my $base_prio = $new_job_args->{priority} //= DEFAULT_JOB_PRIORITY;
@@ -253,7 +248,7 @@ sub _apply_prio_throttling ($self, $settings, $new_job_args, $group = undef) {
                 my $adj = $rule->{adjustment};
                 my $matches = $val =~ $regex;
                 if (($op eq '=~' && $matches) || ($op eq '!~' && !$matches)) {
-                    my $sign = _change_prio_returning_sign($new_job_args, $adj);
+                    my $sign = change_prio_returning_sign($new_job_args, $adj);
                     push @throttling_info, sprintf '%s [%s%s: value %s %s %s]', $resource, $sign, $adj, $val, $op,
                       $regex_str;
                 }
@@ -265,7 +260,7 @@ sub _apply_prio_throttling ($self, $settings, $new_job_args, $group = undef) {
             my $prop = $rule->{property};
             my $val = $group->$prop // '';
             if ($val =~ $rule->{regex}) {
-                my $sign = _change_prio_returning_sign($new_job_args, $rule->{increment});
+                my $sign = change_prio_returning_sign($new_job_args, $rule->{increment});
                 push @throttling_info, "$sign$rule->{increment} because job group $prop matches $rule->{regex}";
             }
         }

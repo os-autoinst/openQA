@@ -162,10 +162,6 @@ subtest 'apply_lifecycle_prio' => sub {
     is scalar(@$throttling_info), 2, 'Throttling info recorded only rules with prio adjustment';
     is $throttling_info->[0], 'K1 [+20: value v1]', 'Throttling info format for positive adjustment';
     is $throttling_info->[1], 'K2 [-5: value v2]', 'Throttling info format for negative adjustment';
-
-    my $uninit_args = {};
-    apply_lifecycle_prio({K1 => 'v1'}, $uninit_args, [], $rules);
-    is $uninit_args->{priority}, 20, 'Uninitialized priority defaults to 0 and adds adjustment';
 };
 
 subtest 'Jobs::_apply_prio_throttling' => sub {

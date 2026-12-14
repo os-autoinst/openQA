@@ -15,6 +15,7 @@ our @EXPORT_OK = qw(
   check_settings
   validate_settings_for_submission
   apply_lifecycle_prio
+  change_prio_returning_sign
   lifecycle_matches
   worst_level
   level_styles
@@ -100,20 +101,22 @@ sub check_settings ($settings, $rules) {
 sub validate_settings_for_submission ($settings, $config) {
     my @errors = grep { $_->{level} eq 'error' } check_settings($settings, parse_lifecycle_rules($config));
     return undef unless @errors;
-    return join "\n",
-      map {
+    return join "\n", map {
         sprintf "Setting '%s' with value '%s' is rejected by a lifecycle rule: %s", $_->{key},
           $_->{value} // '', $_->{explanation}
-      } @errors;
+    } @errors;
+}
+
+sub change_prio_returning_sign ($new_job_args, $adjustment) {
+    $new_job_args->{priority} += $adjustment;
+    return $adjustment >= 0 ? '+' : '';
 }
 
 sub apply_lifecycle_prio ($settings, $new_job_args, $throttling_info, $rules) {
     for my $match (check_settings($settings, $rules)) {
         my $adj = $match->{prio_adjustment};
         next unless defined $adj;
-        $new_job_args->{priority} //= 0;
-        $new_job_args->{priority} += $adj;
-        my $sign = $adj >= 0 ? '+' : '';
+        my $sign = change_prio_returning_sign($new_job_args, $adj);
         push @$throttling_info, sprintf '%s [%s%s: value %s]', $match->{key}, $sign, $adj, $match->{value} // '';
     }
 }
