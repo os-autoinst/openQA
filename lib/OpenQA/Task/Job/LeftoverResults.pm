@@ -36,20 +36,13 @@ sub _remove_leftover_results ($jobs_rs, $results_dir, $signal_guard) {
     for my $prefix_dir ($results_dir->list({dir => 1})->grep(qr{/\d{5}$})->each) {
         my @result_dirs = $prefix_dir->list({dir => 1})->grep(qr{/\d+-\S+$})->each;
         next unless @result_dirs;
-        my %id_of_dir = map { my $name = $_->basename; ($name =~ /^(\d+)-/) ? ($name => $1) : () } @result_dirs;
-        next unless %id_of_dir;
+        # result directories are named '%08d-<name>', so drop the zero padding before comparing with job IDs
+        my %id_of_dir = map { ($_->basename =~ /^0*(\d+)-/) ? ($_->basename => $1) : () } @result_dirs;
         my %archived
           = map { $_->id => 1 } $jobs_rs->search({archived => 1, id => {-in => [values %id_of_dir]}})->all;
         $checked += @result_dirs;
         for my $dir (grep { $archived{$id_of_dir{$_->basename}} } @result_dirs) {
-            $signal_guard->retry(0);
-            my $error = remove_tree_collecting_errors($dir);
-            if (-e $dir) {
-                log_warning "Unable to remove leftover results '$dir': $error";
-            }
-            else {
-                $removed++;
-            }
+            $removed++ if _remove_counting_errors($dir, 'leftover results', $signal_guard);
         }
     }
     return ($checked, $removed);
@@ -66,17 +59,18 @@ sub _remove_aborted_copies ($archive_dir, $signal_guard) {
             # an archiving job may publish the copy right now, so it can be gone before its age is checked
             my $stat = $copy->stat or next;
             next if $now - $stat->mtime < ONE_DAY;
-            $signal_guard->retry(0);
-            my $error = remove_tree_collecting_errors($copy);
-            if (-e $copy) {
-                log_warning "Unable to remove aborted archive copy '$copy': $error";
-            }
-            else {
-                $removed++;
-            }
+            $removed++ if _remove_counting_errors($copy, 'aborted archive copy', $signal_guard);
         }
     }
     return $removed;
+}
+
+sub _remove_counting_errors ($dir, $description, $signal_guard) {
+    $signal_guard->retry(0);
+    my $error = remove_tree_collecting_errors($dir);
+    return 1 unless -e $dir;
+    log_warning "Unable to remove $description '$dir': $error";
+    return 0;
 }
 
 1;

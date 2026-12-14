@@ -1040,6 +1040,7 @@ subtest 'df-based results cleanup skips jobs whose results are already gone' => 
 };
 
 subtest 'deleting leftover archived results' => sub {
+    local $ENV{OPENQA_BASEDIR} = tempdir;
     my $archived_job = $jobs->create(
         {TEST => 'archived-leftover', BUILD => 'leftover', state => 'done', result => 'passed', archived => 1});
     my $kept_job
@@ -1054,7 +1055,9 @@ subtest 'deleting leftover archived results' => sub {
             result => 'passed',
             archived => 1
         });
-    my $dir_of = sub ($job) { path(resultdir(), sprintf('%05d', $job->id / 1000), $job->id . '-leftover') };
+    my $dir_of = sub ($job) {
+        path(resultdir(), path($job->num_prefix_dir)->basename, sprintf '%08d-leftover', $job->id);
+    };
     my $leftover_dir = $dir_of->($archived_job);
     my $kept_dir = $dir_of->($kept_job);
     my $high_leftover_dir = $dir_of->($archived_high_job);
@@ -1062,8 +1065,8 @@ subtest 'deleting leftover archived results' => sub {
     $kept_dir->make_path;
     $high_leftover_dir->make_path->child('some-file')->spew('high-leftover');
 
-    my $old_copy = path(archivedir(), 'testresults', '00000', 'old-copy.partial.4711')->make_path;
-    my $fresh_copy = path(archivedir(), 'testresults', '00000', 'fresh-copy.partial.4711')->make_path;
+    my $old_copy = path(archivedir(), 'testresults', '00000', '00001234-old.partial.4711')->make_path;
+    my $fresh_copy = path(archivedir(), 'testresults', '00000', '00001234-fresh.partial.4711')->make_path;
     my $old_time = time - 2 * ONE_DAY;
     utime $old_time, $old_time, "$old_copy";
 
@@ -1073,7 +1076,7 @@ subtest 'deleting leftover archived results' => sub {
 
     ok !-e $leftover_dir, 'results of archived job removed';
     ok -e $kept_dir, 'results of job which is not archived kept';
-    ok !-e $high_leftover_dir, 'results of archived job in prefix beyond 450 removed';
+    ok !-e $high_leftover_dir, 'results of archived job in a higher prefix directory removed';
     ok !-e $old_copy, 'old aborted copy removed';
     ok -e $fresh_copy, 'recent aborted copy kept';
     is $minion_job->{notes}->{removed_result_dirs}, 2, 'notes removed result directories';
@@ -1083,7 +1086,8 @@ subtest 'deleting leftover archived results' => sub {
 
 subtest 'leftover cleanup tolerates missing directories' => sub {
     my $module_mock = Test::MockModule->new('OpenQA::Task::Job::LeftoverResults', no_auto => 1);
-    $module_mock->redefine(resultdir => sub { '/nonexistent/results' });
+    $module_mock->redefine(
+        resultdir => sub ($archived = 0) { $archived ? '/nonexistent/archive/testresults' : '/nonexistent/results' });
     my $minion_job;
     combined_like { $minion_job = run_gru_job($app, delete_leftover_results => []) }
     qr/Removed 0 of 0 leftover result directories/, 'runs cleanup job without directories';
@@ -1093,11 +1097,13 @@ subtest 'leftover cleanup tolerates missing directories' => sub {
 };
 
 subtest 'leftover cleanup counts only removed directories' => sub {
+    local $ENV{OPENQA_BASEDIR} = tempdir;
     my $archived_job = $jobs->create(
         {TEST => 'archived-unremovable', BUILD => 'leftover', state => 'done', result => 'passed', archived => 1});
     my $leftover_dir
-      = path(resultdir(), sprintf('%05d', $archived_job->id / 1000), $archived_job->id . '-unremovable')->make_path;
-    my $copy = path(archivedir(), 'testresults', '00000', 'unremovable.partial.4711')->make_path;
+      = path(resultdir(), path($archived_job->num_prefix_dir)->basename, sprintf '%08d-unremovable', $archived_job->id)
+      ->make_path;
+    my $copy = path(archivedir(), 'testresults', '00000', '00001234-unremovable.partial.4711')->make_path;
     my $old_time = time - 2 * ONE_DAY;
     utime $old_time, $old_time, "$copy";
 
@@ -1120,7 +1126,8 @@ subtest 'leftover cleanup counts only removed directories' => sub {
 };
 
 subtest 'leftover cleanup tolerates copies vanishing during the walk' => sub {
-    my $vanishing = path(archivedir(), 'testresults', '00000', 'vanishing.partial.4711')->make_path;
+    local $ENV{OPENQA_BASEDIR} = tempdir;
+    my $vanishing = path(archivedir(), 'testresults', '00000', '00001234-vanishing.partial.4711')->make_path;
     my $old_time = time - 2 * ONE_DAY;
     utime $old_time, $old_time, "$vanishing";
     my $file_stat = \&Mojo::File::stat;
@@ -1138,10 +1145,16 @@ subtest 'leftover cleanup tolerates copies vanishing during the walk' => sub {
 };
 
 subtest 'leftover cleanup is enqueued once' => sub {
+    local $ENV{OPENQA_BASEDIR} = tempdir;
     my $pending = sub {
         $app->minion->jobs({tasks => ['delete_leftover_results'], states => ['inactive', 'active']})->total;
     };
-    is $pending->(), 1, 'cleanup job pending from the previous runs';
+    is $pending->(), 1, 'cleanup job pending before the next run';
+    $app->minion->jobs({tasks => ['delete_leftover_results'], states => ['inactive', 'active']})
+      ->each(sub { $app->minion->job($_->{id})->remove });
+    is $pending->(), 0, 'pending cleanup jobs removed';
+    combined_like { run_gru_job($app, limit_results_and_logs => []) } qr/Resuming|Starting/s, 'runs cleanup job';
+    is $pending->(), 1, 'cleanup job enqueued by the limit task';
     my $job_info = $app->minion->jobs({tasks => ['delete_leftover_results'], states => ['inactive', 'active']})->next;
     cmp_ok $job_info->{delayed}, '>=', time + ONE_DAY - 10, 'cleanup job delayed by one day';
     combined_like { run_gru_job($app, limit_results_and_logs => []) } qr/Resuming|Starting/s, 'runs cleanup job';
