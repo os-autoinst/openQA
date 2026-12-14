@@ -368,6 +368,11 @@ sub default_config () {
         test_settings => {},
         custom_test => {
             casedir => 'https://github.com/os-autoinst/os-autoinst-distri-example.git',
+            needles_dir => '',
+            hdd => '',
+            module => '',
+            console => '',
+            qemucpu => '',
             distri => 'example',
             version => '0',
             flavor => 'DVD',

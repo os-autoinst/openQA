@@ -114,6 +114,26 @@ subtest 'Test configuration default modes' => sub {
     is_deeply $config, $test_config, 'right default configuration';
 };
 
+subtest 'Custom test section keys' => sub {
+    my $t_dir = tempdir;
+    $t_dir->child('openqa.ini')->spew(join '', <<~'EOF');
+        [custom_test]
+        hdd = image.qcow2
+        needles_dir = https://example.org/needles.git
+        module = tests/console/custom_test
+        console = root-console
+        qemucpu = host
+        EOF
+    local $ENV{OPENQA_CONFIG} = $t_dir;
+    OpenQA::App->set_singleton(my $app = Mojolicious->new(log => $quiet_log));
+    my $config = OpenQA::Setup::read_config($app)->{custom_test};
+    is $config->{hdd}, 'image.qcow2', 'hdd read from the section';
+    is $config->{needles_dir}, 'https://example.org/needles.git', 'needles_dir read from the section';
+    is $config->{module}, 'tests/console/custom_test', 'module read from the section';
+    is $config->{console}, 'root-console', 'console read from the section';
+    is $config->{qemucpu}, 'host', 'qemucpu read from the section';
+};
+
 subtest 'Test configuration override from file' => sub {
     my $t_dir = tempdir;
     local $ENV{OPENQA_CONFIG} = $t_dir;
