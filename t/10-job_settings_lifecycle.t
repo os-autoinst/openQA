@@ -9,7 +9,6 @@ use Test::Output qw(combined_like);
 use FindBin;
 use lib "$FindBin::Bin/lib", "$FindBin::Bin/../external/os-autoinst-common/lib";
 
-use OpenQA::App;
 use OpenQA::Schema::ResultSet::Jobs;
 use OpenQA::Test::Case;
 use OpenQA::Test::TimeLimit '18';

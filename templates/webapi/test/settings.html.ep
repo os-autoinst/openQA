@@ -1,4 +1,4 @@
-% if ($has_deprecated_settings && defined $deprecated_settings) {
+% if ($has_deprecated_settings) {
   <div class="alert <%= (lifecycle_level_styles $deprecated_level)->{alert} %>" role="alert">
     <strong>Settings with lifecycle notices:</strong>
     <ul>
