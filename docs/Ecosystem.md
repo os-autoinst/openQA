@@ -37,6 +37,11 @@ Third-party tools live outside the organization, e.g.
 ([Flathub](https://flathub.org/en/apps/app.drey.Haystack)), a GNOME app to
 edit openQA needles.
 
+Evaluation records of openQA's LLM-based failure triage live outside the
+organization too: [openQA LLM benchmarks](https://github.com/okurz/openqa-llm-benchmarks)
+holds the datasets, the scoring harness and the record of which model o3 runs
+and why.
+
 ## Public instances
 
 Anyone can run an openQA instance, so this is a non-exhaustive list of known
