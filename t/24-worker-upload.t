@@ -102,4 +102,45 @@ subtest 'chunk upload' => sub {
     is scalar @errors, 1, 'chunk upload error reported after the retry time';
 };
 
+subtest 'permanent client errors are not retried' => sub {
+    my $local_client = Test::UploadClient->new(base_url => Mojo::URL->new('http://localhost'));
+    my $local_upload = OpenQA::Client::Upload->new(client => $local_client);
+    my (@local_responses, @local_errors);
+    $local_upload->on('upload_local.response' => sub { push @local_responses, $_[1] });
+    $local_upload->on('upload_local.error' => sub { push @local_errors, $_[1] });
+    $local_client->responses([$local_client->response(404)]);
+
+    $local_upload->asset(42 => {file => $file, name => 'asset.bin', local => 1, retries => 360, max_time => 60});
+    is $local_client->start_count, 1, 'local upload not retried after a 404 response';
+    is $local_client->delay_count, 0, 'local upload did not wait before giving up';
+    is scalar @local_responses, 1, 'single local response reported';
+    is scalar @local_errors, 1, 'local upload error reported';
+
+    my $client = Test::UploadClient->new;
+    my $upload = OpenQA::Client::Upload->new(client => $client);
+    my (@responses, @errors);
+    $upload->on('upload_chunk.response' => sub { push @responses, $_[1] });
+    $upload->on('upload_chunk.error' => sub { push @errors, $_[1] });
+    $client->responses([$client->response(404)]);
+
+    $upload->asset(42 => {file => $file, name => 'asset.bin', chunk_size => 100, retries => 360, max_time => 60});
+    is $client->start_count, 1, 'chunk upload not retried after a 404 response';
+    is $client->delay_count, 0, 'chunk upload did not wait before giving up';
+    is scalar @responses, 1, 'single chunk response reported';
+    is scalar @errors, 1, 'chunk upload error reported';
+};
+
+subtest 'retryable client errors are retried' => sub {
+    my $client = Test::UploadClient->new;
+    my $upload = OpenQA::Client::Upload->new(client => $client);
+    my @responses;
+    $upload->on('upload_chunk.response' => sub { push @responses, $_[1] });
+    $client->responses([$client->response(429), $client->response(200, '{"status":"ok"}')]);
+
+    $upload->asset(42 => {file => $file, name => 'asset.bin', chunk_size => 100, retries => 2, max_time => 60});
+    is $client->start_count, 2, 'chunk upload retried after a 429 response';
+    is $client->delay_count, 1, 'chunk upload waited before retrying';
+    is scalar @responses, 2, 'both attempts reported';
+};
+
 done_testing();
