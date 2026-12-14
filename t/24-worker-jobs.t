@@ -1992,7 +1992,8 @@ subtest 'asset upload' => sub {
     $job_mock->unmock(qw(_upload_log_file _upload_asset));
 
     my $job = OpenQA::Worker::Job->new($worker, $client, {id => 14, URL => $engine_url});
-    $job->{_current_subprocess} = Test::MockObject->new->mock(progress => sub { });
+    my @progress;
+    $job->{_current_subprocess} = Test::MockObject->new->mock(progress => sub { push @progress, $_[1] });
     my %params = (file => {file => 'foo', filename => 'bar'});
 
     my $upload_res;
@@ -2003,7 +2004,9 @@ subtest 'asset upload' => sub {
       = (asset => undef, file => 'foo', name => 'bar', local => 1, retries => 10, max_time => 60, @chunking_params);
     is $upload_res, 1, 'upload succeeded';
     is_deeply \@params, [[14, \%expected_params]], 'expected params passed' or always_explain \@params;
+    is scalar(grep { $_ eq 'retry' } @progress), 2, 'progress reported for failed chunk response and chunk retry';
 
+    @progress = ();
     $mock_failure = 1;
     my ($stdout, $stderr, @result) = capture sub { $job->_upload_asset(\%params) };
     is scalar(() = "$stdout$stderr" =~ /pausing/g), 1, 'pause logged once per upload despite the previous upload';
@@ -2012,12 +2015,15 @@ subtest 'asset upload' => sub {
     like $stderr, qr/Upload failed for chunk 3 \(attempts: 2\/4\)/, 'failure is reported for chunk';
     like $stderr, qr/Upload failed, and all retry attempts have been exhausted/, 'all attempts exhausted message';
     is $result[0], 0, 'upload failed';
+    is scalar(grep { $_ eq 'retry' } @progress), 2, 'progress reported for asset retries';
 
+    @progress = ();
     $mock_failure = 0;
     $local_failure = 1;
     my ($local_stdout, $local_stderr, @local_result) = capture sub { $job->_upload_asset(\%params) };
     like $local_stderr, qr/Error uploading bar: 404 response: not found/, 'local upload failure reported';
     is $local_result[0], 0, 'local upload failure considered an error';
+    is scalar(grep { $_ eq 'retry' } @progress), 3, 'progress reported for failed local response and chunk retries';
 };
 
 subtest 'log file upload' => sub {

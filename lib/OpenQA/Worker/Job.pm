@@ -1192,7 +1192,9 @@ sub _upload_asset ($self, $upload_parameter) {
             $subprocess->progress('chunk') if $subprocess;
         });
 
+    # Report progress for retries so the upload inactivity timeout does not expire while an asset is being retried.
     my $response_cb = sub ($upload, $tx, $retries) {
+        $subprocess->progress('retry') if $subprocess && $tx->error;
         if ($tx->res->is_server_error) {
             log_error($tx->res->json->{error}, channels => \@channels_both, default => 1)
               if $tx->res->json && $tx->res->json->{error};
@@ -1211,6 +1213,7 @@ sub _upload_asset ($self, $upload_parameter) {
                 channels => \@channels_both,
                 default => 1
             );
+            $subprocess->progress('retry') if $subprocess;
             usleep usleep_backoff($attempts, UPLOAD_DELAY, 30);    # do not choke webui
         });
 
