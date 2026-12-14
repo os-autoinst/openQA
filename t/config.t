@@ -16,6 +16,7 @@ use Mojo::Log;
 use OpenQA::App;
 use OpenQA::Config;
 use OpenQA::Constants qw(DEFAULT_WORKER_TIMEOUT MAX_TIMER);
+use OpenQA::CustomTest qw(config_settings);
 use OpenQA::Test::TimeLimit '4';
 use OpenQA::Setup;
 use OpenQA::JobGroupDefaults;
@@ -123,15 +124,41 @@ subtest 'Custom test section keys' => sub {
         module = tests/console/custom_test
         console = root-console
         qemucpu = host
+        schedule = tests/boot/boot_to_desktop
+        DESKTOP = textmode
+        TEST = ignored
+        HDD_2 = /var/lib/openqa/share/factory/hdd/second.qcow2
+        EMPTY_SETTING =
+        GROUP_ID = 5
+        ASSET_1 = ignored.qcow2
+        unknown_key = ignored
+
+        [scheduler]
+        HOST = ignored
         EOF
     local $ENV{OPENQA_CONFIG} = $t_dir;
     OpenQA::App->set_singleton(my $app = Mojolicious->new(log => $quiet_log));
-    my $config = OpenQA::Setup::read_config($app)->{custom_test};
-    is $config->{hdd}, 'image.qcow2', 'hdd read from the section';
-    is $config->{needles_dir}, 'https://example.org/needles.git', 'needles_dir read from the section';
-    is $config->{module}, 'tests/console/custom_test', 'module read from the section';
-    is $config->{console}, 'root-console', 'console read from the section';
-    is $config->{qemucpu}, 'host', 'qemucpu read from the section';
+    my $config = OpenQA::Setup::read_config($app);
+    my $custom_test = $config->{custom_test};
+    is $custom_test->{hdd}, 'image.qcow2', 'hdd read from the section';
+    is $custom_test->{needles_dir}, 'https://example.org/needles.git', 'needles_dir read from the section';
+    is $custom_test->{module}, 'tests/console/custom_test', 'module read from the section';
+    is $custom_test->{console}, 'root-console', 'console read from the section';
+    is $custom_test->{qemucpu}, 'host', 'qemucpu read from the section';
+    is $custom_test->{DESKTOP}, 'textmode', 'job setting in upper case passed through';
+    is $custom_test->{unknown_key}, undef, 'unknown lower case key ignored';
+    is $config->{scheduler}->{HOST}, undef, 'job settings outside [custom_test] ignored';
+    my $settings = config_settings($custom_test);
+    is $settings->{HDD_1}, 'image.qcow2', 'hdd mapped to the asset name';
+    is $settings->{HDD_2}, 'second.qcow2', 'upper case asset setting reduced to the name';
+    is $settings->{DESKTOP}, 'textmode', 'job setting reaches the job settings';
+    is $settings->{CUSTOM_TEST_CONSOLE}, 'root-console', 'console mapped for the module';
+    is $settings->{QEMUCPU}, 'host', 'CPU model mapped';
+    is $settings->{TEST}, 'custom_test', 'reserved test name not overridden';
+    is $settings->{SCHEDULE}, undef, 'reserved schedule not set by config settings';
+    is $settings->{EMPTY_SETTING}, undef, 'empty value not passed';
+    is $settings->{GROUP_ID}, undef, 'group setting not inherited';
+    is $settings->{ASSET_1}, undef, 'module asset not set from config';
 };
 
 subtest 'Test configuration override from file' => sub {

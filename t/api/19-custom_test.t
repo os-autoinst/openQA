@@ -113,12 +113,16 @@ subtest 'dry run uses configured test distribution' => sub {
     is $jobs->count, $job_count, 'dry run does not create a job';
 };
 
-subtest 'instance defaults for console and CPU model' => sub {
+subtest 'instance defaults from config' => sub {
     local $t->app->config->{custom_test}->{console} = 'root-console';
     local $t->app->config->{custom_test}->{qemucpu} = 'host';
+    local $t->app->config->{custom_test}->{DESKTOP} = 'textmode';
+    local $t->app->config->{custom_test}->{desktop} = 'leaked';
     $t->post_ok($url, form => {dry_run => 1, HDD_1 => 'foo.qcow2', CUSTOM_TEST_URL => 'https://example.org/r'})
       ->status_is(200, 'dry run with instance defaults')->json_is('/settings/CUSTOM_TEST_CONSOLE' => 'root-console')
-      ->json_is('/settings/QEMUCPU' => 'host');
+      ->json_is('/settings/QEMUCPU' => 'host')
+      ->json_is('/settings/DESKTOP' => 'textmode', 'upper case key passed through')
+      ->json_is('/settings/desktop' => undef, 'lower case key of the same name ignored');
 };
 
 subtest 'job with generic test module created' => sub {

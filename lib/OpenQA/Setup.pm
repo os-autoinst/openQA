@@ -48,6 +48,11 @@ sub _read_config_file ($config, $config_file, $defaults, $mode_defaults) {
               : ($mode_defaults->{$section}->{$k} // $section_defaults->{$k});
             $config->{$section}->{$k} //= trim $v if defined $v;
         }
+        # pass through job settings in upper case, e.g. DESKTOP in [custom_test]
+        next unless $config_file && $section eq 'custom_test';
+        for my $k (grep { /^[A-Z][A-Z0-9_]*$/ } $config_file->Parameters($section)) {
+            $config->{$section}->{$k} //= trim $config_file->val($section, $k);
+        }
     }
 }
 
