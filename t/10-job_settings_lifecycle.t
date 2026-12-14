@@ -250,6 +250,7 @@ subtest 'parse_lifecycle_rules invalid inputs and escaping' => sub {
             r_bad_format_empty_key => ':pattern:warning:explanation',
             r_invalid_level => 'UEFI_PFLASH_CODE:=~unsupported:unknown_level:explanation',
             r_invalid_regex => 'UEFI_PFLASH_CODE:=~(unclosed:warning:explanation',
+            r_plus_key => '+UEFI_PFLASH_CODE:=~unsupported:warning:explanation',
             r_escaped => 'COLON_KEY:=~a\:b:warning:explanation_with:colon',
             r_info => 'INFO_KEY:=~info_val:info:info explanation',
         }};
@@ -258,7 +259,7 @@ subtest 'parse_lifecycle_rules invalid inputs and escaping' => sub {
     combined_like {
         $rules = parse_lifecycle_rules($config);
     }
-qr/Invalid lifecycle rule format for 'r_bad_format_empty_key'.*Invalid lifecycle rule format for 'r_bad_format_empty_pattern'.*Invalid lifecycle rule format for 'r_bad_format_no_colons'.*Invalid lifecycle rule format for 'r_bad_format_one_colon'.*Invalid lifecycle rule format for 'r_bad_format_two_colons'.*Invalid lifecycle rule level 'unknown_level' for 'r_invalid_level'.*Invalid lifecycle rule regex for 'r_invalid_regex'/s,
+qr/Invalid lifecycle rule format for 'r_bad_format_empty_key'.*Invalid lifecycle rule format for 'r_bad_format_empty_pattern'.*Invalid lifecycle rule format for 'r_bad_format_no_colons'.*Invalid lifecycle rule format for 'r_bad_format_one_colon'.*Invalid lifecycle rule format for 'r_bad_format_two_colons'.*Invalid lifecycle rule level 'unknown_level' for 'r_invalid_level'.*Invalid lifecycle rule regex for 'r_invalid_regex'.*Lifecycle rule key '\+UEFI_PFLASH_CODE' must not carry the '\+' override prefix for 'r_plus_key'/s,
       'logs correct warnings for invalid rules';
 
     is scalar(@$rules), 2, 'Successfully parsed only the 2 valid/escaped/info rules';

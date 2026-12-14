@@ -20,12 +20,12 @@ our @EXPORT_OK = qw(
   level_styles
 );
 
-use constant ALLOWED_LEVELS => {info => 1, warning => 1, error => 1};
 use constant LEVEL_STYLES => {
     error => {badge => 'bg-danger', alert => 'alert-danger'},
     warning => {badge => 'bg-warning text-dark', alert => 'alert-warning'},
     info => {badge => 'bg-info text-dark', alert => 'alert-info'},
 };
+use constant ALLOWED_LEVELS => {map { $_ => 1 } keys %{+LEVEL_STYLES}};
 
 sub _parse_rule ($rule_id, $rule_str) {
     my @parts = split /(?<!\\):/, $rule_str, 4;
@@ -35,6 +35,10 @@ sub _parse_rule ($rule_id, $rule_str) {
     }
 
     my ($key, $pattern, $level, $remaining) = @parts;
+    if ($key =~ /^\+/) {
+        log_warning("Lifecycle rule key '$key' must not carry the '+' override prefix for '$rule_id'");
+        return ();
+    }
     if (!ALLOWED_LEVELS->{$level}) {
         log_warning("Invalid lifecycle rule level '$level' for '$rule_id': '$rule_str'");
         return ();
