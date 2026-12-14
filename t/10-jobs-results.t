@@ -15,7 +15,7 @@ use Mojo::Base -signatures;
 use autodie ':all';
 use OpenQA::App;
 use OpenQA::Jobs::Constants;
-use OpenQA::Utils 'resultdir';
+use OpenQA::Utils qw(resultdir archivedir);
 use OpenQA::Test::Case;
 use OpenQA::Task::SignalGuard;
 use OpenQA::Test::TimeLimit '30';
@@ -226,6 +226,8 @@ subtest 'create result dir, delete results' => sub {
     };
 
     subtest 'archiving job' => sub {
+        path(archivedir)->make_path->child('.openqa-archive')->touch;
+
         my $job = $jobs->create({TEST => 'to-be-archived'});
         $job->discard_changes;
         $job->create_result_dir;

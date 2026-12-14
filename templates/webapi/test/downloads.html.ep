@@ -1,3 +1,8 @@
+% if (my $error = stash('error')) {
+<div class="alert alert-warning my-2" role="alert">
+    %= $error
+</div>
+% }
 % my $assets = $job->jobs_assets;
 % if (current_user && (@$resultfiles || @$ulogs || $assets->count)) {
 <div class="mb-3">
