@@ -295,7 +295,7 @@ subtest 'settings and details pages show lifecycle notices' => sub {
     $jobs->find(99962)->settings->create({key => 'INFO_KEY', value => 'info_val'});
 
     $t->get_ok('/tests/99981/settings_ajax')->status_is(200)
-      ->content_like(qr/Deprecated settings found/, 'alert shown for warning')
+      ->content_like(qr/Settings with lifecycle notices/, 'alert shown for warning')
       ->content_like(qr/Warning setting explanation/, 'warning explanation shown')
       ->text_is('.alert-warning span.badge' => 'Warning', 'warning badge uses sentence case')->text_like(
         'span.badge[title="Warning setting explanation"]' => qr/^\s*Warning\s*$/,
@@ -307,16 +307,16 @@ subtest 'settings and details pages show lifecycle notices' => sub {
       ->text_is('.alert-info span.badge' => 'Info', 'info badge uses its own alert style')
       ->element_exists('span.bg-info[title="Info setting explanation"]', 'info badge uses its own table style');
     $t->get_ok('/tests/99963/settings_ajax')->status_is(200)
-      ->content_unlike(qr/Deprecated settings found/, 'no alert without deprecated settings');
+      ->content_unlike(qr/Settings with lifecycle notices/, 'no alert without lifecycle notices');
 
     $t->get_ok('/tests/99981')->status_is(200)
-      ->element_exists('span.bg-warning[title="Deprecated settings detected"]', 'warning badge on test details');
+      ->element_exists('span.bg-warning[title="Settings with lifecycle notices"]', 'warning badge on test details');
     $t->get_ok('/tests/99961')->status_is(200)
-      ->element_exists('span.bg-danger[title="Deprecated settings detected"]', 'error badge on test details');
+      ->element_exists('span.bg-danger[title="Settings with lifecycle notices"]', 'error badge on test details');
     $t->get_ok('/tests/99962')->status_is(200)
-      ->element_exists('span.bg-info[title="Deprecated settings detected"]', 'info badge on test details');
+      ->element_exists('span.bg-info[title="Settings with lifecycle notices"]', 'info badge on test details');
     $t->get_ok('/tests/99963')->status_is(200)
-      ->element_exists_not('span[title="Deprecated settings detected"]', 'no badge without deprecated settings');
+      ->element_exists_not('span[title="Settings with lifecycle notices"]', 'no badge without lifecycle notices');
 };
 
 done_testing();

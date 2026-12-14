@@ -1,6 +1,6 @@
 % if ($has_deprecated_settings && defined $deprecated_settings) {
   <div class="alert <%= (lifecycle_level_styles $deprecated_level)->{alert} %>" role="alert">
-    <strong>Deprecated settings found in this test:</strong>
+    <strong>Settings with lifecycle notices:</strong>
     <ul>
       % for my $k (sort keys %$deprecated_settings) {
         % my $match = $deprecated_settings->{$k};
