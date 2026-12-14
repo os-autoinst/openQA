@@ -370,7 +370,7 @@ subtest 'deprecation/lifecycle enforcement' => sub {
                 GOOD_SETTING => 'baz',
             }})->status_is(400);
     like $admin_t->tx->res->body,
-      qr/Setting 'BAD_SETTING' has deprecated value 'foo_val': BAD_SETTING with foo is not allowed/,
+qr/Setting 'BAD_SETTING' with value 'foo_val' is rejected by a lifecycle rule: BAD_SETTING with foo is not allowed/,
       'error response message matches';
 
     $admin_t->post_ok(
@@ -379,9 +379,9 @@ subtest 'deprecation/lifecycle enforcement' => sub {
             name => 'bad_machine_padded_key',
             backend => 'qemu',
             settings => {'BAD_SETTING ' => 'foo_val'},
-        })->status_is(400, 'settings key with trailing blank is rejected as deprecated');
+        })->status_is(400, 'settings key with trailing blank is rejected by a lifecycle rule');
     like $admin_t->tx->res->body,
-      qr/Setting 'BAD_SETTING' has deprecated value 'foo_val': BAD_SETTING with foo is not allowed/,
+qr/Setting 'BAD_SETTING' with value 'foo_val' is rejected by a lifecycle rule: BAD_SETTING with foo is not allowed/,
       'padded key is validated in its trimmed form';
 
     $admin_t->post_ok(
@@ -390,9 +390,9 @@ subtest 'deprecation/lifecycle enforcement' => sub {
             name => 'bad_machine_padded_value',
             backend => 'qemu',
             settings => {OTHER_SETTING => 'baz '},
-        })->status_is(400, 'settings value with trailing blank is rejected as deprecated');
+        })->status_is(400, 'settings value with trailing blank is rejected by a lifecycle rule');
     like $admin_t->tx->res->body,
-      qr/Setting 'OTHER_SETTING' has deprecated value 'baz': OTHER_SETTING must not be baz/,
+      qr/Setting 'OTHER_SETTING' with value 'baz' is rejected by a lifecycle rule: OTHER_SETTING must not be baz/,
       'padded value is validated in its trimmed form';
 
     $admin_t->post_ok(
@@ -401,9 +401,9 @@ subtest 'deprecation/lifecycle enforcement' => sub {
             name => 'bad_machine_plus_prefix',
             backend => 'qemu',
             settings => {'+BAD_SETTING' => 'foo_val'},
-        })->status_is(400, 'settings key with + override prefix is rejected as deprecated');
+        })->status_is(400, 'settings key with + override prefix is rejected by a lifecycle rule');
     like $admin_t->tx->res->body,
-      qr/Setting '\+BAD_SETTING' has deprecated value 'foo_val': BAD_SETTING with foo is not allowed/,
+qr/Setting '\+BAD_SETTING' with value 'foo_val' is rejected by a lifecycle rule: BAD_SETTING with foo is not allowed/,
       '+ prefix is stripped when matching lifecycle rules';
 
     $admin_t->post_ok(

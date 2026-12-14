@@ -1326,8 +1326,8 @@ subtest 'deprecation/lifecycle template enforcement' => sub {
     my %form = (schema => $schema_filename, template => dump_yaml($template_with_deprecated));
     $t->post_ok('/api/v1/job_templates_scheduling/' . $opensuse->id, form => \%form)->status_is(400);
     like $t->tx->res->body,
-      qr/Setting 'OBSOLETE_SETTING' has deprecated value 'some_val': OBSOLETE_SETTING is deprecated with error/,
-      'error message contains deprecation explanation';
+qr/Setting 'OBSOLETE_SETTING' with value 'some_val' is rejected by a lifecycle rule: OBSOLETE_SETTING is deprecated with error/,
+      'error message contains the lifecycle explanation';
 
     delete $config->{job_settings_lifecycle};
     delete $config->{misc_limits}->{job_settings_lifecycle_rules};

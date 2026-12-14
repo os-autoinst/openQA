@@ -101,8 +101,10 @@ sub validate_settings_for_submission ($settings, $config) {
     my @errors = grep { $_->{level} eq 'error' } check_settings($settings, parse_lifecycle_rules($config));
     return undef unless @errors;
     return join "\n",
-      map { sprintf "Setting '%s' has deprecated value '%s': %s", $_->{key}, $_->{value} // '', $_->{explanation} }
-      @errors;
+      map {
+        sprintf "Setting '%s' with value '%s' is rejected by a lifecycle rule: %s", $_->{key},
+          $_->{value} // '', $_->{explanation}
+      } @errors;
 }
 
 sub apply_lifecycle_prio ($settings, $new_job_args, $throttling_info, $rules) {

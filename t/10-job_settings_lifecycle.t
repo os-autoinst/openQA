@@ -135,10 +135,11 @@ subtest 'validate_settings_for_submission' => sub {
     is validate_settings_for_submission({K1 => 'v1', K2 => 'v2'}, $config), undef, 'No errors for valid settings';
 
     my $err = validate_settings_for_submission({K1 => 'v1', K2 => 'something_else'}, $config);
-    like $err, qr/Setting 'K2' has deprecated value 'something_else': Exp 2/, 'Correct error message returned';
+    like $err, qr/Setting 'K2' with value 'something_else' is rejected by a lifecycle rule: Exp 2/,
+      'Correct error message returned';
 
     like validate_settings_for_submission({K1 => 'v1', '+K2' => 'something_else'}, $config),
-      qr/Setting '\+K2' has deprecated value 'something_else': Exp 2/,
+      qr/Setting '\+K2' with value 'something_else' is rejected by a lifecycle rule: Exp 2/,
       'Error rule matches a key carrying the + override prefix';
 };
 

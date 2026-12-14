@@ -1706,7 +1706,8 @@ subtest 'update job and job settings' => sub {
     delete $config->{misc_limits}->{job_settings_lifecycle_rules};
     $t->put_ok('/api/v1/jobs/99926', json => {settings => {OBSOLETE_SETTING => 'some_val'}})->status_is(400);
     $t->json_is(
-        '/error' => "Setting 'OBSOLETE_SETTING' has deprecated value 'some_val': OBSOLETE_SETTING has been removed",
+        '/error' =>
+"Setting 'OBSOLETE_SETTING' with value 'some_val' is rejected by a lifecycle rule: OBSOLETE_SETTING has been removed",
         'setting rejected by an error level lifecycle rule is refused'
     );
     $t->get_ok('/api/v1/jobs/99926')->status_is(200);
