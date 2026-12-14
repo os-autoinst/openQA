@@ -151,6 +151,29 @@ subtest 'job details archive cache is cleaned up although the result cleanup is 
     $mock_df->();
 };
 
+subtest 'leftover cleanup is scheduled although the result cleanup is skipped' => sub {
+    my $pending = sub {
+        $app->minion->jobs({tasks => ['delete_leftover_results'], states => ['inactive', 'active']})->total;
+    };
+    $app->minion->jobs({tasks => ['delete_leftover_results'], states => ['inactive', 'active']})
+      ->each(sub { $app->minion->job($_->{id})->remove });
+    is $pending->(), 0, 'no cleanup job pending';
+    $app->config->{misc_limits}->{result_cleanup_max_free_percentage} = 10;
+    my %previous_df = %df_main_storage;
+    %df_main_storage = (bavail => 11, blocks => 100);
+    $mock_df->();
+
+    my $job;
+    combined_like { $job = run_gru_job($app, limit_results_and_logs => []) }
+    qr/Skipping.*exceeds configured percentage 10 %/s, 'result cleanup skipped';
+    is $job->{state}, 'finished', 'limit task considered successful';
+    like $job->{result}, qr/Skipping.*exceeds configured percentage 10 %/s, 'limit task finished early';
+    is $pending->(), 1, 'leftover cleanup scheduled although the limit task returned early';
+
+    %df_main_storage = %previous_df;
+    $mock_df->();
+};
+
 subtest 'job details archive cache is left untouched during a dry run' => sub {
     my $archive_cache_root = tempdir();
     my $cache_dir = path($archive_cache_root, 'archive_cache')->make_path;
@@ -878,6 +901,8 @@ subtest 'dry run of the periodic cleanup' => sub {
     $app->config->{misc_limits}->{result_cleanup_max_free_percentage} = 10;
     %df_main_storage = (bavail => 11, blocks => 100);
     my $dry_job;
+    my $leftover_jobs_before
+      = $app->minion->jobs({tasks => ['delete_leftover_results'], states => ['inactive', 'active']})->total;
     combined_like { $dry_job = run_gru_job($app, limit_results_and_logs => [{dry_run => 1}]) }
     qr/Ignoring storage usage threshold during dry run.*would delete.*autoinst-log\.txt/s,
       'deletion of results and logs only logged and skip threshold ignored';
@@ -894,6 +919,8 @@ subtest 'dry run of the periodic cleanup' => sub {
     is $app->minion->jobs({tasks => ['ensure_results_below_threshold']})->total, $cleanup_jobs_before,
       'no results cleanup jobs enqueued';
     is $app->minion->jobs({tasks => ['archive_job_results']})->total, 0, 'no archiving jobs enqueued';
+    is $app->minion->jobs({tasks => ['delete_leftover_results'], states => ['inactive', 'active']})->total,
+      $leftover_jobs_before, 'no leftover cleanup job scheduled during dry run';
     ok !-e $cache_file_path, 'cleanup status cache not written';
     $job->discard_changes;
     is $job->result_size, 5, 'result size unchanged';
