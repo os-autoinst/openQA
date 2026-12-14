@@ -213,6 +213,24 @@ subtest 'displaying image result with present candidate' => sub {
     $driver->get('/tests/99937');
 };
 
+subtest 'preview container is sized to the step column' => sub {
+    $driver->get('/tests/99946');
+    wait_for_ajax(msg => 'test 99946 loaded');
+    wait_for_element(selector => '[href="#step/installer_timezone/1"]')->click();
+    wait_for_element(selector => '#preview_container_out', is_displayed => 1, desc => 'preview shown');
+    my $geometry = $driver->execute_script(<<~'EOM');
+        const pout = document.getElementById('preview_container_out');
+        const pin = document.getElementById('preview_container_in');
+        const cell = document.querySelector('.current_preview').closest('td');
+        return [pout.getBoundingClientRect().width, cell.getBoundingClientRect().width, parseFloat(pin.style.left)];
+    EOM
+    my ($preview_width, $cell_width, $left) = @$geometry;
+    ok $cell_width > 0, 'step column has a width';
+    cmp_ok abs($preview_width - $cell_width), '<', 20, 'preview spans the step column width';
+    ok $left < 0, 'preview content is placed left of the step column';
+    $driver->get('/tests/99937');
+};
+
 subtest 'filtering' => sub {
     # load Selenium::Remote::WDKeys module or skip this test if not available
     return plan skip_all => 'Install Selenium::Remote::WDKeys to run this test'
