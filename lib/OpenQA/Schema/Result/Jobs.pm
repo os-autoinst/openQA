@@ -8,7 +8,7 @@ use Fcntl;
 use OpenQA::Constants qw(WORKER_COMMAND_ABORT WORKER_COMMAND_CANCEL);
 use OpenQA::Log qw(log_trace log_debug log_info log_warning log_error redact_settings);
 use OpenQA::Utils (
-    qw(create_git_clone_list parse_assets_from_settings locate_asset archive_marker_error),
+    qw(create_git_clone_list parse_assets_from_settings locate_asset archive_marker_error remove_tree_collecting_errors),
     qw(resultdir assetdir temp_chunk_folder_name read_test_modules find_bugref random_string effective_distri),
     qw(needledir testcasedir git_commit_url find_video_files)
 );
@@ -287,20 +287,12 @@ sub archive ($self, $signal_guard = undef) {
 
     # flag the job only once its results are actually gone so any crash keeps it an archiving candidate
     if ($normal_result_dir && -d $normal_result_dir) {
-        my $removal_error = _remove_tree_collecting_errors($normal_result_dir);
+        my $removal_error = remove_tree_collecting_errors($normal_result_dir);
         die "Unable to remove '$normal_result_dir': $removal_error" if -e $normal_result_dir;
     }
     $self->update({archived => 1});
     $self->discard_changes;
     return $archived_result_dir;
-}
-
-sub _remove_tree_collecting_errors ($dir) {
-    File::Path::remove_tree($dir, {error => \my $err});
-    return join ', ', map {
-        my $errors = $_;
-        map { "$_: $errors->{$_}" } sort keys %$errors
-    } @$err;
 }
 
 sub name ($self) {

@@ -1084,13 +1084,39 @@ subtest 'deleting leftover archived results' => sub {
 subtest 'leftover cleanup tolerates missing directories' => sub {
     my $module_mock = Test::MockModule->new('OpenQA::Task::Job::LeftoverResults', no_auto => 1);
     $module_mock->redefine(resultdir => sub { '/nonexistent/results' });
-    $module_mock->redefine(archivedir => sub { '/nonexistent/archive' });
     my $minion_job;
     combined_like { $minion_job = run_gru_job($app, delete_leftover_results => []) }
     qr/Removed 0 of 0 leftover result directories/, 'runs cleanup job without directories';
     is $minion_job->{notes}->{checked_result_dirs}, 0, 'nothing checked without a results directory';
     is $minion_job->{notes}->{removed_aborted_copies}, 0, 'nothing removed without an archive directory';
     undef $module_mock;
+};
+
+subtest 'leftover cleanup counts only removed directories' => sub {
+    my $archived_job = $jobs->create(
+        {TEST => 'archived-unremovable', BUILD => 'leftover', state => 'done', result => 'passed', archived => 1});
+    my $leftover_dir
+      = path(resultdir(), sprintf('%05d', $archived_job->id / 1000), $archived_job->id . '-unremovable')->make_path;
+    my $copy = path(archivedir(), 'testresults', '00000', 'unremovable.partial.4711')->make_path;
+    my $old_time = time - 2 * ONE_DAY;
+    utime $old_time, $old_time, "$copy";
+
+    my $module_mock = Test::MockModule->new('OpenQA::Task::Job::LeftoverResults', no_auto => 1);
+    $module_mock->redefine(remove_tree_collecting_errors => sub ($dir) { "$dir: Permission denied" });
+
+    my $minion_job;
+    combined_like { $minion_job = run_gru_job($app, delete_leftover_results => []) }
+    qr{Unable to remove leftover results '.*unremovable': .*Permission denied.*Unable to remove aborted archive copy}s,
+      'logs failed removals';
+
+    is $minion_job->{state}, 'finished', 'cleanup job not failed by failed removals';
+    is $minion_job->{notes}->{removed_result_dirs}, 0, 'failed removal not counted as removed result directory';
+    is $minion_job->{notes}->{removed_aborted_copies}, 0, 'failed removal not counted as removed aborted copy';
+    ok -e $leftover_dir, 'unremovable result directory kept';
+    ok -e $copy, 'unremovable aborted copy kept';
+    undef $module_mock;
+    $leftover_dir->remove_tree;
+    $copy->remove_tree;
 };
 
 subtest 'leftover cleanup tolerates copies vanishing during the walk' => sub {

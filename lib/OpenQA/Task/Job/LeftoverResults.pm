@@ -5,9 +5,9 @@ package OpenQA::Task::Job::LeftoverResults;
 use Mojo::Base 'Mojolicious::Plugin', -signatures;
 
 use Mojo::File qw(path);
-use OpenQA::Log qw(log_info);
+use OpenQA::Log qw(log_info log_warning);
 use OpenQA::Task::SignalGuard;
-use OpenQA::Utils qw(archivedir resultdir);
+use OpenQA::Utils qw(remove_tree_collecting_errors resultdir);
 use Time::Seconds;
 
 sub register ($self, $app, @args) {
@@ -20,7 +20,7 @@ sub _delete_leftover_results ($job, $args = undef) {
     my $signal_guard = OpenQA::Task::SignalGuard->new($job);
     my $jobs_rs = $job->app->schema->resultset('Jobs');
     my ($checked, $removed) = _remove_leftover_results($jobs_rs, path(resultdir), $signal_guard);
-    my $removed_copies = _remove_aborted_copies(path(archivedir, 'testresults'), $signal_guard);
+    my $removed_copies = _remove_aborted_copies(path(resultdir(1)), $signal_guard);
     log_info "Removed $removed of $checked leftover result directories and $removed_copies aborted archive copies";
     $job->note(checked_result_dirs => $checked);
     $job->note(removed_result_dirs => $removed);
@@ -43,8 +43,13 @@ sub _remove_leftover_results ($jobs_rs, $results_dir, $signal_guard) {
         $checked += @result_dirs;
         for my $dir (grep { $archived{$id_of_dir{$_->basename}} } @result_dirs) {
             $signal_guard->retry(0);
-            $dir->remove_tree;
-            $removed++;
+            my $error = remove_tree_collecting_errors($dir);
+            if (-e $dir) {
+                log_warning "Unable to remove leftover results '$dir': $error";
+            }
+            else {
+                $removed++;
+            }
         }
     }
     return ($checked, $removed);
@@ -62,8 +67,13 @@ sub _remove_aborted_copies ($archive_dir, $signal_guard) {
             my $stat = $copy->stat or next;
             next if $now - $stat->mtime < ONE_DAY;
             $signal_guard->retry(0);
-            $copy->remove_tree;
-            $removed++;
+            my $error = remove_tree_collecting_errors($copy);
+            if (-e $copy) {
+                log_warning "Unable to remove aborted archive copy '$copy': $error";
+            }
+            else {
+                $removed++;
+            }
         }
     }
     return $removed;
