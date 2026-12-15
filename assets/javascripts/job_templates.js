@@ -16,8 +16,8 @@ function toggleEdit() {
   }
 }
 
-function toggleTemplateEditorButtons(form, visible) {
-  const buttons = form.querySelector('#editor-form-buttons');
+function toggleTemplateEditorButtons(visible) {
+  const buttons = document.getElementById('editor-form-buttons');
   if (buttons) buttons.style.display = visible ? '' : 'none';
 }
 
@@ -27,8 +27,9 @@ function setupTemplateEditor() {
     return;
   }
   form.style.display = '';
-  toggleTemplateEditorButtons(form, false);
-  form.querySelector('.progress-indication').style.display = '';
+  toggleTemplateEditorButtons(false);
+  const progress = form.querySelector('.progress-indication');
+  if (progress) progress.style.display = '';
   if (editor === undefined) {
     editor = ace.edit('editor-template', {
       mode: 'ace/mode/yaml',
@@ -67,7 +68,7 @@ function setupTemplateEditor() {
 }
 
 function showTemplateEditorError(form, error) {
-  toggleTemplateEditorButtons(form, true);
+  toggleTemplateEditorButtons(true);
   const progress = form.querySelector('.progress-indication');
   if (progress) progress.style.display = 'none';
   const result = form.querySelector('.result');
@@ -80,7 +81,7 @@ function prepareTemplateEditor(data) {
   if (form) {
     const progress = form.querySelector('.progress-indication');
     if (progress) progress.style.display = 'none';
-    toggleTemplateEditorButtons(form, true);
+    toggleTemplateEditorButtons(true);
   }
   if (!user_is_admin) {
     return;
@@ -94,8 +95,9 @@ function submitTemplateEditor(button) {
   if (!form) {
     return;
   }
-  toggleTemplateEditorButtons(form, false);
-  form.querySelector('.progress-indication').style.display = '';
+  toggleTemplateEditorButtons(false);
+  const progress = form.querySelector('.progress-indication');
+  if (progress) progress.style.display = '';
   const result = form.querySelector('.result');
   result.textContent = 'Applying changes...';
 
@@ -190,8 +192,9 @@ function submitTemplateEditor(button) {
       result.appendChild(p);
     })
     .finally(() => {
-      toggleTemplateEditorButtons(form, true);
-      form.querySelector('.progress-indication').style.display = 'none';
+      toggleTemplateEditorButtons(true);
+      const progress = form.querySelector('.progress-indication');
+      if (progress) progress.style.display = 'none';
     });
 }
 
@@ -264,7 +267,8 @@ function showAdvancedFieldsIfJsonRefersToThem(response) {
 }
 
 function submitProperties(form) {
-  form.querySelector('.buttons').style.display = 'none';
+  const buttons = form.querySelector('.buttons');
+  if (buttons) buttons.style.display = 'none';
   const progress = form.querySelector('.properties-progress-indication');
   if (progress) progress.style.display = 'block';
   fetchWithCSRF(form.dataset.putUrl, {method: 'PUT', body: new FormData(form)})
@@ -306,7 +310,8 @@ function submitProperties(form) {
       );
     })
     .finally(() => {
-      form.querySelector('.buttons').style.display = '';
+      const buttons = form.querySelector('.buttons');
+      if (buttons) buttons.style.display = '';
       const progress = form.querySelector('.properties-progress-indication');
       if (progress) progress.style.display = 'none';
     });
