@@ -213,6 +213,24 @@ subtest 'displaying image result with present candidate' => sub {
     $driver->get('/tests/99937');
 };
 
+subtest 'preview container is sized to the step column' => sub {
+    $driver->get('/tests/99946');
+    wait_for_ajax(msg => 'test 99946 loaded');
+    wait_for_element(selector => '[href="#step/installer_timezone/1"]')->click();
+    wait_for_element(selector => '#preview_container_out', is_displayed => 1, desc => 'preview shown');
+    my $geometry = $driver->execute_script(<<~'EOM');
+        const pout = document.getElementById('preview_container_out');
+        const pin = document.getElementById('preview_container_in');
+        const cell = document.querySelector('.current_preview').closest('td');
+        return [pout.getBoundingClientRect().width, cell.getBoundingClientRect().width, parseFloat(pin.style.left)];
+    EOM
+    my ($preview_width, $cell_width, $left) = @$geometry;
+    ok $cell_width > 0, 'step column has a width';
+    cmp_ok abs($preview_width - $cell_width), '<', 20, 'preview spans the step column width';
+    ok $left < 0, 'preview content is placed left of the step column';
+    $driver->get('/tests/99937');
+};
+
 subtest 'filtering' => sub {
     # load Selenium::Remote::WDKeys module or skip this test if not available
     return plan skip_all => 'Install Selenium::Remote::WDKeys to run this test'
@@ -861,6 +879,17 @@ subtest 'GRU dependency shown in infopanel' => sub {
     };
 };
 
+subtest 'dependency graph is rendered' => sub {
+    $schema->resultset('JobDependencies')->create({parent_job_id => 99937, child_job_id => 99938, dependency => 1});
+    $driver->get('/tests/99938');
+    wait_for_ajax(msg => 'job with dependencies loaded');
+    $driver->find_element_by_id('nav-item-for-dependencies')->click;
+    wait_for_element(selector => '#dependencygraph g.node', desc => 'dependency graph nodes rendered');
+    cmp_ok scalar @{$driver->find_elements('#dependencygraph g.node', 'css')}, '>=', 2,
+      'both jobs shown in the dependency graph';
+    ok javascript_console_has_no_warnings_or_errors, 'no JavaScript problems on the dependencies tab';
+};
+
 subtest 'scheduled job' => sub {
     $t->get_ok('/tests/99927/infopanel_ajax')->status_is(200);
     $t->content_like(qr/scheduled.*, created.*\d\d\d\d-\d\d-\d\d \d\d:\d\d:\d\d/s, 'creation date displayed');
@@ -976,6 +1005,30 @@ subtest 'test candidate list' => sub {
 
     $expected_candidates{'sudo-passwordprompt'} = ['100%: sudo-passwordprompt', '100%: sudo-passwordprompt-lxde'];
     test_with_error(0, 0, \@tags, \%expected_candidates, '100%, 100%');
+
+    subtest 'navigation via shift+arrow keys' => sub {
+        my $selected_label = sub {
+            return $driver->execute_script(
+                q{const row = document.querySelector('#needlediff_selector tbody tr.selected');
+                  return row ? row.dataset.label : null;}
+            );
+        };
+        my $labels
+          = $driver->execute_script(
+            q{return Array.from(document.querySelectorAll('#needlediff_selector tbody tr')).map(r => r.dataset.label);}
+          );
+        cmp_ok scalar @$labels, '>=', 2, 'at least two needle candidates present';
+        $driver->execute_script(q{document.querySelectorAll('#needlediff_selector tbody tr')[0].click();});
+        is $selected_label->(), $labels->[0], 'first candidate selected after clicking it';
+        $driver->execute_script(
+            "window.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', shiftKey: true}));");
+        is $selected_label->(), $labels->[1], 'shift+arrow down selects the next candidate';
+        is $driver->find_element_by_id('current_needle_label')->get_text, $labels->[1],
+          'label shows the newly selected candidate';
+        $driver->execute_script(
+            "window.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowUp', shiftKey: true}));");
+        is $selected_label->(), $labels->[0], 'shift+arrow up selects the previous candidate again';
+    };
 
     # modify fixture tests to look for some-other-tag as well, needles should now appear twice
     %expected_candidates = (
