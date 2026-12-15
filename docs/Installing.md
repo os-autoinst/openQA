@@ -962,9 +962,13 @@ pre-pull both shards of
 table, which `llama-server` finds by the split name). A start without them
 fails, and `Restart=always` then retries forever.
 
-The unit was measured with 64 threads, 131072 context and `q8_0` KV cache on a
-host with 128 hardware threads, where it took about 31 GiB of memory; give it
-fewer threads on a smaller host. Qwen4 needs `llama.cpp` build b12977 or newer
+On a host with 128 hardware threads the unit was measured with 64 threads,
+131072 context and `q8_0` KV cache: the process peaked at 33.1 GiB resident
+(`VmRSS`). The two shards are 32.8 GiB and mapped from disk, so most of that
+resident figure is weight pages that were read, and the host still needs page
+cache for the rest of the mapping; the o3 workers give it 503 GiB of RAM.
+Give it fewer threads and less context on a smaller host. Qwen4 needs
+`llama.cpp` build b12977 or newer
 for the `qwen4exp` architecture, so a host that cached an older `:server` image
 needs `podman pull ghcr.io/ggml-org/llama.cpp:server` before the first start.
 
