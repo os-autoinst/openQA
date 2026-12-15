@@ -10,7 +10,7 @@ use Mojo::Util 'trim';
 use Config::IniFiles;
 use Time::Seconds;
 use OpenQA::Config;
-use OpenQA::Constants qw(VNCPORT_OFFSET);
+use OpenQA::Constants qw(VNCPORT_OFFSET DEFAULT_WORKER_RETRY_TIME);
 use OpenQA::Log qw(setup_log log_info);
 use OpenQA::Utils 'is_host_local';
 use Net::Domain 'hostfqdn';
@@ -35,7 +35,7 @@ sub new ($class, $instance_number = undef, $cli_options = {}) {
     _read_section($cfg, "class:$_", \%global_settings, 1) for split /,/, $global_settings{WORKER_CLASS} // '';
 
     # read global settings from environment variables
-    for my $var (qw(LOG_DIR TERMINATE_AFTER_JOBS_DONE)) {
+    for my $var (qw(LOG_DIR TERMINATE_AFTER_JOBS_DONE ACCEPT_TIMEOUT)) {
         $global_settings{$var} = $ENV{"OPENQA_WORKER_$var"} if ($ENV{"OPENQA_WORKER_$var"} // '') ne '';
     }
 
@@ -62,6 +62,10 @@ sub new ($class, $instance_number = undef, $cli_options = {}) {
     # assign default retry-delay for web UI connection
     $global_settings{RETRY_DELAY} //= 5;
     $global_settings{RETRY_DELAY_IF_WEBUI_BUSY} //= ONE_MINUTE;
+    # Ensure retries span typical short web UI maintenance outages without outliving the web UI's worker timeout.
+    $global_settings{RETRY_MAX_TIME} //= DEFAULT_WORKER_RETRY_TIME;
+    # Also give the worker enough time to confirm an already assigned job to the web UI after re-connecting.
+    $global_settings{ACCEPT_TIMEOUT} //= DEFAULT_WORKER_RETRY_TIME;
 
     my $self = $class->SUPER::new(
         global_settings => \%global_settings,

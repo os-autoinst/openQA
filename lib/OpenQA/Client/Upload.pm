@@ -7,10 +7,28 @@ use Mojo::Base 'OpenQA::Client::Handler', -signatures;
 use OpenQA::Constants qw(DEFAULT_UPLOAD_CHUNK_SIZE);
 use OpenQA::File;
 use Carp qw(croak);
+use HTTP::Status qw(:constants);
 use Mojo::Asset::Memory;
 use Mojo::File qw(path);
 use Feature::Compat::Try;
 use Time::HiRes qw(sleep);
+
+# In HTTP-Message < 6.26 HTTP::Status did not have HTTP_TOO_EARLY yet, so we
+# define it here for now until we can drop support for Leap 15.6
+use constant _HTTP_TOO_EARLY => 425;
+
+# Keep this in sync with WebUIConnection::evaluate_error, which uses the same set of retryable error codes.
+sub _is_retryable_error ($self, $tx) {
+    return 1 unless $tx;
+    return 1 unless my $error = $tx->error;
+    return 1 unless my $error_code = $error->{code};
+    return
+         $error_code >= HTTP_INTERNAL_SERVER_ERROR
+      || $error_code == HTTP_REQUEST_TIMEOUT
+      || $error_code == _HTTP_TOO_EARLY
+      || $error_code == HTTP_TOO_MANY_REQUESTS
+      || $error_code == 490;
+}
 
 # The worker runs asset() in its Mojo::IOLoop->subprocess child, so this sleep
 # holds up only the upload child process; asset() must stay off any event loop
@@ -29,6 +47,29 @@ sub _upload_asset_fail ($self, $uri, $form) {
     return $self->client->start($self->_build_post("$uri/upload_state" => $form));
 }
 
+sub _upload_local ($self, $uri, $opts, $file_name, $deadline) {
+    $self->emit('upload_local.prepare');
+    my $retries = $opts->{retries} // 10;
+    my ($done, $tx);
+    while (1) {
+        $retries-- if $retries > 0;
+        $tx = $self->client->start(
+            $self->_build_post(
+                "$uri/artefact" => {
+                    file => {filename => $file_name, content => ''},
+                    asset => $opts->{asset},
+                    local => "$opts->{file}"
+                }));
+        $self->emit('upload_local.response', $tx, $retries);
+        $done = !$tx->error;
+        my $non_retryable = !$self->_is_retryable_error($tx);
+        last if $done || $non_retryable || $retries <= 0 || (defined $deadline && Time::HiRes::time() >= $deadline);
+        $self->client->delay($tx, 5);
+    }
+    $self->emit('upload_local.error', $tx) unless $done;
+    return undef;
+}
+
 sub asset ($self, $job_id, $opts) {
     croak 'You need to specify a base_url' unless $self->client->base_url;
     croak 'Options must be a HASH ref' unless ref $opts eq 'HASH';
@@ -37,20 +78,11 @@ sub asset ($self, $job_id, $opts) {
     my $uri = "jobs/$job_id";
     $opts->{asset} //= 'public';
     my $file_name = $opts->{name} || path($opts->{file})->basename;
+    my $max_time = $opts->{max_time};
+    my $deadline = defined $max_time ? Time::HiRes::time() + $max_time : undef;
 
     # Worker and WebUI are on the same host (much faster)
-    if ($opts->{local} && $self->is_local) {
-        $self->emit('upload_local.prepare');
-        my $tx = $self->client->start(
-            $self->_build_post(
-                "$uri/artefact" => {
-                    file => {filename => $file_name, content => ''},
-                    asset => $opts->{asset},
-                    local => "$opts->{file}"
-                }));
-        $self->emit('upload_local.response', $tx, 0);
-        return undef;
-    }
+    return $self->_upload_local($uri, $opts, $file_name, $deadline) if $opts->{local} && $self->is_local;
 
     my $chunk_size = $opts->{chunk_size} // DEFAULT_UPLOAD_CHUNK_SIZE;
     my $parts = OpenQA::File->new(file => Mojo::File->new($opts->{file}))->split($chunk_size);
@@ -68,7 +100,7 @@ sub asset ($self, $job_id, $opts) {
         $part->prepare();
 
         my $retries = $max_retries;
-        my ($done, $pause);
+        my ($done, $pause, $out_of_time, $non_retryable);
         do {
             $retries-- if $retries > 0;
             my $tx;
@@ -92,12 +124,14 @@ sub asset ($self, $job_id, $opts) {
             }
 
             if (!$done) {
+                $out_of_time = defined $deadline && Time::HiRes::time() >= $deadline;
+                $non_retryable = !$self->_is_retryable_error($tx);
                 $self->emit('upload_chunk.fail', $tx, $part, $max_retries - $retries, $max_retries);
-                $retries <= 0 ? ($final_error ||= $tx) : $self->client->delay($tx);
+                $retries <= 0 || $out_of_time || $non_retryable ? ($final_error ||= $tx) : $self->client->delay($tx);
             }
-        } until ($retries == 0 || $done);
+        } until ($retries == 0 || $out_of_time || $done || $non_retryable);
 
-        $failed = 1 if $retries == 0 && !$done;
+        $failed = 1 if !$done && ($retries == 0 || $out_of_time || $non_retryable);
 
         $part->content(\undef);
         $self->emit('upload_chunk.finish', $part);

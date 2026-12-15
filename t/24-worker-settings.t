@@ -9,6 +9,7 @@ use FindBin;
 use lib "$FindBin::Bin/lib", "$FindBin::Bin/../external/os-autoinst-common/lib";
 use Mojo::Base -signatures;
 use OpenQA::Test::TimeLimit '8';
+use OpenQA::Constants qw(DEFAULT_WORKER_RETRY_TIME DEFAULT_WORKER_TIMEOUT);
 use OpenQA::Worker::Settings;
 use OpenQA::Worker::App;
 use Test::MockModule;
@@ -31,7 +32,12 @@ my @common_settings = (
     LOG_DIR => 'log/dir',
     RETRY_DELAY => 5,
     RETRY_DELAY_IF_WEBUI_BUSY => 60,
+    RETRY_MAX_TIME => DEFAULT_WORKER_RETRY_TIME,
+    ACCEPT_TIMEOUT => DEFAULT_WORKER_RETRY_TIME,
 );
+
+cmp_ok DEFAULT_WORKER_RETRY_TIME, '<', DEFAULT_WORKER_TIMEOUT,
+  'default worker retry/acceptance time keeps a margin below the worker timeout';
 
 is_deeply $settings->global_settings, {@common_settings, TERMINATE_AFTER_JOBS_DONE => 1},
   'global settings, spaces trimmed'
