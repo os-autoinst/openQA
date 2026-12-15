@@ -2329,6 +2329,13 @@ distribution; an instance sets the values matching its product, e.g.:
     hdd = my-product.qcow2
     schedule = tests/boot/boot_to_desktop
 
+Settings that the boot modules of the test distribution expect but that have no
+dedicated key are configured as upper case keys, e.g. `DESKTOP = textmode` for
+an image without a graphical desktop. The feature owns `SCHEDULE`, `TEST`,
+`ASSET_<n>`, job group, priority, publishing, dependency and retry settings, so
+those keys and keys starting with `_` in the config file are ignored. Image
+settings such as `HDD_1` are reduced to the asset name like `hdd`.
+
 A boot test module is needed for most images so that the system is up when the
 custom test starts. `console` and `qemucpu` depend on the image, e.g. a
 text-mode image may only provide the root shell on `root-console` and may need

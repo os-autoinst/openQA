@@ -23,8 +23,12 @@ applied last; an empty value deletes a setting.
 
 =head2 config_settings
 
-Build job settings from the C<[custom_test]> config section, e.g. C<hdd>
-becomes the C<HDD_1> asset name.
+Build job settings from the C<[custom_test]> config section: the documented
+keys are mapped to their job settings, e.g. C<hdd> becomes the C<HDD_1> asset
+name, and any key in upper case is passed through as a job setting, e.g.
+C<DESKTOP = textmode>. Settings the feature owns (C<SCHEDULE>, C<TEST>,
+C<ASSET_<n>>, group, priority, publishing, dependency and retry settings) are
+skipped, and image settings are reduced to their basename like C<hdd>.
 
 =head2 test_module_name
 
@@ -86,7 +90,7 @@ use constant TEST_MODULE => <<~'EOM';
 my $CUSTOM_TEST_MODULE = qr/^custom_test_[0-9a-f]{12}\.(?:@{[join '|', sort values %EXTENSIONS]})$/;
 # settings of a base job which must not be inherited by a custom test job
 my $SKIPPED_SETTINGS
-  = qr/^(NAME|JOB_TEMPLATE_NAME|RETRY|START_(DIRECTLY_)?AFTER_TEST|PARALLEL_WITH|_(START_(DIRECTLY_)?AFTER|PARALLEL)_JOBS|(FORCE_)?PUBLISH_HDD_\d+|STORE_HDD_\d+|PUBLISH_PFLASH_VARS|_GROUP(_ID)?|PRIORITY)$/;
+  = qr/^(NAME|JOB_TEMPLATE_NAME|RETRY|START_(DIRECTLY_)?AFTER_TEST|PARALLEL_WITH|_(START_(DIRECTLY_)?AFTER|PARALLEL)_JOBS|(FORCE_)?PUBLISH_HDD_\d+|STORE_HDD_\d+|PUBLISH_PFLASH_VARS|_?GROUP(_ID)?|PRIORITY)$/;
 
 =head2 supported_languages
 
@@ -134,6 +138,15 @@ sub config_settings ($config) {
     }
     my $hdd = $config->{hdd};
     $settings{HDD_1} = path($hdd)->basename if defined $hdd && length $hdd;
+    # pass through job settings in upper case, e.g. DESKTOP; the feature owns
+    # schedule, test and the module assets, image settings take a basename
+    for my $key (keys %$config) {
+        next unless $key =~ /^[A-Z][A-Z0-9_]*$/;
+        next if $key =~ /^(?:SCHEDULE|TEST|ASSET_\d+)$/ || $key =~ $SKIPPED_SETTINGS;
+        my $value = $config->{$key} // '';
+        next unless length $value;
+        $settings{$key} = $key =~ /^(?:HDD_\d+|ISO(?:_\d+)?)$/ ? path($value)->basename : $value;
+    }
     return \%settings;
 }
 
