@@ -1,0 +1,2 @@
+https://build.suse.de/request/show/123456
+https://build.suse.de/request/show/123457

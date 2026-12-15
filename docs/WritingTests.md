@@ -633,6 +633,15 @@ sub run {
 }
 ```
 
+#### Logging tested submissions
+
+A test can record the submissions it tested by creating the file
+`tested_submissions.txt` in the current worker directory. The file is handled
+like `sut_packages.txt`: if `upload_logs()` is used, the resulting file needs to
+be copied/moved. If present, openQA shows its content in the "Investigation" tab
+under `submissions_under_test` and, for a last good job with the same file, the
+difference under `diff_submissions_to_last_good`.
+
 #### General remarks on reproducibility
 
 Clicking the restart button on a concrete test run will create a new test job

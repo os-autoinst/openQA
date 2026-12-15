@@ -1998,6 +1998,7 @@ good" job in the same scenario.
 =cut
 
 sub investigate ($self, %args) {
+    my $submissions = $self->_result_file('tested_submissions.txt');
     # isolate on all declared history isolation keys so "last good" refers to
     # this job's own isolated history (e.g. the same PR), not an unrelated one
     my $isolation_keys = exists $args{isolation_keys} ? $args{isolation_keys} : undef;
@@ -2009,12 +2010,14 @@ sub investigate ($self, %args) {
             error => 'No previous job in this scenario, cannot provide hints',
             testgiturl => git_commit_url($vars->{TEST_GIT_URL}),
             needlegiturl => git_commit_url($vars->{NEEDLES_GIT_URL}));
+        $inv{submissions_under_test} = $submissions if defined $submissions;
         failure_investigation($self, \%inv, $vars, {}, %args);
         return \%inv;
     }
     my %inv;
     my $prev_vars = {};
     return {error => 'No result directory available for current job'} unless $self->result_dir();
+    $inv{submissions_under_test} = $submissions if defined $submissions;
     my $ignore = OpenQA::App->singleton->config->{global}->{job_investigate_ignore};
     $ignore = '(?!)' unless length($ignore // '');
     my $self_file = eval { Mojo::File->new($self->result_dir(), 'vars.json')->slurp };
@@ -2032,6 +2035,10 @@ sub investigate ($self, %args) {
         $prev_vars = decode_json($prev_file) if $prev_file;
         $inv{diff_packages_to_last_good} = $self->packages_diff($prev, $ignore, 'worker_packages.txt');
         $inv{diff_sut_packages_to_last_good} = $self->packages_diff($prev, $ignore, 'sut_packages.txt');
+        if (defined $submissions) {
+            my $submissions_diff = $self->packages_diff($prev, $ignore, 'tested_submissions.txt', '');
+            $inv{diff_submissions_to_last_good} = $submissions_diff if length $submissions_diff;
+        }
         last unless $self_file && $prev_file;
         # just ignore any problems on generating the diff with eval, e.g.
         # files missing. This is a best-effort approach.
@@ -2071,6 +2078,16 @@ sub packages_diff ($self, $prev, $ignore, $filename, $fallback = 'Diff of packag
     my @files_packages = map { $_->slurp } ($prev_file, $current_file);
     my $diff_packages = eval { diff(\$files_packages[0], \$files_packages[1], {CONTEXT => 0}) };
     return join "\n", grep { !/(?:^@@|$ignore)/ } split /\n/, $diff_packages;
+}
+
+# returns the content of a result file, or undef if it is missing, empty or unreadable
+sub _result_file ($self, $filename) {
+    return undef unless my $dir = $self->result_dir;
+    my $file = path($dir, $filename);
+    return undef unless -s $file;
+    my $content = eval { $file->slurp } // '';
+    $content =~ s/\n\z//;
+    return length $content ? $content : undef;
 }
 
 sub ancestors ($self, $limit = -1) {

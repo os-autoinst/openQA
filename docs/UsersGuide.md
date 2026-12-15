@@ -779,12 +779,16 @@ available on the web UI host (e.g. for a `CASEDIR` that is a URL or absolute
 path) or if git took longer than `job_investigate_git_timeout` in total or
 failed. Pull request numbers are skipped if time runs out.
 
+The key `submissions_under_test` is filled from the file
+`tested_submissions.txt` uploaded by the test, and
+`diff_submissions_to_last_good` shows its difference to the last good job.
+
 The investigation tab sorts the lines of `diff_to_last_good` (job settings),
-`diff_packages_to_last_good` and `diff_sut_packages_to_last_good` by package
-name or settings key with `-` before `+`, so a changed entry is shown as a `-`
-line followed by a `+` line. A `-` and a `+` line with the same key and similar
-text are paired with the changed tokens marked; unequal runs of one key leave
-the rest unpaired. The lines of multi-line values in the pretty-printed
+`diff_packages_to_last_good`, `diff_sut_packages_to_last_good` and
+`diff_submissions_to_last_good` by package name or settings key with `-` before
+`+`, so a changed entry is shown as a `-` line followed by a `+` line. A `-`
+and a `+` line with the same key and similar text are paired with the changed
+tokens marked; unequal runs of one key leave the rest unpaired. The lines of multi-line values in the pretty-printed
 `vars.json` are sorted by their own text, so such values can be split up. The
 API response itself is unchanged.
 

@@ -467,6 +467,16 @@ subtest 'carry over, including soft-fails' => sub {
         is $job->result, OpenQA::Jobs::Constants::FAILED, 'job result is failed';
         ok my $inv = $job->investigate, 'job can provide investigation details';
         ok $inv, 'job provides failure investigation';
+        ok !exists $inv->{submissions_under_test}, 'no submissions listed without a file';
+        path('t/data/tested_submissions.txt')->copy_to(path($job->result_dir(), 'tested_submissions.txt'));
+        path(($job->_previous_scenario_jobs)[1]->result_dir(), 'tested_submissions.txt')->spew("old submission\n");
+        ok $inv = $job->investigate, 'job can provide investigation details with submissions';
+        is $inv->{submissions_under_test},
+          "https://build.suse.de/request/show/123456\nhttps://build.suse.de/request/show/123457",
+          'submissions under test listed';
+        like $inv->{diff_submissions_to_last_good}, qr/^-old submission$/m, 'old submission diffed';
+        like $inv->{diff_submissions_to_last_good}, qr/^\+https:\/\/build\.suse\.de\/request\/show\/123456$/m,
+          'new submission diffed';
         is ref(my $last_good = $inv->{last_good}), 'HASH', 'previous job identified as last good and it is a hash';
         is $last_good->{text}, 99997, 'last_good hash has the text';
         is $last_good->{type}, 'link', 'last_good hash has the type';
@@ -509,6 +519,14 @@ subtest 'carry over, including soft-fails' => sub {
             like $inv->{test_log}, qr/^.*file changed/m, 'git log with test changes';
             is $got_limit, 23, 'git_limit was correctly passed';
         };
+    };
+
+    subtest 'investigation without a result directory' => sub {
+        my $job_without_result_dir = $jobs->find(99928);
+        ok !$job_without_result_dir->result_dir, 'fixture job has no result directory';
+        my $inv = $job_without_result_dir->investigate;
+        like $inv->{error}, qr/No (?:previous job|result directory)/, 'error reported';
+        ok !exists $inv->{submissions_under_test}, 'no submissions without a result directory';
     };
 
     subtest 'vars.json with a UNKNOWN TEST_GIT_HASH' => sub {
@@ -733,8 +751,13 @@ subtest 'carry over, including soft-fails' => sub {
                 TEST_GIT_URL => 'https://github.com/o/r.git',
                 NEEDLES_GIT_URL => 'git@gitea.example.com:o/n.git'
             );
+            path('t/data/tested_submissions.txt')->copy_to(path($job->result_dir(), 'tested_submissions.txt'));
             my $inv = $job->investigate(git_limit => 200);
             like $inv->{error}, qr/No previous job/, 'error reported';
+            is $inv->{submissions_under_test},
+              "https://build.suse.de/request/show/123456\nhttps://build.suse.de/request/show/123457",
+              'submissions under test listed without a previous job';
+            ok !exists $inv->{diff_submissions_to_last_good}, 'no submissions diff without a previous job';
             like $inv->{failure_test_log}, qr/^[0-9a-f]{10} Break x \(#42\)$/m, 'test changes of the window listed';
             like $inv->{failure_needles_log}, qr/^[0-9a-f]{10} Move area$/m, 'needle changes of the window listed';
             is $inv->{testgiturl}, 'https://github.com/o/r/commit/', 'repository URL of tests provided for links';
