@@ -10,7 +10,7 @@ use OpenQA::Constants qw(WEBSOCKET_API_VERSION WORKER_SR_API_FAILURE MIN_TIMER M
 use OpenQA::Worker::CommandHandler;
 
 use Mojo::IOLoop;
-use HTTP::Status qw(:constants);
+use HTTP::Status qw(:constants is_client_error);
 # In HTTP-Message < 6.26 HTTP::Status did not have HTTP_TOO_EARLY yet, so we
 # define it here for now until we can drop support for Leap 15.6
 use constant _HTTP_TOO_EARLY => 425;
@@ -34,6 +34,11 @@ has 'service_port_delta';    # delta from web UI port on which to directly conne
 has 'websocket_connection';
 
 my $HEALTH_CHECK_WARNING = 'Worker unavailable (health check failed)';
+
+# HTTP error codes indicating offline or overloaded web UI
+# (in these cases the re-try delay should be increased)
+my %BUSY_ERROR_CODES = map { $_ => 1 } HTTP_REQUEST_TIMEOUT, _HTTP_TOO_EARLY, HTTP_TOO_MANY_REQUESTS, HTTP_BAD_GATEWAY,
+  HTTP_SERVICE_UNAVAILABLE, HTTP_GATEWAY_TIMEOUT, 598;
 
 sub new ($class, $webui_host, $cli_options) {
     my $url = $webui_host !~ '/' ? Mojo::URL->new->scheme('http')->host_port($webui_host) : Mojo::URL->new($webui_host);
@@ -133,11 +138,14 @@ sub register ($self) {
         $error_message = $json_res->{error} if ref($json_res) eq 'HASH';
         $error_message //= $tx->res->body || $error->{message};
         $error_message = "Failed to register at $webui_host - $error_class: $error_message";
-        my $status = (defined $error_code && $error_code =~ /^4\d\d$/ ? 'disabled' : 'failed');
+        my $is_webui_busy = _is_webui_busy($error);
+        my $status = (!$is_webui_busy && is_client_error($error_code) ? 'disabled' : 'failed');
         $status = 'failed'
           if $error_message
           =~ /timestamp mismatch - check whether clocks on the local host and the web UI host are in sync/;
-        $self->_set_status($status => {error_message => $error_message});
+        my %event_data = (error_message => $error_message);
+        $event_data{retry_after} = $self->_retry_delay(1, $tx) if $is_webui_busy;
+        $self->_set_status($status => \%event_data);
         return undef;
     }
     $self->service_port_delta($json_res->{service_port_delta});
@@ -245,16 +253,17 @@ sub finish_websocket_connection ($self) {
     }
 }
 
-# define list of HTTP error codes which indicate that the web UI is overloaded or down for maintenance
-# (in these cases the re-try delay should be increased)
-my %BUSY_ERROR_CODES = map { $_ => 1 } HTTP_REQUEST_TIMEOUT, _HTTP_TOO_EARLY, HTTP_TOO_MANY_REQUESTS, HTTP_BAD_GATEWAY,
-  HTTP_SERVICE_UNAVAILABLE, HTTP_GATEWAY_TIMEOUT, 598;
+sub _is_webui_busy ($error) {
+    return $BUSY_ERROR_CODES{$error->{code}} if $error->{code};
+    return $error->{message} =~ qr/timeout/i ? 1 : undef;
+}
 
 sub _retry_delay ($self, $is_webui_busy, $tx = undef) {
     my $key = $is_webui_busy ? 'RETRY_DELAY_IF_WEBUI_BUSY' : 'RETRY_DELAY';
     my $settings = $self->worker->settings;
     my $host_specific_settings = $settings->webui_host_specific_settings->{$self->webui_host} // {};
     my $retry_after_delay = $self->ua->evaluate_retry_after($tx);
+    undef $retry_after_delay if !$retry_after_delay || $retry_after_delay <= 0;
     return $retry_after_delay // $host_specific_settings->{$key} // $settings->global_settings->{$key};
 }
 
@@ -276,12 +285,12 @@ sub evaluate_error ($self, $tx, $remaining_tries) {
             $$remaining_tries = 0;
         }
         else {
-            $is_webui_busy = $BUSY_ERROR_CODES{$error_code};
+            $is_webui_busy = _is_webui_busy($error);
         }
     }
     else {
         $msg = "Connection error: $msg";
-        $is_webui_busy = 1 if $error->{message} =~ qr/timeout/i;
+        $is_webui_busy = _is_webui_busy($error);
     }
     $retry_delay = $self->_retry_delay($is_webui_busy, $tx) if $$remaining_tries > 0;
     return ($msg, $retry_delay);
