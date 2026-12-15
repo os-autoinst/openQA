@@ -174,7 +174,10 @@ sub _token_auth ($self, $userinfo) {
                 my $user = $api_key->user;
                 my $name = $user->name;
                 $self->stash(webhook_validation_secret => join ':', $name, $key, $secret);
-                if (!$user || !secure_compare($username, $name)) {
+                if (_is_expired($api_key)) {
+                    $reason = 'api key expired';
+                }
+                elsif (!$user || !secure_compare($username, $name)) {
                     $log->debug(qq{$reject_msg, wrong username, expected "$name"});
                 }
                 elsif (secure_compare($secret, $api_key->secret)) {
