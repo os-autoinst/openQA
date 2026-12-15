@@ -143,14 +143,37 @@ subtest 'signed requests with format in query' => sub {
 };
 
 subtest 'wrong api key - expired' => sub {
-    $t->ua->apikey('EXPIREDKEY01');
-    $t->ua->apisecret('WHOCARESAFTERALL');
-    $t->get_ok('/api/v1/jobs')->status_is(200);
-    $t->post_ok('/api/v1/products/1')->status_is(403);
-    is $t->tx->res->json->{error}, 'api key expired', 'key expired error';
-    $t->delete_ok('/api/v1/assets/1')->status_is(403);
-    is $t->tx->res->json->{error}, 'api key expired', 'key expired error';
-    is $mock_asset_remove_callcount, 0, 'asset deletion function was not called';
+
+    my $key = 'EXPIREDKEY01';
+    my $secret = 'WHOCARESAFTERALL';
+    my $token = "perci:$key:$secret";
+    subtest 'X-API-Key' => sub {
+        $t->ua->apikey($key);
+        $t->ua->apisecret($secret);
+        $t->get_ok('/api/v1/jobs')->status_is(200);
+        $t->post_ok('/api/v1/products/1')->status_is(403);
+        is $t->tx->res->json->{error}, 'api key expired', 'key expired error';
+        $t->delete_ok('/api/v1/assets/1')->status_is(403);
+        is $t->tx->res->json->{error}, 'api key expired', 'key expired error';
+        is $mock_asset_remove_callcount, 0, 'asset deletion function was not called';
+    };
+
+    subtest 'Bearer token' => sub {
+        my $t = Test::Mojo->new($t->app);
+        my $bearer = {Authorization => "Bearer $token"};
+        $t->post_ok('/api/v1/jobs/99927/prio' => $bearer => form => {prio => 99})->status_is(403)
+          ->json_is('/error', 'api key expired');
+    };
+
+    subtest 'Basic auth' => sub {
+        my $userinfo = sub ($t, $userinfo) {
+            $t->ua->once(start => sub ($ua, $tx) { $tx->req->url->userinfo($userinfo) });
+            return $t;
+        };
+        my $t = Test::Mojo->new($t->app);
+        $t->$userinfo($token)->post_ok('/api/v1/jobs/99927/prio' => form => {prio => 99})->status_is(403)
+          ->json_is('/error', 'api key expired');
+    };
 };
 
 subtest 'wrong api key - not maching key + secret' => sub {
