@@ -662,6 +662,24 @@ subtest 'edit job templates' => sub() {
           'action buttons hidden while templates load';
         ok $driver->find_element_by_id('editor-form')->child('.progress-indication')->is_displayed(), 'spinner shown';
     };
+
+    subtest 'template loading errors are shown' => sub {
+        $driver->get('/admin/job_templates/1003');
+        wait_for_ajax;
+        $driver->execute_script('window.fetch = function () {'
+              . ' return Promise.resolve({ok: false, status: 500, statusText: "Server Error"}); };'
+              . ' setupTemplateEditor();');
+        wait_until(
+            sub {
+                return $driver->find_element('#editor-form .result')->get_text
+                  =~ qr/problem loading the templates.*500.*Server Error/s;
+            },
+            'error about the failed template loading shown',
+            5
+        );
+        ok $driver->find_element_by_id('editor-form-buttons')->is_displayed(), 'action buttons shown again';
+        ok $driver->find_element_by_id('editor-form')->child('.progress-indication')->is_hidden(), 'spinner hidden';
+    };
 };
 
 sub get_cell_contents ($row) {

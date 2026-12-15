@@ -58,15 +58,28 @@ function setupTemplateEditor() {
     };
   }
   fetch(form.dataset.putUrl, {headers: {Accept: 'application/json'}})
-    .then(response => response.json())
-    .then(prepareTemplateEditor);
+    .then(response => {
+      if (!response.ok) throw `Server returned ${response.status}: ${response.statusText}`;
+      return response.json();
+    })
+    .then(prepareTemplateEditor)
+    .catch(error => showTemplateEditorError(form, error));
+}
+
+function showTemplateEditorError(form, error) {
+  toggleTemplateEditorButtons(form, true);
+  const progress = form.querySelector('.progress-indication');
+  if (progress) progress.style.display = 'none';
+  const result = form.querySelector('.result');
+  if (result) result.textContent = `There was a problem loading the templates: ${error}`;
 }
 
 function prepareTemplateEditor(data) {
   editor.setValue(data, -1);
   const form = document.getElementById('editor-form');
   if (form) {
-    form.querySelector('.progress-indication').style.display = 'none';
+    const progress = form.querySelector('.progress-indication');
+    if (progress) progress.style.display = 'none';
     toggleTemplateEditorButtons(form, true);
   }
   if (!user_is_admin) {
