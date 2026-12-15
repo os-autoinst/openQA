@@ -239,7 +239,8 @@ subtest 'registration as loopback host only accepted from loopback address' => s
     subtest 'rejected from remote address' => sub {
         for my $host (qw(localhost localhost. localhost.localdomain worker.localhost 127.0.0.1 ::1 [::1])) {
             $register->($host, '192.0.2.1')->status_is(400, "'$host' from remote address rejected")
-              ->json_like('/error' => qr/ambiguous '\Q$host\E' from remote address '192\.0\.2\.1'.*WORKER_HOSTNAME/);
+              ->json_like(
+                '/error' => qr/ambiguous '\Q$host\E' from remote address '192\.0\.2\.1'.*unique system host name/);
         }
         $register->('localhost', '127.0.0.1, 2001:db8::1')->status_is(400, 'forged loopback address not trusted')
           ->json_like('/error' => qr/remote address '2001:db8::1'/);
