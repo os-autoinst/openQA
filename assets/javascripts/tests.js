@@ -2,6 +2,8 @@
 
 const filters = ['todo', 'relevant'];
 let is_operator;
+let is_admin;
+let immediate_job_priority;
 let restart_url;
 let cancel_url;
 
@@ -171,6 +173,13 @@ function renderPriority(data, type, row) {
     return text;
   }
   const jobId = row.id;
+  const prioritizeNowLink =
+    is_admin && immediate_job_priority !== undefined
+      ? '<a class="prio-now" data-method="post" href="javascript:void(0);" ' +
+        'title="Schedule job immediately with higher priority" onclick="prioritizeJobNow(' +
+        jobId +
+        ', this); return false;"><i class="fa-solid fa-bolt"></i></a> '
+      : '';
   const decreasePrioLink =
     '<a class="prio-down" data-method="post" href="javascript:void(0);" onclick="decreaseJobPrio(' +
     jobId +
@@ -179,10 +188,10 @@ function renderPriority(data, type, row) {
     '<a class="prio-up" data-method="post" href="javascript:void(0);" onclick="increaseJobPrio(' +
     jobId +
     ', this); return false;"><i class="fa-regular fa-square-plus"></i></a>';
-  return decreasePrioLink + text + increasePrioLink;
+  return prioritizeNowLink + decreasePrioLink + text + increasePrioLink;
 }
 
-// define functions to increase/decrease a job priority and update the UI accordingly
+// define functions to increase/decrease/set a job priority and update the UI accordingly
 // note: These functions are also used by the info panel on the test details page.
 function increaseJobPrio(jobId, linkElement) {
   changeJobPrio(jobId, 10, linkElement);
@@ -192,16 +201,36 @@ function decreaseJobPrio(jobId, linkElement) {
   changeJobPrio(jobId, -10, linkElement);
 }
 
+function getPrioValueElement(linkElement) {
+  return linkElement?.parentElement?.querySelector('.prio-value');
+}
+
+function prioritizeJobNow(jobId, linkElement, targetPrio = immediate_job_priority) {
+  if (targetPrio === undefined) {
+    addFlash('danger', 'Unable to set priority: immediate job priority is not configured.');
+    return;
+  }
+  const prioValueElement = getPrioValueElement(linkElement);
+  const currentPrio = parseInt(prioValueElement?.textContent, 10);
+  if (!Number.isNaN(currentPrio) && currentPrio <= targetPrio) {
+    addFlash('info', `Job ${jobId} already has equal or higher priority (${currentPrio}).`);
+    return;
+  }
+  setJobPrio(jobId, targetPrio, linkElement, prioValueElement);
+}
+
 function changeJobPrio(jobId, delta, linkElement) {
-  const prioValueElement = $(linkElement).parent().find('.prio-value');
-  const currentPrio = parseInt(prioValueElement.text());
+  const prioValueElement = getPrioValueElement(linkElement);
+  const currentPrio = parseInt(prioValueElement?.textContent, 10);
   if (Number.isNaN(currentPrio)) {
     addFlash('danger', 'Unable to set prio.');
     return;
   }
 
-  const newPrio = currentPrio + delta;
+  setJobPrio(jobId, currentPrio + delta, linkElement, prioValueElement);
+}
 
+function setJobPrio(jobId, newPrio, linkElement, prioValueElement = getPrioValueElement(linkElement)) {
   const body = new FormData();
   body.append('prio', newPrio);
   fetchWithCSRF(urlWithBase(`/api/v1/jobs/${jobId}/prio`), {method: 'POST', body: body})
@@ -220,7 +249,7 @@ function changeJobPrio(jobId, delta, linkElement) {
     .then(({response, json}) => {
       if (!response.ok || json.error)
         throw `Server returned ${response.status}: ${response.statusText}\n${json.error || ''}`;
-      prioValueElement.text(newPrio);
+      if (prioValueElement) prioValueElement.textContent = newPrio;
     })
     .catch(error => {
       addFlash('danger', `Unable to set the priority value of job ${jobId}: ${error}`);

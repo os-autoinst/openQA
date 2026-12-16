@@ -3,6 +3,8 @@
 
 % content_for 'ready_function' => begin
   is_operator = <%= (is_operator) ? 'true' : 'false' %>;
+  is_admin = <%= is_admin_js %>;
+  immediate_job_priority = <%= app->config->{misc_limits}->{immediate_job_priority} // 'undefined' %>;
   restart_url = "<%= url_for("apiv1_restart", jobid => 'REPLACEIT') %>";
   cancel_url = "<%= url_for("apiv1_cancel", jobid => 'REPLACEIT') %>";
   renderTestLists();

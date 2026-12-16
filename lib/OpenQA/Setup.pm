@@ -335,6 +335,7 @@ sub default_config () {
             prio_group_parameters => 'full_name:Development:50',
             prio_group_data => undef,
             job_group_overview_max_unauth_builds_limit => 400,
+            immediate_job_priority => -1,
         },
         archiving => {
             archive_preserved_important_jobs => 0,
@@ -442,6 +443,7 @@ sub read_config ($app) {
       = ' .status' . (join '', map { ":not(.result_$_)" } split /\s+/, $results);
     _validate_worker_reservation_config($app);
     _validate_worker_timeout($app);
+    _validate_immediate_job_priority($app);
     _validate_security_policy($app, $global_config);
     _set_default_storage_durations($_) for $config->{default_group_limits}, $config->{no_group_limits};
     return $config;
@@ -470,6 +472,22 @@ sub _validate_worker_timeout ($app) {
             'The specified worker_timeout is invalid and will be ignored. The timeout must be an integer greater than '
               . MAX_TIMER
               . '.');
+    }
+}
+
+sub _validate_immediate_job_priority ($app) {
+    my $misc_limits = $app->config->{misc_limits};
+    my $prio = $misc_limits->{immediate_job_priority};
+    return undef unless defined $prio;
+    if ($prio eq '') {
+        $misc_limits->{immediate_job_priority} = undef;
+    }
+    elsif (!looks_like_number($prio)) {
+        $app->log->warn("Invalid immediate_job_priority '$prio', disabling immediate priority action");
+        $misc_limits->{immediate_job_priority} = undef;
+    }
+    else {
+        $misc_limits->{immediate_job_priority} = int $prio;
     }
 }
 

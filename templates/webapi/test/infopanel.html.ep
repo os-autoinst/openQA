@@ -112,10 +112,16 @@
                         % }
                     % }
                 </div>
+                % my $immediate_prio = app->config->{misc_limits}->{immediate_job_priority};
                 % if ($job->state eq SCHEDULED) {
                     <div>
                         Priority:
                         % if (is_operator) {
+                            % if (is_admin && defined $immediate_prio) {
+                                <a class="prio-now" data-method="post" href="javascript:void(0);" title="Schedule job immediately with higher priority" onclick="prioritizeJobNow(<%= $job->id %>, this, <%= $immediate_prio %>);">
+                                    <i class="fa-solid fa-bolt"></i>
+                                </a>
+                            % }
                             <a class="prio-down" data-method="post" href="javascript:void(0);" onclick="decreaseJobPrio(<%= $job->id %>, this);">
                                 <i class="fa-regular fa-square-minus"></i>
                             </a>
@@ -181,6 +187,13 @@
                             'https://open.qa/docs/#handling-of-related-jobs-on-failure--cancellation--restart', 'documentation', 'bottom', class => 'help_popover fa-solid fa-circle-question btn btn-secondary');
                         %>
                       </div>
+                      % if (is_admin && defined $immediate_prio) {
+                        <div class="btn-group btn-group-sm">
+                          %= link_post url_for('apiv1_restart', jobid => $testid)->query({prio => $immediate_prio, preserve_higher_prio => 1}) => (class => $class, 'data-remote' => 'true', id => 'restart-result-now', 'data-jobid' => $testid, title => 'Restart job immediately with higher priority') => begin
+                              <i class="fa-solid fa-2 fa-bolt"></i><span>Restart now</span>
+                          %= end
+                        </div>
+                      % }
                     % }
                     <div class="btn-group btn-group-sm">
                         %= link_to url_for('tests_create_custom_test')->query(job => $testid) => (class => 'btn btn-secondary', id => 'create-custom-test', title => 'Run a custom test on the system of this job') => begin
