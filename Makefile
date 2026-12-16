@@ -347,15 +347,19 @@ define RUN_SERVICE_TEST_ENV
 	$(1)
 endef
 
-.PHONY: run-test-env
-run-test-env: setup-database ## Run all local test services (webui, websockets, scheduler, worker, gru)
-	trap 'kill 0' SIGINT SIGTERM; \
+define RUN_ALL_SERVICES
+	trap 'trap "" SIGINT SIGTERM; kill 0; wait' SIGINT SIGTERM; \
 	$(call RUN_SERVICE_TEST_ENV,script/openqa-webui-daemon) & \
 	$(call RUN_SERVICE_TEST_ENV,script/openqa-websockets-daemon) & \
 	$(call RUN_SERVICE_TEST_ENV,script/openqa-scheduler-daemon) & \
 	$(call RUN_SERVICE_TEST_ENV,script/worker) & \
 	$(call RUN_SERVICE_TEST_ENV,script/openqa-gru) & \
 	wait
+endef
+
+.PHONY: run-test-env
+run-test-env: setup-database ## Run all local test services (webui, websockets, scheduler, worker, gru)
+	$(RUN_ALL_SERVICES)
 
 .PHONY: load-test-fixtures
 load-test-fixtures: setup-database ## Load standard mock fixtures into the test database
@@ -367,13 +371,7 @@ run-webui-mock-env: load-test-fixtures ## Run a local web UI instance pre-loaded
 
 .PHONY: run-mock-env
 run-mock-env: load-test-fixtures ## Run all local test services pre-loaded with mock fixtures
-	trap 'kill 0' SIGINT SIGTERM; \
-	$(call RUN_SERVICE_TEST_ENV,script/openqa-webui-daemon) & \
-	$(call RUN_SERVICE_TEST_ENV,script/openqa-websockets-daemon) & \
-	$(call RUN_SERVICE_TEST_ENV,script/openqa-scheduler-daemon) & \
-	$(call RUN_SERVICE_TEST_ENV,script/worker) & \
-	$(call RUN_SERVICE_TEST_ENV,script/openqa-gru) & \
-	wait
+	$(RUN_ALL_SERVICES)
 
 .PHONY: run-webui-test-env
 run-webui-test-env: setup-database ## Run a local web UI instance using a test environment
