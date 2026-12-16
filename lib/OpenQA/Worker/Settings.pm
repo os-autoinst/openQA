@@ -8,10 +8,11 @@ use Mojo::File 'path';
 use Mojo::URL;
 use Mojo::Util 'trim';
 use Config::IniFiles;
+use Scalar::Util 'looks_like_number';
 use Time::Seconds;
 use OpenQA::Config;
 use OpenQA::Constants qw(VNCPORT_OFFSET DEFAULT_WORKER_RETRY_TIME);
-use OpenQA::Log qw(setup_log log_info);
+use OpenQA::Log qw(setup_log log_info log_warning);
 use OpenQA::Utils 'is_host_local';
 use Net::Domain 'hostfqdn';
 
@@ -60,6 +61,20 @@ sub new ($class, $instance_number = undef, $cli_options = {}) {
     $global_settings{WORKER_LOAD_LOW_LIMIT} //= DEFAULT_WORKER_LOAD_LOW_LIMIT;
     $global_settings{WORKER_LOAD_FACTOR} //= DEFAULT_WORKER_LOAD_FACTOR;
     $global_settings{WORKER_LOAD_JITTER} //= DEFAULT_WORKER_LOAD_JITTER;
+
+    # An unparsable or negative value would otherwise enable the deferral for every load, e.g. an empty low limit
+    # coerces to 0 so that every job is delayed.
+    my %load_defaults = (
+        WORKER_LOAD_LOW_LIMIT => DEFAULT_WORKER_LOAD_LOW_LIMIT,
+        WORKER_LOAD_FACTOR => DEFAULT_WORKER_LOAD_FACTOR,
+        WORKER_LOAD_JITTER => DEFAULT_WORKER_LOAD_JITTER,
+    );
+    for my $key (sort keys %load_defaults) {
+        my $value = $global_settings{$key};
+        next if looks_like_number($value) && $value >= 0;
+        log_warning qq{Ignoring invalid value "$value" for $key, using $load_defaults{$key}};
+        $global_settings{$key} = $load_defaults{$key};
+    }
 
     # set some environment variables
     # TODO: This should be sent to the scheduler to be included in the worker's table.
