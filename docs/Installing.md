@@ -952,6 +952,26 @@ cp /etc/nginx/vhosts.d/openqa-llm.conf.template /etc/nginx/vhosts.d/openqa-llm.c
 Edit the `llm_backend` upstream block inside `openqa-llm.conf` to include your
 workers, then reload Nginx.
 
+The service starts at the next boot, or at once with
+`systemctl start openqa-llm-server`. The package does not download the model:
+pre-pull both shards of
+[unsloth/Qwen4-35B-A3B-GGUF](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF)
+`UD-Q4_K_M` into `/opt/llm/models/qwen4/`, named
+`Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf` (23,664,328,800 B) and
+`Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf` (11,520,258,240 B, the engram
+table, which `llama-server` finds by the split name). A start without them
+fails, and `Restart=always` then retries forever.
+
+On a host with 128 hardware threads the unit was measured with 64 threads,
+131072 context and `q8_0` KV cache: the process peaked at 33.1 GiB resident
+(`VmRSS`). The two shards are 32.8 GiB and mapped from disk, so most of that
+resident figure is weight pages that were read, and the host still needs page
+cache for the rest of the mapping; the o3 workers give it 503 GiB of RAM.
+Give it fewer threads and less context on a smaller host. Qwen4 needs
+`llama.cpp` build b12977 or newer
+for the `qwen4exp` architecture, so a host that cached an older `:server` image
+needs `podman pull ghcr.io/ggml-org/llama.cpp:server` before the first start.
+
 A decision model answers a question with a probability per given answer;
 `llama.cpp` serves such a model on
 [`/v1/systemone`](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md#post-v1systemone-typesafe-compatible-system-one-api).
