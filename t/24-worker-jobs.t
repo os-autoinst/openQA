@@ -311,13 +311,17 @@ subtest 'Interrupted WebSocket connection (before we can tell the WebUI that we 
 };
 
 subtest 'Load-proportionate delay before accepting a job' => sub {
+    my $delay_calculations = 0;
     my $delay_mock = Test::MockModule->new('OpenQA::Test::FakeWorker');
-    $delay_mock->redefine(_calculate_load_delay => 0.1);
+    $delay_mock->redefine(_calculate_load_delay => sub { $delay_calculations++; 1 });
     my $job = OpenQA::Worker::Job->new($worker, $client, {id => 14, URL => $engine_url});
     $job->accept;
     is $job->status, 'accepting', 'job stays in accepting state until the load-proportionate delay has passed';
     is_deeply $client->websocket_connection->sent_messages, [],
       'job not accepted via WebSocket while the delay is pending';
+    $job->handle_reconnect;
+    is $job->status, 'accepting', 'reconnect keeps the job waiting for the remaining delay';
+    is $delay_calculations, 1, 'load delay calculated only once';
     wait_until_job_status_ok($job, 'accepted');
     is_deeply
       $client->websocket_connection->sent_messages,
