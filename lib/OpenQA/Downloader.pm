@@ -75,6 +75,28 @@ sub _process_start_time ($self, $pid) {
     return (split ' ', substr $content, (rindex $content, ')') + 1)[19];
 }
 
+sub _repo_excludes ($self, $options) {
+    my $exclude = $options->{exclude};
+    return () unless $exclude;
+    my @excludes = ref $exclude eq 'ARRAY' ? @$exclude : split /[\s,]+/, $exclude;
+    return grep { length } @excludes;
+}
+
+sub _link_dest_path ($self, $target_dir, $name, $link_dest) {
+    my @candidates;
+    if ($link_dest) {
+        @candidates = (path($target_dir, 'fixed', $link_dest), path($target_dir, $link_dest), path($link_dest));
+    }
+    else {
+        my ($prefix) = $name =~ m/^(.*?)(?:-(?:Build|Snapshot)?\d.*)?$/;
+        @candidates = (path($target_dir, 'fixed', "${name}-CURRENT"), path($target_dir, 'fixed', $name));
+        push @candidates, path($target_dir, 'fixed', "${prefix}-CURRENT"), path($target_dir, "${prefix}-CURRENT")
+          if $prefix;
+    }
+    my ($found) = grep { -d } @candidates;
+    return $found;
+}
+
 sub _download_repo ($self, $url, $target, $options) {
     my $log = $self->log;
     my $name = path($target)->basename;
@@ -112,11 +134,7 @@ sub _download_repo ($self, $url, $target, $options) {
     try { $tmp_target->make_path }
     catch ($e) { return (undef, "Unable to create temporary directory $tmp_target: $e") }    # uncoverable statement
 
-    my @excludes;
-    if (my $exclude = $options->{exclude}) {
-        @excludes = ref $exclude eq 'ARRAY' ? @$exclude : split /[\s,]+/, $exclude;
-        @excludes = grep { length } @excludes;
-    }
+    my @excludes = $self->_repo_excludes($options);
     my $timeout = $options->{timeout} // $self->repo_timeout;
 
     # pass credentials in a file instead of the command line, which every local user can read via
@@ -145,20 +163,7 @@ sub _download_repo ($self, $url, $target, $options) {
             # hardlink the downloaded files into a baseline repository that already holds their
             # content, so a re-sync of a nearly unchanged repository costs no additional space;
             # an explicit REPO_n_LINK_DEST wins over the baseline guessed from the repository name
-            my $link_dest = $options->{link_dest};
-            my @candidates
-              = $link_dest
-              ? (path($target_dir, 'fixed', $link_dest), path($target_dir, $link_dest), path($link_dest))
-              : do {
-                my ($prefix) = $name =~ m/^(.*?)(?:-(?:Build|Snapshot)?\d.*)?$/;
-                (
-                    path($target_dir, 'fixed', "${name}-CURRENT"),
-                    path($target_dir, 'fixed', $name),
-                    ($prefix ? path($target_dir, 'fixed', "${prefix}-CURRENT") : ()),
-                    ($prefix ? path($target_dir, "${prefix}-CURRENT") : ()),
-                );
-              };
-            my ($link_dest_path) = grep { -d } @candidates;
+            my $link_dest_path = $self->_link_dest_path($target_dir, $name, $options->{link_dest});
             push @cmd, "--link-dest=$link_dest_path" if $link_dest_path;
 
             # a password configured for the worker wins via the URL credentials above; the site-wide
