@@ -1995,6 +1995,12 @@ sub has_autoinst_log ($self) {
 Find pointers for investigation on failures, e.g. what changed vs. a "last
 good" job in the same scenario.
 
+A test can upload a C<tested_submissions.txt> result file to list the
+submissions it tested, for example package or pull request identifiers. The
+file content is returned as C<submissions_under_test>, and a last good job
+with the same file adds C<diff_submissions_to_last_good>. Missing, empty or
+unreadable files are ignored, so the keys are omitted.
+
 =cut
 
 sub investigate ($self, %args) {

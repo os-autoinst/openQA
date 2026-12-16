@@ -788,9 +788,9 @@ The investigation tab sorts the lines of `diff_to_last_good` (job settings),
 `diff_submissions_to_last_good` by package name or settings key with `-` before
 `+`, so a changed entry is shown as a `-` line followed by a `+` line. A `-`
 and a `+` line with the same key and similar text are paired with the changed
-tokens marked; unequal runs of one key leave the rest unpaired. The lines of multi-line values in the pretty-printed
-`vars.json` are sorted by their own text, so such values can be split up. The
-API response itself is unchanged.
+tokens marked; unequal runs of one key leave the rest unpaired. The lines of
+multi-line values in the pretty-printed `vars.json` are sorted by their own
+text, so such values can be split up. The API response itself is unchanged.
 
 <a id="carry-over"></a>
 
