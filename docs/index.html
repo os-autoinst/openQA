@@ -2413,19 +2413,22 @@ running. Content of <code>/etc/exports</code></p>
 <p>NFS clients are where openQA workers are running. Run following
 command:</p>
 <div class="sourceCode" id="cb72"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb72-1"><a href="#cb72-1" aria-hidden="true" tabindex="-1"></a><span class="fu">mount</span> <span class="at">-t</span> nfs openQA-webUI-host:/var/lib/openqa/share /var/lib/openqa/share</span></code></pre></div>
-<p>Remote workers must register under a host name the web UI can reach
-them by. The web UI rejects registrations as <code>localhost</code> (or
-any other loopback name or address) unless they originate from a
-loopback address of the web UI host itself. So if a remote worker
-determines its host name as <code>localhost</code>, set
-<code>WORKER_HOSTNAME</code> in the <code>[global]</code> section of its
-<code>workers.ini</code> to a proper name. The check relies on the
-client address determined by the web UI. When running behind a reverse
-proxy, ensure the web UI is only reachable via the reverse proxy and
-that the proxy appends the client address to the
-<code>X-Forwarded-For</code> header. The provided nginx configuration
-does this via <code>$proxy_add_x_forwarded_for</code> and the provided
-Apache configuration via <code>ProxyAddHeaders On</code> (the default of
+<p>Remote workers must register under a unique host name. Workers
+register under the system host name of the worker host. That is not
+affected by <code>WORKER_HOSTNAME</code>, which only configures the
+address the web UI uses to reach the worker. The web UI rejects
+registrations as <code>localhost</code> (or any other loopback name or
+address, e.g. <code>localhost.localdomain</code> as reported by hosts
+without a configured host name) unless they originate from a loopback
+address of the web UI host itself. So if a remote worker host has such a
+name, give it a unique host name, e.g. via
+<code>hostnamectl set-hostname</code>. The check relies on the client
+address determined by the web UI. When running behind a reverse proxy,
+ensure the web UI is only reachable via the reverse proxy and that the
+proxy appends the client address to the <code>X-Forwarded-For</code>
+header. The provided nginx configuration does this via
+<code>$proxy_add_x_forwarded_for</code> and the provided Apache
+configuration via <code>ProxyAddHeaders On</code> (the default of
 <code>mod_proxy_http</code> in reverse-proxy mode), so do not set
 <code>ProxyAddHeaders Off</code> in a custom Apache setup.</p>
 <h3 data-number="2.10.9" id="configuring-amqp-message-emission"><span class="header-section-number">2.10.9</span> Configuring AMQP message
@@ -7545,6 +7548,15 @@ casedir = https://example.org/my-tests.git
 needles_dir = https://example.org/my-needles.git
 hdd = my-product.qcow2
 schedule = tests/boot/boot_to_desktop</code></pre>
+<p>Settings that the boot modules of the test distribution expect but
+that have no dedicated key are configured as upper case keys, e.g.
+<code>DESKTOP = textmode</code> for an image without a graphical
+desktop. The feature owns <code>SCHEDULE</code>, <code>TEST</code>,
+<code>ASSET_&lt;n&gt;</code>, job group, priority, publishing,
+dependency and retry settings, so those keys and keys starting with
+<code>_</code> in the config file are ignored. Image settings such as
+<code>HDD_1</code> are reduced to the asset name like
+<code>hdd</code>.</p>
 <p>A boot test module is needed for most images so that the system is up
 when the custom test starts. <code>console</code> and
 <code>qemucpu</code> depend on the image, e.g. a text-mode image may
