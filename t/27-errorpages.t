@@ -81,6 +81,18 @@ subtest 'error pages shown for OpenQA::WebAPI::Controller::Step' => sub {
         $t->get_ok("/tests/$existing_job/modules/nonexistingmodule/steps/1/src.txt")->status_is(404);
         $t->get_ok("/tests/$existing_job/modules/nonexistingmodule/steps/1/edit")->status_is(404);
     };
+
+    subtest 'step view of a module without test results' => sub {
+        my $job_id = 99939;
+        my $schema = $t->app->schema;
+        my $module = $schema->resultset('JobModules')->find({job_id => $job_id, name => 'installation_mode'});
+        ok $module, 'fixture module exists' or return;
+        ok !$module->job->result_dir, 'job has no result directory';
+        $t->get_ok("/tests/$job_id/modules/installation_mode/steps/1", {'X-Requested-With' => 'XMLHttpRequest'})
+          ->status_is(404, '404 instead of 500');
+        $t->get_ok("/tests/$job_id/modules/installation_mode/steps/1/edit")
+          ->status_is(404, '404 instead of 500 on needle editor');
+    };
 };
 
 subtest 'before_render hook with destroyed transaction' => sub {
