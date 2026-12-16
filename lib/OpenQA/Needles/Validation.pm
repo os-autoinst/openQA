@@ -141,7 +141,7 @@ sub _rule_workaround_bugref ($needle, $json) {
       : (!ref $properties && $properties =~ /workaround/);
     if ($has_workaround) {
         my $markers = BUG_TRACKER_MARKERS;
-        unless ($needle =~ /(?<![A-Za-z0-9])(?:(?:$markers)#?\d+|jsc#?[A-Z]+-\d+)/i) {
+        unless ($needle =~ /(?<![A-Za-z0-9])(?:(?:$markers)#?\d+|jsc#?[A-Z]+-\d+)(?![A-Za-z0-9])/i) {
             return "Needle '$needle' includes a workaround tag but has no bug-ID in filename!";
         }
     }
