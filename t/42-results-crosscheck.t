@@ -272,6 +272,18 @@ subtest 'a prefix batch defers while the results cleanup is running' => sub {
     $app->minion->job($ran->{id})->remove;
 };
 
+subtest 'a group batch defers while the space-aware cleanup is running' => sub {
+    $app->minion->lock('limit_tasks', ONE_DAY);
+    my $deferred
+      = run_gru_job($app, crosscheck_results_consistency => [{phase => 'groups', group_ids => [$alpha->id]}]);
+    is $deferred->{state}, 'inactive', 'the group batch is deferred while the space-aware cleanup runs';
+    $app->minion->job($deferred->{id})->remove;
+    $app->minion->unlock('limit_tasks');
+    my $ran = run_gru_job($app, crosscheck_results_consistency => [{phase => 'groups', group_ids => [$alpha->id]}]);
+    is $ran->{state}, 'finished', 'the group batch runs once the space-aware cleanup is gone';
+    $app->minion->job($ran->{id})->remove;
+};
+
 subtest 'a prefix batch defers while the archive volume is unavailable' => sub {
     my $marker = path(archivedir(), '.openqa-archive');
     $marker->remove;
@@ -498,6 +510,15 @@ subtest 'crosscheck defers while the daily cleanup is running' => sub {
     my $cleanup_id = $app->minion->enqueue(limit_results_and_logs => []);
     my $job = run_parent;
     is $job->{state}, 'inactive', 'crosscheck job deferred instead of finishing without work';
+    ok $job->{delayed} > time, 'the deferred job comes back later the same day';
+    $app->minion->job($cleanup_id)->remove;
+    $app->minion->job($job->{id})->remove;
+};
+
+subtest 'crosscheck defers while the space-aware cleanup is pending' => sub {
+    my $cleanup_id = $app->minion->enqueue(ensure_results_below_threshold => []);
+    my $job = run_parent;
+    is $job->{state}, 'inactive', 'crosscheck job deferred instead of reporting what a pending cleanup removes';
     ok $job->{delayed} > time, 'the deferred job comes back later the same day';
     $app->minion->job($cleanup_id)->remove;
     $app->minion->job($job->{id})->remove;

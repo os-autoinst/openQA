@@ -27,6 +27,9 @@ use constant TASK_TTL => 7 * ONE_DAY;
 use constant GUARD_NAME => 'crosscheck_results_task';
 use constant CLEANUP_TASK => 'limit_results_and_logs';
 use constant CLEANUP_GUARD => 'limit_results_and_logs_task';
+# the space-aware cleanup removes the same result directories under its own task and guard, after the daily cleanup
+use constant SPACE_CLEANUP_TASK => 'ensure_results_below_threshold';
+use constant SPACE_CLEANUP_GUARD => 'limit_tasks';
 use constant ARCHIVE_TASK => 'archive_job_results';
 # jobs without a job group are checked through an in-memory group row that the parent passes as this id
 use constant NO_GROUP_ID => 0;
@@ -92,6 +95,12 @@ sub _write_cursor ($key, $value) {
     catch ($e) {
         log_warning("Unable to write crosscheck status to $path: $e");
     }
+}
+
+# both cleanups remove a results directory before they record the job as cleaned, so either one makes the counts
+# unreliable
+sub _results_cleanup_locked ($minion) {
+    return $minion->is_locked(CLEANUP_GUARD) || $minion->is_locked(SPACE_CLEANUP_GUARD);
 }
 
 # a directory that is gone between the check and the stat is not stale, it is missing
@@ -161,7 +170,7 @@ sub _groups ($job, $args) {
     # before it records the job as cleaned, so a running cleanup makes the mismatch counts unreliable. The directory
     # of an archived job lives on the archive volume, so it cannot be checked without its marker either.
     return $job->retry({delay => ONE_MINUTE})
-      if $job->app->minion->is_locked(CLEANUP_GUARD) || archive_marker_error($job->app);
+      if _results_cleanup_locked($job->app->minion) || archive_marker_error($job->app);
 
     my $group_ids = $args->{group_ids};
     my $groups = $job->app->schema->resultset('JobGroups');
@@ -169,7 +178,7 @@ sub _groups ($job, $args) {
       // DEFAULT_JOBS_PAGE_SIZE;
     my %counts = (checked_jobs => 0, cleaned_with_dir => 0, results_without_dir => 0, groups_checked => 0);
     my @samples;
-    my $cleanup_running = sub { $job->app->minion->is_locked(CLEANUP_GUARD) };
+    my $cleanup_running = sub { _results_cleanup_locked($job->app->minion) };
     for my $group_id (@$group_ids) {
         # a group can be deleted between the parent job and the batch, and NO_GROUP_ID stands for the homeless jobs
         my $group = $group_id ? $groups->find($group_id) : $groups->new({});
@@ -212,7 +221,7 @@ sub _prefixes ($job, $args) {
     # tree, so a sample of the trees lists leftovers that are just on their way out. Without the archive marker the
     # archive tree is not mounted and its directories cannot be read.
     return $job->retry({delay => ONE_MINUTE})
-      if $job->app->minion->is_locked(CLEANUP_GUARD) || archive_marker_error($job->app);
+      if _results_cleanup_locked($job->app->minion) || archive_marker_error($job->app);
 
     my $page_size = $args->{jobs_page_size} // $job->app->config->{misc_limits}->{crosscheck_jobs_page_size}
       // DEFAULT_JOBS_PAGE_SIZE;
@@ -320,7 +329,8 @@ sub _parent ($job, $args) {
 
     # the daily cleanup is the heavier job on the same disks, so it gets the slots, and its timer ticks in the same
     # second as this one, so the crosscheck comes back later instead of giving up the day
-    my $cleanup_jobs = $app->minion->jobs({tasks => [CLEANUP_TASK], states => [qw(inactive active)]})->total;
+    my $cleanup_jobs
+      = $app->minion->jobs({tasks => [CLEANUP_TASK, SPACE_CLEANUP_TASK], states => [qw(inactive active)]})->total;
     return $job->retry({delay => CLEANUP_RETRY_DELAY}) if $cleanup_jobs;
 
     # the archive is a volume of its own and an archived job's directory is on it, so a run without the marker would
