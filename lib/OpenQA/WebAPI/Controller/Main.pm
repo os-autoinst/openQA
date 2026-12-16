@@ -45,6 +45,7 @@ sub dashboard_build_results ($self) {
     my $ignored_groups = $self->app->ignored_groups;
 
     my $max_jobs_limit = $self->app->config->{misc_limits}->{job_groups_overview_max_jobs};
+    my $max_jobs_per_build = $self->app->config->{misc_limits}->{build_results_max_jobs_per_build};
     my $total_jobs_seen = 0;
     my $limit_reached = 0;
     my @results;
@@ -60,10 +61,16 @@ sub dashboard_build_results ($self) {
             }
             my $tags = $show_tags || $only_tagged ? $group->tags : undef;
             my $build_results = OpenQA::BuildResults::compute_build_results(
-                $group, $limit_builds, $time_limit_days, $only_tagged ? $tags : undef,
+                $group,
+                $limit_builds,
+                $time_limit_days,
+                $only_tagged ? $tags : undef,
                 $group_params,
                 $show_tags ? $tags : undef,
-                defined $max_jobs_limit ? $max_jobs_limit - $total_jobs_seen : undef,
+                {
+                    max_jobs => defined $max_jobs_limit ? $max_jobs_limit - $total_jobs_seen : undef,
+                    max_jobs_per_build => $max_jobs_per_build,
+                },
                 $ignored_groups
             );
 
@@ -201,6 +208,7 @@ sub _group_overview ($self, $resultset, $template) {
     my $tags = $group->tags;
 
     my $max_jobs_limit = $self->app->config->{misc_limits}->{job_groups_overview_max_jobs};
+    my $max_jobs_per_build = $self->app->config->{misc_limits}->{build_results_max_jobs_per_build};
     my $ignored_groups = $self->app->ignored_groups;
     my $build_results = [];
     my $max_jobs = 0;
@@ -209,10 +217,11 @@ sub _group_overview ($self, $resultset, $template) {
 
     my $cbr;
     try {
-        $cbr
-          = OpenQA::BuildResults::compute_build_results($group, $limit_builds,
-            $time_limit_days, $only_tagged ? $tags : undef,
-            $group_params, $tags, $max_jobs_limit, $ignored_groups);
+        $cbr = OpenQA::BuildResults::compute_build_results(
+            $group, $limit_builds, $time_limit_days, $only_tagged ? $tags : undef,
+            $group_params, $tags, {max_jobs => $max_jobs_limit, max_jobs_per_build => $max_jobs_per_build},
+            $ignored_groups
+        );
     }
     catch ($e) {
         die $e unless $e =~ qr/^invalid regex: /;
