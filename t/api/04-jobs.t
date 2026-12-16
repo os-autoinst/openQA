@@ -486,6 +486,20 @@ subtest 'restart single job passing settings' => sub {
     isnt $restarted_id, undef, 'restarted job actually present' or return;
     is $restarted->group_id, undef, 'group has NOT been taken over due to _GROUP_ID=0 parameter';
     is $restarted->priority, 42, 'prio set';
+    for my $explicit_prio (0, -1) {
+        $t->post_ok("/api/v1/jobs/restart?prio=$explicit_prio&jobs=80000&clone=0")->status_is(200);
+        my $restarted_prio_id = [values %{($t->tx->res->json->{result} // [])->[0] // {}}]->[0];
+        isnt $restarted_prio_id, undef, "job restarted with prio=$explicit_prio"
+          or always_explain $t->tx->res->json and return;
+        is $jobs->find($restarted_prio_id)->priority, $explicit_prio, "prio=$explicit_prio applied";
+    }
+    my $job80000 = $jobs->find(80000);
+    my $orig_80000_prio = $job80000->priority;
+    $job80000->update({priority => -5});
+    $t->post_ok('/api/v1/jobs/restart?prio=-1&preserve_higher_prio=1&jobs=80000&clone=0')->status_is(200);
+    my $kept_prio_id = [values %{($t->tx->res->json->{result} // [])->[0] // {}}]->[0];
+    is $jobs->find($kept_prio_id)->priority, -5, 'higher urgency (-5) preserved over prio=-1';
+    $job80000->update({priority => $orig_80000_prio});
 };
 
 subtest 'duplicate route' => sub {

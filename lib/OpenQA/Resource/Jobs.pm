@@ -11,8 +11,8 @@ use Exporter 'import';
 
 our @EXPORT_OK = qw(job_restart);
 
-my @DUPLICATION_ARG_KEYS
-  = (qw(clone prio skip_parents skip_children skip_ok_result_children settings comment comment_user_id));
+my @DUPLICATION_ARG_KEYS = qw(clone prio skip_parents skip_children skip_ok_result_children);
+push @DUPLICATION_ARG_KEYS, qw(preserve_higher_prio settings comment comment_user_id);
 
 =head2 job_restart
 

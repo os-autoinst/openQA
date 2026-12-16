@@ -624,7 +624,7 @@ Internal function, needs to be executed in a transaction to perform
 optimistic locking on clone_id
 =cut
 
-sub _create_clone ($self, $cluster_job_info, $clone, $prio, $skip_ok_result_children, $settings) {
+sub _create_clone ($self, $cluster_job_info, $clone, $prio, $skip_ok_result_children, $settings, $cap = 0) {
     # Skip cloning 'ok' jobs which are only pulled in as children if that flag is set
     return ()
       if $skip_ok_result_children
@@ -648,7 +648,9 @@ sub _create_clone ($self, $cluster_job_info, $clone, $prio, $skip_ok_result_chil
     my $rset = $self->result_source->resultset;
     $main_settings{group_id} = defined $group ? ($group ? $group->id : undef) : ($self->group_id);
     $main_settings{settings} = \@new_settings;
-    $main_settings{priority} = $prio || $self->priority;
+    my $orig_prio = $self->priority;
+    $main_settings{priority} = $prio // $orig_prio;
+    $main_settings{priority} = $orig_prio if $cap && defined $prio && $prio > $orig_prio;
     my $new_job = $rset->create(\%main_settings);    # assets are re-created in job_grab
 
     # Perform optimistic locking on clone_id. If the job is not longer there
@@ -953,6 +955,7 @@ sub duplicate ($self, $args = {}) {
         $args->{prio},
         $args->{skip_ok_result_children},
         $args->{settings} // {});
+    push @args, $args->{preserve_higher_prio} if $args->{preserve_higher_prio};
     try {
         $self->result_source->schema->txn_do(sub { $self->_create_clones(@args) })
     }

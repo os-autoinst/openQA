@@ -978,7 +978,7 @@ sub done ($self) {
 
 sub _restart ($self, %args) {
     my $dup_route = $args{duplicate_route_compatibility};
-    my @flags = qw(force skip_aborting_jobs skip_parents skip_children skip_ok_result_children);
+    my @flags = qw(force skip_aborting_jobs skip_parents skip_children skip_ok_result_children preserve_higher_prio);
     my $validation = $self->validation;
     $validation->optional('clone')->num(0);
     $validation->optional('prio')->num;
@@ -1050,6 +1050,7 @@ Restart job(s).
 
 Use force=1 to force the restart (e.g. despite missing assets).
 Use prio=X to set the priority of the new jobs.
+Use preserve_higher_prio=1 to keep a job's existing priority if it is already lower (higher urgency) than prio.
 Use skip_aborting_jobs=1 to prevent aborting the old jobs if they would still be running.
 Use skip_parents=1 to prevent restarting parent jobs.
 Use skip_children=1 to prevent restarting child jobs.
