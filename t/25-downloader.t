@@ -407,6 +407,10 @@ subtest 'Repository download with rsync link-dest deduplication' => sub {
     is $downloader->download($from, $repo_dir, {link_dest => 'standard-CURRENT'}), undef,
       'rsync download succeeds with explicit link-dest';
     ok + (grep { $_ eq "--link-dest=$baseline" } @$called_cmd), 'explicit link-dest passed to rsync';
+
+    is $downloader->download($from, $repo_dir, {link_dest => '../../etc'}), undef,
+      'rsync download succeeds with a link-dest escaping the asset directory';
+    is_deeply [grep { m{^--link-dest=} } @$called_cmd], [], 'link-dest escaping the asset directory is ignored';
     $cache_log = '';
 };
 
