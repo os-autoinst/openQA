@@ -11,6 +11,10 @@ use OpenQA::Setup;
 use OpenQA::Log
   qw(log_error log_warning log_fatal log_info log_debug log_trace add_log_channel remove_log_channel log_format_callback get_channel_handle setup_log format_settings redirect_warnings_to_log);
 use OpenQA::WebAPI;
+use OpenQA::LiveHandler;
+use OpenQA::Scheduler;
+use OpenQA::WebSockets;
+use Mojo::Log;
 use OpenQA::Worker::App;
 use File::Path qw(make_path remove_tree);
 use Test::MockModule qw(strict);
@@ -129,12 +133,18 @@ subtest 'Perl warnings redirected to log' => sub {
     is $SIG{__WARN__}, $existing_handler, 'existing handler (of Test::Warnings) is kept';
 
     local $SIG{__WARN__};
-    my $mock = Test::MockModule->new('OpenQA::WebAPI');
-    $mock->redefine(new => sub { shift });
-    $mock->redefine(start => 'started');
-    is OpenQA::WebAPI::run(), 'started', 'web UI started';
-    stdout_is { warn qq{Argument "foo" isn't numeric\n} } qq{[warn] Argument "foo" isn't numeric\n},
-      'warning logged at warn level by web UI';
+    redirect_warnings_to_log(Mojo::Log->new(handle => \*STDOUT, format => sub { "[$_[1]] $_[2]\n" }));
+    stdout_is { warn "foo\n" } "[warn] foo\n", 'warning logged via specified log';
+
+    for my $service (qw(WebAPI LiveHandler Scheduler WebSockets)) {
+        local $SIG{__WARN__};
+        my $mock = Test::MockModule->new("OpenQA::$service");
+        $mock->redefine(new => sub { shift });
+        $mock->redefine(start => 'started');
+        is "OpenQA::$service"->can('run')->(), 'started', "$service started";
+        stdout_is { warn qq{Argument "foo" isn't numeric\n} } qq{[warn] Argument "foo" isn't numeric\n},
+          "warning logged at warn level by $service";
+    }
 };
 
 subtest 'Logging to file' => sub {
