@@ -6,6 +6,7 @@ use Mojo::Base 'Mojolicious::Controller', -signatures;
 use DateTime::Format::Pg;
 use Feature::Compat::Try;
 use List::Util qw(min);
+use Mojo::JSON qw(decode_json);
 use Scalar::Util qw(blessed);
 use OpenQA::App;
 use OpenQA::Constants 'API_KEY_COMMENT_MAX_LENGTH';
@@ -141,12 +142,13 @@ sub create_api_key ($self) {
     my $user = $self->current_user;
     my $expiration;
     my $validation = $self->validation;
-    my $json = $self->req->json;
     my $content_type = $self->req->headers->content_type // '';
-    if ($content_type =~ m{^application/json} && !defined $json) {
-        return $self->render(json => {error => 'Request body is not valid JSON'}, status => 400);
-    }
-    if (ref $json eq 'HASH') {
+    if ($content_type =~ m{^application/json}) {
+        my $json;
+        try { $json = decode_json($self->req->body) }
+        catch ($e) { return $self->render(json => {error => 'Request body is not valid JSON'}, status => 400) }
+        return $self->render(json => {error => 'JSON payload must be an object'}, status => 400)
+          unless ref $json eq 'HASH';
         my %input;
         for my $name (keys %$json) {
             my $value = $json->{$name};

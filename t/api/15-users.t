@@ -166,6 +166,19 @@ subtest 'create_api_key with malformed JSON payload' => sub {
     $t->post_ok('/api/v1/users/me/api_keys' => {'Content-Type' => 'application/json'} => '{"expiration":')
       ->status_is(400, 'malformed JSON payload rejected')
       ->json_like('/error' => qr/not valid JSON/, 'malformed JSON payload reports the decode problem');
+
+    for my $case (
+        {desc => 'JSON array', body => '[]'},
+        {desc => 'JSON string', body => '"2027-01-01"'},
+        {desc => 'JSON number', body => '2027'},
+        {desc => 'JSON boolean', body => 'true'},
+        {desc => 'JSON null', body => 'null'},
+      )
+    {
+        $t->post_ok('/api/v1/users/me/api_keys' => {'Content-Type' => 'application/json'} => $case->{body})
+          ->status_is(400, "$case->{desc} payload rejected")
+          ->json_like('/error' => qr/must be an object/, "$case->{desc} payload reports a non-object body");
+    }
 };
 
 subtest 'create_api_key with non-scalar JSON values' => sub {
