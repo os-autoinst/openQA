@@ -151,6 +151,29 @@ subtest 'job details archive cache is cleaned up although the result cleanup is 
     $mock_df->();
 };
 
+subtest 'leftover cleanup is scheduled although the result cleanup is skipped' => sub {
+    my $pending = sub {
+        $app->minion->jobs({tasks => ['delete_leftover_results'], states => ['inactive', 'active']})->total;
+    };
+    $app->minion->jobs({tasks => ['delete_leftover_results'], states => ['inactive', 'active']})
+      ->each(sub { $app->minion->job($_->{id})->remove });
+    is $pending->(), 0, 'no cleanup job pending';
+    $app->config->{misc_limits}->{result_cleanup_max_free_percentage} = 10;
+    my %previous_df = %df_main_storage;
+    %df_main_storage = (bavail => 11, blocks => 100);
+    $mock_df->();
+
+    my $job;
+    combined_like { $job = run_gru_job($app, limit_results_and_logs => []) }
+    qr/Skipping.*exceeds configured percentage 10 %/s, 'result cleanup skipped';
+    is $job->{state}, 'finished', 'limit task considered successful';
+    like $job->{result}, qr/Skipping.*exceeds configured percentage 10 %/s, 'limit task finished early';
+    is $pending->(), 1, 'leftover cleanup scheduled although the limit task returned early';
+
+    %df_main_storage = %previous_df;
+    $mock_df->();
+};
+
 subtest 'job details archive cache is left untouched during a dry run' => sub {
     my $archive_cache_root = tempdir();
     my $cache_dir = path($archive_cache_root, 'archive_cache')->make_path;
@@ -317,15 +340,16 @@ subtest 'job done triggers cleanup' => sub {
     $important_job->done;
     perform_minion_jobs($t->app->minion);
     $important_job->discard_changes;
-    my $minion_job = $t->app->minion->jobs->next;
+    my $cleanup_jobs = sub { $t->app->minion->jobs({tasks => ['limit_results_and_logs']})->total };
+    my $minion_job = $t->app->minion->jobs({tasks => ['limit_results_and_logs']})->next;
     is $minion_job->{task}, 'limit_results_and_logs', 'cleanup triggered';
 
+    my $cleanup_jobs_before = $cleanup_jobs->();
     $app->config->{minion_task_triggers}->{on_job_done} = [];
     $important_job->done;
     perform_minion_jobs($t->app->minion);
     $important_job->discard_changes;
-    $minion_job = $t->app->minion->jobs->next;
-    is $minion_job->{task}, 'finalize_job_results', 'no cleanup when not enabled';
+    is $cleanup_jobs->(), $cleanup_jobs_before, 'no cleanup when not enabled';
     $t->app->log->level($old);
 };
 
@@ -691,6 +715,34 @@ subtest 'upfront archiving in limit_results_and_logs' => sub {
         is $minion_job->{notes}->{archiving_stopped}, 'no candidates left', 'notes finished candidates';
     };
 
+    subtest 'does not count jobs whose results were not moved' => sub {
+        @archived_ids = ();
+        $jobs->search({id => [$job_important->id, $job_important_2->id]})->update({archived => 0});
+        $storage_data{resultdir()} = {bavail => 15, blocks => 100};
+        $storage_data{archivedir()} = {bavail => 10, blocks => 100};
+
+        my $skip_once = 1;
+        my $no_path_archive_mock = Test::MockModule->new('OpenQA::Schema::Result::Jobs');
+        $no_path_archive_mock->redefine(
+            archive => sub ($self, @) {
+                push @archived_ids, $self->id;
+                if ($skip_once && $self->id == $job_important->id) {
+                    $skip_once = 0;
+                    return undef;
+                }
+                $self->update({archived => 1});
+                return '/path/to/archive/' . $self->id;
+            });
+
+        my $minion_job;
+        combined_like { $minion_job = run_gru_job($app, limit_results_and_logs => []) } qr/Archiving/s,
+          'runs cleanup job';
+
+        is_deeply \@archived_ids, [$job_important->id, $job_important_2->id],
+          'job without archive path skipped and not retried, next candidate archived';
+        is $minion_job->{notes}->{archived_jobs}, 1, 'notes only the job whose results were moved';
+    };
+
     subtest 'skips jobs which are currently processed by another task' => sub {
         @archived_ids = ();
         $jobs->search({id => [$job_important->id, $job_important_2->id]})->update({archived => 0});
@@ -849,6 +901,8 @@ subtest 'dry run of the periodic cleanup' => sub {
     $app->config->{misc_limits}->{result_cleanup_max_free_percentage} = 10;
     %df_main_storage = (bavail => 11, blocks => 100);
     my $dry_job;
+    my $leftover_jobs_before
+      = $app->minion->jobs({tasks => ['delete_leftover_results'], states => ['inactive', 'active']})->total;
     combined_like { $dry_job = run_gru_job($app, limit_results_and_logs => [{dry_run => 1}]) }
     qr/Ignoring storage usage threshold during dry run.*would delete.*autoinst-log\.txt/s,
       'deletion of results and logs only logged and skip threshold ignored';
@@ -865,6 +919,8 @@ subtest 'dry run of the periodic cleanup' => sub {
     is $app->minion->jobs({tasks => ['ensure_results_below_threshold']})->total, $cleanup_jobs_before,
       'no results cleanup jobs enqueued';
     is $app->minion->jobs({tasks => ['archive_job_results']})->total, 0, 'no archiving jobs enqueued';
+    is $app->minion->jobs({tasks => ['delete_leftover_results'], states => ['inactive', 'active']})->total,
+      $leftover_jobs_before, 'no leftover cleanup job scheduled during dry run';
     ok !-e $cache_file_path, 'cleanup status cache not written';
     $job->discard_changes;
     is $job->result_size, 5, 'result size unchanged';
@@ -981,6 +1037,128 @@ subtest 'df-based results cleanup skips jobs whose results are already gone' => 
     my %visited = map { $_ => 1 } @visited_for_results;
     ok $visited{$with_results->id}, 'job with results visited' or always_explain \@visited_for_results;
     ok !$visited{$cleaned->id}, 'job without results not visited' or always_explain \@visited_for_results;
+};
+
+subtest 'deleting leftover archived results' => sub {
+    local $ENV{OPENQA_BASEDIR} = tempdir;
+    my $archived_job = $jobs->create(
+        {TEST => 'archived-leftover', BUILD => 'leftover', state => 'done', result => 'passed', archived => 1});
+    my $kept_job
+      = $jobs->create(
+        {TEST => 'kept-leftover', BUILD => 'leftover', state => 'done', result => 'passed', archived => 0});
+    my $archived_high_job = $jobs->create(
+        {
+            id => 500001,
+            TEST => 'archived-high-prefix',
+            BUILD => 'leftover',
+            state => 'done',
+            result => 'passed',
+            archived => 1
+        });
+    my $dir_of = sub ($job) {
+        path(resultdir(), path($job->num_prefix_dir)->basename, sprintf '%08d-leftover', $job->id);
+    };
+    my $leftover_dir = $dir_of->($archived_job);
+    my $kept_dir = $dir_of->($kept_job);
+    my $high_leftover_dir = $dir_of->($archived_high_job);
+    $leftover_dir->make_path->child('some-file')->spew('leftover');
+    $kept_dir->make_path;
+    $high_leftover_dir->make_path->child('some-file')->spew('high-leftover');
+
+    my $old_copy = path(archivedir(), 'testresults', '00000', '00001234-old.partial.4711')->make_path;
+    my $fresh_copy = path(archivedir(), 'testresults', '00000', '00001234-fresh.partial.4711')->make_path;
+    my $old_time = time - 2 * ONE_DAY;
+    utime $old_time, $old_time, "$old_copy";
+
+    my $minion_job;
+    combined_like { $minion_job = run_gru_job($app, delete_leftover_results => []) }
+    qr/Removed \d+ of \d+ leftover result directories/s, 'runs leftover cleanup job';
+
+    ok !-e $leftover_dir, 'results of archived job removed';
+    ok -e $kept_dir, 'results of job which is not archived kept';
+    ok !-e $high_leftover_dir, 'results of archived job in a higher prefix directory removed';
+    ok !-e $old_copy, 'old aborted copy removed';
+    ok -e $fresh_copy, 'recent aborted copy kept';
+    is $minion_job->{notes}->{removed_result_dirs}, 2, 'notes removed result directories';
+    is $minion_job->{notes}->{removed_aborted_copies}, 1, 'notes removed aborted copies';
+    cmp_ok $minion_job->{notes}->{checked_result_dirs}, '>=', 3, 'notes checked result directories';
+};
+
+subtest 'leftover cleanup tolerates missing directories' => sub {
+    my $module_mock = Test::MockModule->new('OpenQA::Task::Job::LeftoverResults', no_auto => 1);
+    $module_mock->redefine(
+        resultdir => sub ($archived = 0) { $archived ? '/nonexistent/archive/testresults' : '/nonexistent/results' });
+    my $minion_job;
+    combined_like { $minion_job = run_gru_job($app, delete_leftover_results => []) }
+    qr/Removed 0 of 0 leftover result directories/, 'runs cleanup job without directories';
+    is $minion_job->{notes}->{checked_result_dirs}, 0, 'nothing checked without a results directory';
+    is $minion_job->{notes}->{removed_aborted_copies}, 0, 'nothing removed without an archive directory';
+    undef $module_mock;
+};
+
+subtest 'leftover cleanup counts only removed directories' => sub {
+    local $ENV{OPENQA_BASEDIR} = tempdir;
+    my $archived_job = $jobs->create(
+        {TEST => 'archived-unremovable', BUILD => 'leftover', state => 'done', result => 'passed', archived => 1});
+    my $leftover_dir
+      = path(resultdir(), path($archived_job->num_prefix_dir)->basename, sprintf '%08d-unremovable', $archived_job->id)
+      ->make_path;
+    my $copy = path(archivedir(), 'testresults', '00000', '00001234-unremovable.partial.4711')->make_path;
+    my $old_time = time - 2 * ONE_DAY;
+    utime $old_time, $old_time, "$copy";
+
+    my $module_mock = Test::MockModule->new('OpenQA::Task::Job::LeftoverResults', no_auto => 1);
+    $module_mock->redefine(remove_tree_collecting_errors => sub ($dir) { "$dir: Permission denied" });
+
+    my $minion_job;
+    combined_like { $minion_job = run_gru_job($app, delete_leftover_results => []) }
+    qr{Unable to remove leftover results '.*unremovable': .*Permission denied.*Unable to remove aborted archive copy}s,
+      'logs failed removals';
+
+    is $minion_job->{state}, 'finished', 'cleanup job not failed by failed removals';
+    is $minion_job->{notes}->{removed_result_dirs}, 0, 'failed removal not counted as removed result directory';
+    is $minion_job->{notes}->{removed_aborted_copies}, 0, 'failed removal not counted as removed aborted copy';
+    ok -e $leftover_dir, 'unremovable result directory kept';
+    ok -e $copy, 'unremovable aborted copy kept';
+    undef $module_mock;
+    $leftover_dir->remove_tree;
+    $copy->remove_tree;
+};
+
+subtest 'leftover cleanup tolerates copies vanishing during the walk' => sub {
+    local $ENV{OPENQA_BASEDIR} = tempdir;
+    my $vanishing = path(archivedir(), 'testresults', '00000', '00001234-vanishing.partial.4711')->make_path;
+    my $old_time = time - 2 * ONE_DAY;
+    utime $old_time, $old_time, "$vanishing";
+    my $file_stat = \&Mojo::File::stat;
+    my $stat_mock = Test::MockModule->new('Mojo::File', no_auto => 1);
+    $stat_mock->redefine(stat => sub ($self) { "$self" =~ /vanishing/ ? undef : $file_stat->($self) });
+
+    my $minion_job;
+    combined_like { $minion_job = run_gru_job($app, delete_leftover_results => []) } qr/Removed \d+ of \d+/s,
+      'runs cleanup job while a copy disappears';
+
+    is $minion_job->{state}, 'finished', 'cleanup job not failed by a disappearing copy';
+    ok -e $vanishing, 'copy which disappeared before its age could be checked kept';
+    undef $stat_mock;
+    $vanishing->remove_tree;
+};
+
+subtest 'leftover cleanup is enqueued once' => sub {
+    local $ENV{OPENQA_BASEDIR} = tempdir;
+    my $pending = sub {
+        $app->minion->jobs({tasks => ['delete_leftover_results'], states => ['inactive', 'active']})->total;
+    };
+    is $pending->(), 1, 'cleanup job pending before the next run';
+    $app->minion->jobs({tasks => ['delete_leftover_results'], states => ['inactive', 'active']})
+      ->each(sub { $app->minion->job($_->{id})->remove });
+    is $pending->(), 0, 'pending cleanup jobs removed';
+    combined_like { run_gru_job($app, limit_results_and_logs => []) } qr/Resuming|Starting/s, 'runs cleanup job';
+    is $pending->(), 1, 'cleanup job enqueued by the limit task';
+    my $job_info = $app->minion->jobs({tasks => ['delete_leftover_results'], states => ['inactive', 'active']})->next;
+    cmp_ok $job_info->{delayed}, '>=', time + ONE_DAY - 10, 'cleanup job delayed by one day';
+    combined_like { run_gru_job($app, limit_results_and_logs => []) } qr/Resuming|Starting/s, 'runs cleanup job';
+    is $pending->(), 1, 'no further cleanup job enqueued while one is pending';
 };
 
 done_testing();

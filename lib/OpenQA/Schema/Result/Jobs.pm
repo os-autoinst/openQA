@@ -8,7 +8,7 @@ use Fcntl;
 use OpenQA::Constants qw(WORKER_COMMAND_ABORT WORKER_COMMAND_CANCEL);
 use OpenQA::Log qw(log_trace log_debug log_info log_warning log_error redact_settings);
 use OpenQA::Utils (
-    qw(create_git_clone_list parse_assets_from_settings locate_asset archive_marker_error),
+    qw(create_git_clone_list parse_assets_from_settings locate_asset archive_marker_error remove_tree_collecting_errors),
     qw(resultdir assetdir temp_chunk_folder_name read_test_modules find_bugref random_string effective_distri),
     qw(needledir testcasedir git_commit_url find_video_files)
 );
@@ -260,24 +260,49 @@ sub archive ($self, $signal_guard = undef) {
         die "Cannot archive job @{[$self->id]}: $marker_error";
     }
 
-    # flag jobs without results as archived and return early
+    # flag jobs without results as archived and return early; there is no archive path to report
     my $normal_result_dir = $self->result_dir;
-    return $self->update({archived => 1}) unless $normal_result_dir && -d $normal_result_dir;
-
     my $archived_result_dir = $self->add_result_dir_prefix($self->remove_result_dir_prefix($normal_result_dir), 1);
-    # create destination directory manually because directory creation of File::Copy::Recursive has a race condition
-    # and therefore might fail when running archiving jobs using the same prefix-directory in parallel
-    path($archived_result_dir)->make_path;
-    if (!File::Copy::Recursive::dircopy($normal_result_dir, $archived_result_dir)) {
-        my $error = $!;
-        File::Path::rmtree($archived_result_dir);    # avoid leftovers
-        die "Unable to copy '$normal_result_dir' to '$archived_result_dir': $error";
+    unless (($normal_result_dir && -d $normal_result_dir) || ($archived_result_dir && -d $archived_result_dir)) {
+        $self->update({archived => 1});
+        return undef;
     }
 
+    # releases before this change copied straight into the final path, so a directory without the completion marker is
+    # an interrupted copy and is redone from the source
+    my $completion_marker = path($archived_result_dir, '.archive_complete');
+    if ($normal_result_dir && -d $normal_result_dir && -d $archived_result_dir && !-e $completion_marker) {
+        my $removal_error = remove_tree_collecting_errors($archived_result_dir);
+        die "Unable to remove incomplete archive '$archived_result_dir': $removal_error"
+          if -d $archived_result_dir;
+    }
+
+    # an archive directory carrying the completion marker is already this job's complete published archive from a
+    # previous attempt that failed or was interrupted while removing source results; never re-copy from a partially
+    # removed source
+    unless (-d $archived_result_dir) {
+        my $partial_result_dir = "$archived_result_dir.partial.$$";
+        # create destination directory manually because directory creation of File::Copy::Recursive has a race condition
+        # and therefore might fail when running archiving jobs using the same prefix-directory in parallel
+        path($partial_result_dir)->make_path;
+        if (!File::Copy::Recursive::dircopy($normal_result_dir, $partial_result_dir)) {
+            my $error = $!;
+            File::Path::remove_tree($partial_result_dir);    # avoid leftovers
+            die "Unable to copy '$normal_result_dir' to '$archived_result_dir': $error";
+        }
+        path($partial_result_dir, '.archive_complete')->spew('');
+        # publish only the complete copy so a half-populated directory is never visible as an archive
+        path($partial_result_dir)->move_to($archived_result_dir);
+    }
     $signal_guard->retry(0) if $signal_guard;
+
+    # flag the job only once its results are actually gone so any crash keeps it an archiving candidate
+    if ($normal_result_dir && -d $normal_result_dir) {
+        my $removal_error = remove_tree_collecting_errors($normal_result_dir);
+        die "Unable to remove '$normal_result_dir': $removal_error" if -e $normal_result_dir;
+    }
     $self->update({archived => 1});
     $self->discard_changes;
-    File::Path::remove_tree($normal_result_dir);
     return $archived_result_dir;
 }
 

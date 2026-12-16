@@ -1938,6 +1938,17 @@ before moving each job's results. It stops immediately if:
 > archived important job exceeds the retention for important jobs, it is still
 > subject to deletion during the standard cleanup.
 
+Archiving is crash-safe: a job is only marked as archived once its results have
+left the results directory, and a copy is published via an atomic rename, so an
+archive directory never becomes visible half-populated. An interrupted
+archiving job is therefore picked up again by the next cleanup run instead of
+leaving behind a job that looks archived while its results still occupy results
+storage.
+
+Results of jobs that an earlier release flagged as archived although removing
+their results failed, and aborted copies left in the archive directory, are
+removed by a daily cleanup task.
+
 ### Cache of downloaded job details
 
 Downloading all results and assets of a job as a ZIP archive uses a cache which is

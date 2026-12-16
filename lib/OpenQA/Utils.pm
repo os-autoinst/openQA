@@ -26,6 +26,7 @@ use OpenQA::Constants qw(VIDEO_FILE_NAME_START VIDEO_FILE_NAME_REGEX FRAGMENT_RE
 use OpenQA::Log qw(log_info log_debug log_warning log_error);
 use Time::HiRes qw(tv_interval);
 use File::Basename;
+use File::Path;
 use File::Spec;
 use File::Spec::Functions qw(catfile catdir);
 use Fcntl;
@@ -187,6 +188,7 @@ our @EXPORT_OK = qw(
   regex_match
   usleep_backoff
   archive_marker_error
+  remove_tree_collecting_errors
 );
 
 # override OPENQA_BASEDIR for tests
@@ -211,6 +213,16 @@ sub archive_marker_error ($app = undef) {
     my $marker_path = File::Spec->file_name_is_absolute($marker) ? path($marker) : path(archivedir(), $marker);
     return undef if -e $marker_path;
     return "The archive is not available (marker '$marker_path' does not exist). Try again later.";
+}
+
+# removes the directory and returns why File::Path could not, because remove_tree only reports failures via the
+# optional error reference
+sub remove_tree_collecting_errors ($dir) {
+    File::Path::remove_tree($dir, {error => \my $err});
+    return join ', ', map {
+        my $errors = $_;
+        map { "$_: $errors->{$_}" } sort keys %$errors
+    } @$err;
 }
 
 sub resultdir ($archived = 0) { ($archived ? archivedir() : prjdir()) . '/testresults' }

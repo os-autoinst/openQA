@@ -62,6 +62,10 @@ sub _limit ($job, $args = undef) {
     #       must not remove anything from the cache
     OpenQA::Archive::cleanup_cache() unless $dry_run;
 
+    # note: Results left behind by interrupted archiving are independent of the skip threshold below, and a dry run
+    #       must not schedule a task that deletes results
+    _enqueue_leftover_cleanup($app) unless $dry_run;
+
     # note: A dry run has to process all job groups to report what would be cleaned up, hence the skip threshold is
     #       only logged and not acted upon
     if (
@@ -282,6 +286,12 @@ sub _check_remaining_storage_usage ($job, $resultdir, $min_free_percentage) {
 
 sub _is_valid_percentage ($value) { looks_like_number($value) && $value >= 0 && $value <= 100 }
 
+sub _enqueue_leftover_cleanup ($app) {
+    my $pending
+      = $app->minion->jobs({tasks => ['delete_leftover_results'], states => ['inactive', 'active']})->total;
+    $app->gru->enqueue(delete_leftover_results => [], {delay => ONE_DAY}) unless $pending;
+}
+
 sub _format_percentage_error ($key, $value) {
     "Configured $key ($value) is not a number between 0 and 100";
 }
@@ -444,14 +454,11 @@ sub _archive_important_jobs_upfront (%args) {
             next;
         }
         log_info "Archiving important job $job_id";
-        try {
-            $candidate->archive($signal_guard);
-            $archive_jobs_count++;
-        }
-        catch ($e) {
-            log_warning "Failed to archive job $job_id: $e";
-            push @skipped_ids, $job_id;
-        }
+        my $archived_path;
+        try { $archived_path = $candidate->archive($signal_guard); }
+        catch ($e) { log_warning "Failed to archive job $job_id: $e" }
+        if ($archived_path) { $archive_jobs_count++ }
+        else { push @skipped_ids, $job_id }
     }
     $job->note(archived_jobs => $archive_jobs_count);
     $job->note(archiving_stopped => $archiving_stopped_reason);
