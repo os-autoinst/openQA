@@ -1164,6 +1164,34 @@ subtest 'download assets with correct permissions' => sub {
     };
 };
 
+subtest 'download jobs of both producers carry the options and the blocked job ids' => sub {
+    my $job = $jobs->create_from_settings(
+        {DISTRI => 'Unicorn', FLAVOR => 'pink', VERSION => '42', BUILD => '666', TEST => 'download-options'});
+    my $options = {exclude => '*.src.rpm'};
+    my %producers = (
+        'job API appends the blocked ids after the options' => {
+            download => ['local/repo', 0, $options, [$job->id]],
+            args => ['url', 'local/repo', 0, $options],
+        },
+        'scheduled products put the options after the blocked ids' => {
+            download => [['local/repo'], 0, [$job->id], $options],
+            args => ['url', ['local/repo'], 0, $options],
+        },
+    );
+    for my $producer (sort keys %producers) {
+        my $case = $producers{$producer};
+        my @minion_ids;
+        $t->app->gru->enqueue_download_jobs({url => $case->{download}}, \@minion_ids);
+        is_deeply $minion->job($minion_ids[0])->args, $case->{args}, "$producer: download job gets the options";
+        my $dependency
+          = $schema->resultset('GruDependencies')->find({job_id => $job->id}, {order_by => {-desc => 'gru_task_id'}});
+        my $gru_task_id = $dependency->gru_task_id;
+        is $dependency->gru_task->args->[0], 'url', "$producer: blocked job recorded on the download task";
+        $dependency->delete;
+        $schema->resultset('GruTasks')->find($gru_task_id)->delete;
+    }
+};
+
 subtest 'finalize job results' => sub {
     # prepare test job
     my %settings = (
