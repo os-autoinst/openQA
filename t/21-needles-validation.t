@@ -87,12 +87,15 @@ subtest 'validate_needle_name with workaround_bugref rule' => sub {
 
     for my $name (
         qw(needle-kdelibs-20260813 needle-bootstrap-20260813 needle-xfdo-20260813 needle-pooabc-20260813
-        needle-kde5crash-20260813 needle-kde55crash-20260813 needle-bsc#1234567retry-20260813)
+        needle-kde5crash-20260813 needle-kde55crash-20260813)
       )
     {
         my $false_positive = validate_needle_name($name, {properties => ['workaround']}, $rules);
         is scalar(@$false_positive), 1, "Reject $name, tracker marker only appears inside a word";
     }
+
+    is scalar(@{validate_needle_name('needle-bsc#1234567retry-20260813', {properties => ['workaround']}, $rules)}), 1,
+      'Reject a bugref whose digits only match when backtracked';
 
     is_deeply validate_needle_name('needle-boo#1160707_retry-20260813', {properties => ['workaround']}, $rules),
       [], 'Accept a bugref that a separator follows';

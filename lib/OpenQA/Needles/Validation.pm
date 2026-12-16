@@ -72,8 +72,7 @@ sub _load_yaml_file ($path) {
 
 sub _merge_repo_config ($config, $needledir) {
     return unless defined $needledir && -d $needledir;
-    my $real_needledir = realpath $needledir;
-    return unless defined $real_needledir;
+    my $real_needledir = realpath($needledir) // return;
     my $real_yaml_path = realpath "$real_needledir/.openqa-needle-validation.yaml";
     return unless defined $real_yaml_path && -f $real_yaml_path;
     return unless dirname($real_yaml_path) eq $real_needledir;
