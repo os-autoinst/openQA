@@ -925,19 +925,16 @@ sub _calculate_load_delay (
 {
     return 0 if !$threshold || @$load < 3;
     my $global_settings = $self->settings->global_settings;
+    my $factor = $global_settings->{WORKER_LOAD_FACTOR};
+    return 0 if $factor <= 0;
     my $low_limit = $global_settings->{WORKER_LOAD_LOW_LIMIT};
-    if ($load->[0] >= $low_limit && $load->[0] < $threshold) {
-        my $factor = $global_settings->{WORKER_LOAD_FACTOR};
-        my $jitter = $global_settings->{WORKER_LOAD_JITTER};
-        my $delay = $factor * $load->[0] + ($jitter > 0 ? rand $jitter : 0);
-        if ($delay > 0) {
-            my $format
-              = 'Load is %.2f (between %d and %d). Delaying job acceptance for %.2f seconds to prevent load storms.';
-            log_debug sprintf $format, $load->[0], $low_limit, $threshold, $delay;
-            return $delay;
-        }
-    }
-    return 0;
+    return 0 if $load->[0] < $low_limit || $load->[0] >= $threshold;
+    my $jitter = $global_settings->{WORKER_LOAD_JITTER};
+    my $delay = $factor * $load->[0] + ($jitter > 0 ? rand $jitter : 0);
+    return 0 if $delay <= 0;
+    my $format = 'Load is %.2f (between %d and %d). Delaying job acceptance for %.2f seconds to prevent load storms.';
+    log_debug sprintf $format, $load->[0], $low_limit, $threshold, $delay;
+    return $delay;
 }
 
 sub _setup_pool_directory ($self) {

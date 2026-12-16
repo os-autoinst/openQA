@@ -234,18 +234,28 @@ subtest 'worker load' => sub {
     ok $worker->_check_system_utilization(10, [11, 13, 12]), 'load still exceeded on short load dip';
     ok $worker->_check_system_utilization(10, [11, 12, 13]), 'load still exceeded on falling flank but high';
 
-    subtest 'sleep duration is calculated proportionally to current system load and executed when above low limit' =>
-      sub {
-        $worker->settings->global_settings->{WORKER_LOAD_LOW_LIMIT} = 5;
-        $worker->settings->global_settings->{WORKER_LOAD_FACTOR} = 2;
-        $worker->settings->global_settings->{WORKER_LOAD_JITTER} = 0;
-        my $delay = $worker->_calculate_load_delay;
-        cmp_ok $delay, '>', 15, 'sleep duration is greater than the expected lower bound of 15 seconds';
-        cmp_ok $delay, '<', 25, 'sleep duration is less than the expected upper bound of 25 seconds';
-        $worker->settings->global_settings->{WORKER_LOAD_LOW_LIMIT} = 4;
-        $worker->settings->global_settings->{WORKER_LOAD_FACTOR} = 0;
-        $worker->settings->global_settings->{WORKER_LOAD_JITTER} = 0;
-      };
+    subtest 'load delay is proportionate to the current load and bounded by the limits' => sub {
+        my $settings = $worker->settings->global_settings;
+        $settings->{WORKER_LOAD_LOW_LIMIT} = 5;
+        $settings->{WORKER_LOAD_FACTOR} = 2;
+        is $worker->_calculate_load_delay(40, $load), 21.86, 'delay is the factor times the 1-minute load';
+        is $worker->_calculate_load_delay(40, [4.99, 10, 10]), 0, 'no delay below the low limit';
+        is $worker->_calculate_load_delay(10, [10, 10, 10]), 0, 'no delay at the rejection threshold';
+        is $worker->_calculate_load_delay(0, $load), 0, 'no delay without a rejection threshold';
+        is $worker->_calculate_load_delay(40, [10.93, 10.91]), 0, 'no delay without all load averages';
+        $settings->{WORKER_LOAD_LOW_LIMIT} = 0;
+        is $worker->_calculate_load_delay(40, [0, 0, 0]), 0, 'no delay for a zero load';
+        $settings->{WORKER_LOAD_LOW_LIMIT} = 5;
+        $settings->{WORKER_LOAD_JITTER} = 4;
+        $settings->{WORKER_LOAD_FACTOR} = 0;
+        is $worker->_calculate_load_delay(40, $load), 0, 'a configured jitter alone does not enable the delay';
+        $settings->{WORKER_LOAD_FACTOR} = 2;
+        my $delay = $worker->_calculate_load_delay(40, $load);
+        cmp_ok $delay, '>=', 21.86, 'jitter adds to the load-proportionate delay';
+        cmp_ok $delay, '<', 25.86, 'jitter stays below its configured maximum';
+        $settings->{WORKER_LOAD_FACTOR} = 0;
+        $settings->{WORKER_LOAD_JITTER} = 0;
+    };
 };
 
 subtest 'passing return code' => sub {
