@@ -59,11 +59,10 @@ sub _init ($self) {
 }
 
 sub check_tabmode ($self) {
-    my $job = $self->stash('job');
     my $module = $self->stash('module');
     my $details = $module->results->{details};
     my $testindex = $self->param('stepid');
-    return undef if ($testindex > @$details);
+    return undef if !$details || $testindex > @$details;
 
     my $tabmode = 'screenshot';    # default
     my $module_detail = $details->[$testindex - 1];
