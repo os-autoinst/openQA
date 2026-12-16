@@ -8,7 +8,7 @@ use OpenQA::Assets;
 use OpenQA::Schema;
 use OpenQA::Scheduler::DynamicLimit;
 use OpenQA::WebAPI::Plugin::Helpers;
-use OpenQA::Log qw(setup_log log_debug log_error);
+use OpenQA::Log qw(setup_log log_debug log_error redirect_warnings_to_log);
 use OpenQA::Utils qw(detect_current_version service_port);
 use OpenQA::Setup;
 use OpenQA::WebAPI::Description qw(get_pod_from_controllers set_api_desc);
@@ -597,6 +597,9 @@ sub _handle_exception ($reactor, $err) {
 
 sub schema ($self) { OpenQA::Schema->singleton }
 
-sub run ($class = undef) { (__PACKAGE__ // $class)->new->start }
+sub run ($class = undef) {
+    redirect_warnings_to_log;
+    (__PACKAGE__ // $class)->new->start;
+}
 
 1;

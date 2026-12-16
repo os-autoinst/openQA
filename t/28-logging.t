@@ -9,7 +9,8 @@ use Mojo::File qw(tempdir tempfile);
 use OpenQA::App;
 use OpenQA::Setup;
 use OpenQA::Log
-  qw(log_error log_warning log_fatal log_info log_debug log_trace add_log_channel remove_log_channel log_format_callback get_channel_handle setup_log format_settings);
+  qw(log_error log_warning log_fatal log_info log_debug log_trace add_log_channel remove_log_channel log_format_callback get_channel_handle setup_log format_settings redirect_warnings_to_log);
+use OpenQA::WebAPI;
 use OpenQA::Worker::App;
 use File::Path qw(make_path remove_tree);
 use Test::MockModule qw(strict);
@@ -115,6 +116,25 @@ subtest 'Logging to journal' => sub {
     );
     is $output, join("\n", @expected_lines, ''), 'journal priority prefixed to each line';
     is OpenQA::Log::_journal_format_callback(0, 'unknown', 'msg'), "<6>[unknown] msg\n", 'fallback priority';
+};
+
+subtest 'Perl warnings redirected to log' => sub {
+    local $ENV{OPENQA_WORKER_LOGDIR};
+    local $ENV{OPENQA_LOGFILE};
+    my $app = OpenQA::Worker::App->new(mode => 'production', log_name => 'worker', log_dir => undef);
+    setup_log($app, undef, undef, 'info');
+
+    my $existing_handler = $SIG{__WARN__};
+    redirect_warnings_to_log;
+    is $SIG{__WARN__}, $existing_handler, 'existing handler (of Test::Warnings) is kept';
+
+    local $SIG{__WARN__};
+    my $mock = Test::MockModule->new('OpenQA::WebAPI');
+    $mock->redefine(new => sub { shift });
+    $mock->redefine(start => 'started');
+    is OpenQA::WebAPI::run(), 'started', 'web UI started';
+    stdout_is { warn qq{Argument "foo" isn't numeric\n} } qq{[warn] Argument "foo" isn't numeric\n},
+      'warning logged at warn level by web UI';
 };
 
 subtest 'Logging to file' => sub {
