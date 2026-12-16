@@ -26,6 +26,7 @@ use Mojo::File qw(path tempdir);
 use Mojo::JSON 'decode_json';
 use OpenQA::Utils qw(testcasedir productdir needledir locate_asset base_host prjdir);
 use Cwd qw(getcwd);
+use Fcntl qw(:flock);
 use Mojo::Util 'scope_guard';
 use File::Copy::Recursive qw(dircopy);
 
@@ -796,6 +797,146 @@ subtest '_construct_isotovideo_cmd' => sub {
         OpenQA::Worker::Engines::isotovideo::_construct_isotovideo_cmd($settings, $isotovideo);
 
         ok -e $valid_file, 'valid runtime file preserved when boot id matches';
+    };
+
+    my $dead_pause_pid = 999_999_999;
+    my $matching_boot_id = 'same-boot-id';
+    my $podman_boot_id_dir = tempdir;
+    my $prepare_stale_podman_runroot = sub {
+        my $podman_runroot = prjdir() . '/cache/podman/run';
+        path($podman_runroot)->remove_tree if -e $podman_runroot;
+        my $boot_id_file = $podman_boot_id_dir->child('boot_id');
+        $boot_id_file->spurt("$matching_boot_id\n");
+        my $pause_pid_file = path("$podman_runroot/libpod/tmp/pause.pid");
+        $pause_pid_file->dirname->make_path;
+        $pause_pid_file->spurt("$dead_pause_pid\n");
+        return ({OS_AUTOINST_GIT_REPO => 'https://github.com/foo/os-autoinst.git'},
+            $podman_runroot, $pause_pid_file, $boot_id_file);
+    };
+
+    subtest 'podman runroot cleanup based on the pause pid' => sub {
+        my ($settings, $podman_runroot, $pause_pid_file, $boot_id_file) = $prepare_stale_podman_runroot->();
+        local $OpenQA::Worker::Engines::isotovideo::BOOT_ID_FILE = $boot_id_file->to_string;
+        my $stale_file = path("$podman_runroot/containers/stale.lock");
+        $stale_file->dirname->make_path;
+        $stale_file->spurt('lock');
+        my $lock_held = 0;
+        my $module_mock = Test::MockModule->new('OpenQA::Worker::Engines::isotovideo');
+        my $original_cleanup = $module_mock->original('_remove_stale_podman_runroot');
+        $module_mock->redefine(
+            _remove_stale_podman_runroot => sub ($podman_runroot) {
+                my $lock_file = path($podman_runroot)->dirname->child('lock');
+                open my $lock, '>>', $lock_file or die "Cannot open podman lock file: $!\n";
+                $lock_held = !flock $lock, LOCK_EX | LOCK_NB;
+                close $lock;
+                return $original_cleanup->($podman_runroot);
+            });
+
+        combined_like { OpenQA::Worker::Engines::isotovideo::_construct_isotovideo_cmd($settings, $isotovideo) }
+        qr/Podman pause process $dead_pause_pid was gone, removing stale podman pause pid file/,
+          'dead pause process cleanup logged';
+        ok $lock_held, 'runroot lock held while cleaning stale runroot';
+        ok !-e $pause_pid_file, 'stale pause pid removed when the pause process is gone';
+        ok -e $stale_file, 'other runroot files preserved when the pause process is gone';
+        ok -d $podman_runroot, 'runroot preserved';
+
+        $pause_pid_file->dirname->make_path;
+        $pause_pid_file->spurt("$$\n");
+        my $alive_file = path("$podman_runroot/libpod/tmp/alive");
+        $alive_file->spurt("$matching_boot_id\n");
+        my $valid_file = path("$podman_runroot/containers/valid.lock");
+        $valid_file->dirname->make_path;
+        $valid_file->spurt('lock');
+
+        OpenQA::Worker::Engines::isotovideo::_construct_isotovideo_cmd($settings, $isotovideo);
+
+        ok -e $valid_file, 'runroot preserved when the pause process is alive';
+
+        $alive_file->remove;
+        for my $unexpected_pause_pid ('not-a-pid', '0', '', '0123') {
+            $pause_pid_file->spurt("$unexpected_pause_pid\n");
+            my $unexpected_file = path("$podman_runroot/containers/unexpected.lock");
+            $unexpected_file->dirname->make_path;
+            $unexpected_file->spurt('lock') unless -e $unexpected_file;
+
+            combined_like { OpenQA::Worker::Engines::isotovideo::_construct_isotovideo_cmd($settings, $isotovideo) }
+            qr/Ignoring unexpected podman pause pid '\Q$unexpected_pause_pid\E'/, 'unexpected pause pid content logged';
+            ok -e $unexpected_file, 'runroot preserved when the pause pid content is unexpected';
+        }
+
+        $pause_pid_file->spurt("$$\n");
+        my $live_without_alive_file = path("$podman_runroot/containers/live-without-alive.lock");
+        $live_without_alive_file->spurt('lock');
+
+        combined_like { OpenQA::Worker::Engines::isotovideo::_construct_isotovideo_cmd($settings, $isotovideo) }
+        qr/Podman pause process \d+ is alive but .*alive is missing, keeping/,
+          'live pause process without alive file logged';
+        ok -e $live_without_alive_file, 'runroot preserved when the pause process is alive without alive file';
+        path($podman_runroot)->remove_tree;
+    };
+
+    subtest 'keeps runroot when pause pid changes concurrently' => sub {
+        my ($settings, $podman_runroot, $pause_pid_file, $boot_id_file) = $prepare_stale_podman_runroot->();
+        local $OpenQA::Worker::Engines::isotovideo::BOOT_ID_FILE = $boot_id_file->to_string;
+        my $kept_file = path("$podman_runroot/containers/concurrent.lock");
+        $kept_file->dirname->make_path;
+        $kept_file->spurt('lock');
+        my $slurp_count = 0;
+        my $file_mock = Test::MockModule->new('Mojo::File');
+        my $orig_slurp = $file_mock->original('slurp');
+        $file_mock->redefine(
+            slurp => sub ($self, @args) {
+                return ++$slurp_count == 1 ? "$dead_pause_pid\n" : "1234\n" if "$self" =~ m{/pause\.pid$};
+                return $orig_slurp->($self, @args);
+            });
+
+        combined_like { OpenQA::Worker::Engines::isotovideo::_construct_isotovideo_cmd($settings, $isotovideo) }
+        qr/Podman pause pid $dead_pause_pid changed concurrently, keeping/, 'concurrent pause pid change logged';
+        ok -e $kept_file, 'runroot preserved when the pause pid changes between reads';
+        path($podman_runroot)->remove_tree;
+    };
+
+    my $mock_pause_pid_slurp_error = sub ($error, $fails_on_read) {
+        my $slurp_count = 0;
+        my $file_mock = Test::MockModule->new('Mojo::File');
+        my $orig_slurp = $file_mock->original('slurp');
+        $file_mock->redefine(
+            slurp => sub ($self, @args) {
+                if ("$self" =~ m{/pause\.pid$}) {
+                    die "$error\n" if ++$slurp_count == $fails_on_read;
+                    return "$dead_pause_pid\n";
+                }
+                return $orig_slurp->($self, @args);
+            });
+        return $file_mock;
+    };
+
+    subtest 'logs warning when pause pid re-read fails' => sub {
+        my ($settings, $podman_runroot, $pause_pid_file, $boot_id_file) = $prepare_stale_podman_runroot->();
+        local $OpenQA::Worker::Engines::isotovideo::BOOT_ID_FILE = $boot_id_file->to_string;
+        my $kept_file = path("$podman_runroot/containers/reread.lock");
+        $kept_file->dirname->make_path;
+        $kept_file->spurt('lock');
+        my $file_mock = $mock_pause_pid_slurp_error->('Input/output error', 2);
+
+        combined_like { OpenQA::Worker::Engines::isotovideo::_construct_isotovideo_cmd($settings, $isotovideo) }
+        qr/Failed to read .*pause\.pid: Input\/output error/, 'failed pause pid re-read logged with error';
+        ok -e $kept_file, 'runroot preserved when the pause pid file cannot be re-read';
+        path($podman_runroot)->remove_tree;
+    };
+
+    subtest 'logs warning when pause pid file cannot be read' => sub {
+        my ($settings, $podman_runroot, $pause_pid_file, $boot_id_file) = $prepare_stale_podman_runroot->();
+        local $OpenQA::Worker::Engines::isotovideo::BOOT_ID_FILE = $boot_id_file->to_string;
+        my $kept_file = path("$podman_runroot/containers/unreadable-file.lock");
+        $kept_file->dirname->make_path;
+        $kept_file->spurt('lock');
+        my $file_mock = $mock_pause_pid_slurp_error->('Permission denied', 1);
+
+        combined_like { OpenQA::Worker::Engines::isotovideo::_construct_isotovideo_cmd($settings, $isotovideo) }
+        qr/Failed to read .*pause\.pid: Permission denied/, 'failed pause pid read logged with error';
+        ok -e $kept_file, 'runroot preserved when the pause pid file cannot be read';
+        path($podman_runroot)->remove_tree;
     };
 };
 
