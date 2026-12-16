@@ -12,7 +12,7 @@ require OpenQA::Test::Database;
 use OpenQA::Task::Job::Crosscheck;
 use OpenQA::Setup;
 use OpenQA::Test::Utils qw(run_gru_job perform_minion_jobs setup_fullstack_temp_dir);
-use OpenQA::Utils qw(prjdir resultdir);
+use OpenQA::Utils qw(prjdir resultdir archivedir);
 use Mojo::JSON qw(decode_json encode_json);
 use Mojo::File qw(path);
 use Mojo::Log;
@@ -25,6 +25,7 @@ use Test::Warnings ':report_warnings';
 
 setup_fullstack_temp_dir('crosscheck');
 path(prjdir(), 'db')->make_path->child('db.lock')->spew('');
+path(archivedir())->make_path->child('.openqa-archive')->touch;
 my $cache_file_path = path(prjdir(), 'webui', 'cache', 'crosscheck-status.json');
 my $new_cache_file_path = "$cache_file_path.new.$$";
 
@@ -271,6 +272,19 @@ subtest 'a prefix batch defers while the results cleanup is running' => sub {
     $app->minion->job($ran->{id})->remove;
 };
 
+subtest 'a prefix batch defers while the archive volume is unavailable' => sub {
+    my $marker = path(archivedir(), '.openqa-archive');
+    $marker->remove;
+    my $prefixes = [{base => resultdir(1), prefix => '00001'}];
+    my $deferred = run_gru_job($app, crosscheck_results_consistency => [{phase => 'prefixes', prefixes => $prefixes}]);
+    is $deferred->{state}, 'inactive', 'the prefix batch is deferred while the archive is not mounted';
+    $app->minion->job($deferred->{id})->remove;
+    $marker->touch;
+    my $ran = run_gru_job($app, crosscheck_results_consistency => [{phase => 'prefixes', prefixes => $prefixes}]);
+    is $ran->{state}, 'finished', 'the prefix batch runs once the archive is mounted again';
+    $app->minion->job($ran->{id})->remove;
+};
+
 subtest 'a cleanup that starts between two pages defers the group batch' => sub {
     my $group = create_group('zeta', 1);
     create_job($group, 0, 'done', 'old') for 1 .. 4;
@@ -486,6 +500,16 @@ subtest 'crosscheck defers while the daily cleanup is running' => sub {
     is $job->{state}, 'inactive', 'crosscheck job deferred instead of finishing without work';
     ok $job->{delayed} > time, 'the deferred job comes back later the same day';
     $app->minion->job($cleanup_id)->remove;
+    $app->minion->job($job->{id})->remove;
+};
+
+subtest 'crosscheck defers while the archive volume is unavailable' => sub {
+    my $marker = path(archivedir(), '.openqa-archive');
+    $marker->remove;
+    my $job = run_parent;
+    is $job->{state}, 'inactive', 'crosscheck job deferred instead of reporting every archived job as missing';
+    is decode_json($cache_file_path->slurp)->{last_run}, undef, 'the deferred run records no run time';
+    $marker->touch;
     $app->minion->job($job->{id})->remove;
 };
 

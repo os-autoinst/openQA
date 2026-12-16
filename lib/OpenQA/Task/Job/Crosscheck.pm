@@ -6,7 +6,7 @@ use Mojo::Base 'Mojolicious::Plugin', -signatures;
 
 use OpenQA::Jobs::Constants;
 use OpenQA::Log qw(log_debug log_info log_warning);
-use OpenQA::Utils qw(prjdir resultdir);
+use OpenQA::Utils qw(prjdir resultdir archive_marker_error);
 use OpenQA::Task::SignalGuard;
 use Fcntl qw(:flock);
 use List::Util 'min';
@@ -158,8 +158,10 @@ sub _groups ($job, $args) {
     return $job->retry({delay => ONE_MINUTE})
       unless my $crosscheck_guard = $job->app->minion->guard(GUARD_NAME, ONE_DAY);
     # a results cleanup can be enqueued between the parent's check and this batch, and it removes the directory
-    # before it records the job as cleaned, so a running cleanup makes the mismatch counts unreliable
-    return $job->retry({delay => ONE_MINUTE}) if $job->app->minion->is_locked(CLEANUP_GUARD);
+    # before it records the job as cleaned, so a running cleanup makes the mismatch counts unreliable. The directory
+    # of an archived job lives on the archive volume, so it cannot be checked without its marker either.
+    return $job->retry({delay => ONE_MINUTE})
+      if $job->app->minion->is_locked(CLEANUP_GUARD) || archive_marker_error($job->app);
 
     my $group_ids = $args->{group_ids};
     my $groups = $job->app->schema->resultset('JobGroups');
@@ -207,8 +209,10 @@ sub _prefixes ($job, $args) {
     return $job->retry({delay => ONE_MINUTE})
       unless my $crosscheck_guard = $job->app->minion->guard(GUARD_NAME, ONE_DAY);
     # a running cleanup deletes a row before its directory and records a job as archived before it removes the source
-    # tree, so a sample of the trees lists leftovers that are just on their way out
-    return $job->retry({delay => ONE_MINUTE}) if $job->app->minion->is_locked(CLEANUP_GUARD);
+    # tree, so a sample of the trees lists leftovers that are just on their way out. Without the archive marker the
+    # archive tree is not mounted and its directories cannot be read.
+    return $job->retry({delay => ONE_MINUTE})
+      if $job->app->minion->is_locked(CLEANUP_GUARD) || archive_marker_error($job->app);
 
     my $page_size = $args->{jobs_page_size} // $job->app->config->{misc_limits}->{crosscheck_jobs_page_size}
       // DEFAULT_JOBS_PAGE_SIZE;
@@ -318,6 +322,13 @@ sub _parent ($job, $args) {
     # second as this one, so the crosscheck comes back later instead of giving up the day
     my $cleanup_jobs = $app->minion->jobs({tasks => [CLEANUP_TASK], states => [qw(inactive active)]})->total;
     return $job->retry({delay => CLEANUP_RETRY_DELAY}) if $cleanup_jobs;
+
+    # the archive is a volume of its own and an archived job's directory is on it, so a run without the marker would
+    # report every archived job as missing its results
+    if (my $archive_error = archive_marker_error($app)) {
+        log_info("Deferring the results crosscheck: $archive_error");
+        return $job->retry({delay => CLEANUP_RETRY_DELAY});
+    }
 
     my $groups_rs = $app->schema->resultset('JobGroups')->search(undef, {order_by => 'id', columns => 'id'});
     # jobs without a job group are checked through an in-memory group row, like the daily cleanup does it
@@ -438,7 +449,11 @@ C<[cleanup] crosscheck> switch is off or a run that crosschecked started within
 C<[cleanup] crosscheck_interval_days> days. The start of the last run is kept as C<last_run> in the status file
 C<crosscheck-status.json> next to the cursors, because Minion removes a finished job after
 C<[misc_limits] minion_job_max_age> and a note on that job would shorten the interval to the retention. A run that
-finds the daily cleanup still running records no run time and retries the parent later the same day, and a parent
-that fails before it has enqueued all batches records no run time either.
+finds the daily cleanup or the space-aware cleanup still pending or running records no run time and retries the
+parent later the same day, because a cleanup removes a directory before it records the job as cleaned. A parent
+that finds the archive volume unmounted, meaning the marker file from
+C<[archiving] archive_marker> is absent, retries later the same day as well, because the directory of an archived
+job is on that volume and would be reported as missing. A parent that fails before it has enqueued all batches
+records no run time either.
 
 =cut
