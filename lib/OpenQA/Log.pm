@@ -159,6 +159,25 @@ sub add_log_channel ($channel, %options) {
 # The default format for logging
 sub log_format_callback ($time, $level, @lines) { '[' . Time::Moment->now . "] [$level] " . join(' ', @lines) . "\n" }
 
+sub _stdout_format_callback ($time, $level, @parts) { "[$level] " . join(' ', @parts) . "\n" }
+
+# see sd-daemon(3): journald assigns the priority given via a "<N>" prefix to each line
+my %JOURNAL_PRIORITIES = (trace => 7, debug => 7, info => 6, warn => 4, error => 3, fatal => 2);
+
+sub _journal_format_callback ($time, $level, @parts) {
+    my $prefix = '<' . ($JOURNAL_PRIORITIES{$level} // 6) . '>';
+    my $msg = _stdout_format_callback($time, $level, @parts);
+    $msg =~ s/^/$prefix/mg;
+    return $msg;
+}
+
+# see systemd.exec(5): JOURNAL_STREAM contains device and inode of the stream connected to journald
+sub _stdout_is_journal () {
+    return 0 unless my $journal_stream = $ENV{JOURNAL_STREAM};
+    my ($dev, $ino) = stat STDOUT;
+    return defined $ino && $journal_stream eq "$dev:$ino";
+}
+
 # Removes a channel from defaults.
 sub _remove_channel_from_defaults ($channel) {
     $LOG_DEFAULTS{CHANNELS} = [grep { $_ ne $channel } @{$LOG_DEFAULTS{CHANNELS}}];
@@ -198,7 +217,7 @@ sub setup_log ($app, $logfile = undef, $logdir = undef, $level = undef) {
     }
     else {
         $log = Mojo::Log->new(%settings, handle => \*STDOUT);
-        $log->format(sub ($time, $level, @parts) { "[$level] " . join(' ', @parts) . "\n" });
+        $log->format(_stdout_is_journal() ? \&_journal_format_callback : \&_stdout_format_callback);
     }
 
     $app->log($log);

@@ -13,7 +13,7 @@ use OpenQA::Log
 use OpenQA::Worker::App;
 use File::Path qw(make_path remove_tree);
 use Test::MockModule qw(strict);
-use Test::Output qw(stdout_like stderr_like stdout_from stderr_from);
+use Test::Output qw(stdout_is stdout_like stderr_like stdout_from stderr_from);
 use Sys::Hostname;
 use File::Spec::Functions 'catfile';
 use FindBin;
@@ -85,6 +85,36 @@ subtest 'Logging to stdout' => sub {
     for (my $i = 0; $i < @matches; $i += 2) {
         like $matches[$i], qr/$matches[$i + 1]/, "OK $matches[$i]";
     }
+};
+
+subtest 'Logging to journal' => sub {
+    local $ENV{OPENQA_WORKER_LOGDIR};
+    local $ENV{OPENQA_LOGFILE};
+    my $app = OpenQA::Worker::App->new(mode => 'production', log_name => 'worker', log_dir => undef);
+    my ($dev, $ino) = stat STDOUT;
+
+    local $ENV{JOURNAL_STREAM} = "$dev:" . ($ino + 1);
+    setup_log($app, undef, undef, 'debug');
+    stdout_is { log_warning('no journal') } "[warn] [pid:$$] no journal\n",
+      'no prefix if stdout is not the journal stream';
+
+    $ENV{JOURNAL_STREAM} = "$dev:$ino";
+    setup_log($app, undef, undef, 'debug');
+    my $output = stdout_from {
+        log_debug('debug message');
+        log_info('info message');
+        log_warning("warn message\nsecond line");
+        log_error('error message');
+    };
+    my @expected_lines = (
+        "<7>[debug] [pid:$$] debug message",
+        "<6>[info] [pid:$$] info message",
+        "<4>[warn] [pid:$$] warn message",
+        '<4>second line',
+        "<3>[error] [pid:$$] error message",
+    );
+    is $output, join("\n", @expected_lines, ''), 'journal priority prefixed to each line';
+    is OpenQA::Log::_journal_format_callback(0, 'unknown', 'msg'), "<6>[unknown] msg\n", 'fallback priority';
 };
 
 subtest 'Logging to file' => sub {
