@@ -29,6 +29,7 @@ our @EXPORT_OK = qw(
   log_format_callback
   get_channel_handle
   setup_log
+  redirect_warnings_to_log
   redact_settings
   redact_settings_in_file
   format_settings
@@ -176,6 +177,16 @@ sub _stdout_is_journal () {
     return 0 unless my $journal_stream = $ENV{JOURNAL_STREAM};
     my ($dev, $ino) = stat STDOUT;
     return defined $ino && $journal_stream eq "$dev:$ino";
+}
+
+# log Perl warnings (which would otherwise end up on STDERR without any log level) as warnings but keep any
+# existing handler (e.g. the one of Test::Warnings)
+sub redirect_warnings_to_log () {
+    $SIG{__WARN__} //= sub (@args) {
+        my $msg = join '', @args;
+        chomp $msg;
+        log_warning($msg);
+    };
 }
 
 # Removes a channel from defaults.
