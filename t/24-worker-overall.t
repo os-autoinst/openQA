@@ -238,7 +238,9 @@ subtest 'worker load' => sub {
 subtest 'passing return code' => sub {
     my $worker_mock = Test::MockModule->new('OpenQA::Worker');
     $worker_mock->redefine(init => \42);
+    local $SIG{__WARN__};
     is $worker->exec, 42, 'return code passed from init';
+    combined_like { warn "foo\n" } qr/\[warn\].*foo/, 'Perl warnings logged at warn level';
 };
 
 subtest 'capabilities' => sub {

@@ -692,6 +692,15 @@ subtest 'CacheService::run exit code handling' => sub {
         $mock->mock(start => sub { });
         is OpenQA::CacheService::run('daemon'), $case->[1], $case->[2];
     }
+
+    local $SIG{__WARN__};
+    my $app = OpenQA::CacheService->new;
+    my @messages;
+    $app->log->on(message => sub ($log, $level, @lines) { push @messages, [$level, @lines] });
+    $mock->mock(new => sub { $app });
+    OpenQA::CacheService::run('daemon');
+    warn "foo\n";
+    is_deeply $messages[-1], [warn => 'foo'], 'Perl warnings logged at warn level';
 };
 
 subtest 'API::status handling of retried or failed downloading_job' => sub {

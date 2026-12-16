@@ -181,11 +181,11 @@ sub _stdout_is_journal () {
 
 # log Perl warnings (which would otherwise end up on STDERR without any log level) as warnings but keep any
 # existing handler (e.g. the one of Test::Warnings)
-sub redirect_warnings_to_log () {
+sub redirect_warnings_to_log ($log = undef) {
     $SIG{__WARN__} //= sub (@args) {
         my $msg = join '', @args;
         chomp $msg;
-        log_warning($msg);
+        $log ? $log->warn($msg) : log_warning($msg);
     };
 }
 

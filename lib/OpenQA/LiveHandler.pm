@@ -5,7 +5,7 @@ package OpenQA::LiveHandler;
 use Mojo::Base 'Mojolicious', -signatures;
 
 use OpenQA::Schema;
-use OpenQA::Log 'setup_log';
+use OpenQA::Log qw(setup_log redirect_warnings_to_log);
 use OpenQA::Setup;
 use OpenQA::Utils qw(service_port);
 
@@ -65,7 +65,10 @@ sub startup ($self) {
     OpenQA::Setup::setup_plain_exception_handler($self);
 }
 
-sub run ($class = undef) { (__PACKAGE__ // $class)->new->start }
+sub run ($class = undef) {
+    redirect_warnings_to_log;
+    (__PACKAGE__ // $class)->new->start;
+}
 
 sub schema ($self) { OpenQA::Schema->singleton }
 
