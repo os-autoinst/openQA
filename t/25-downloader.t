@@ -699,13 +699,25 @@ subtest 'Repository download keeps existing repo when remote is empty' => sub {
     $cache_log = '';
 };
 
-subtest 'Repository download discards staging and backup left by a reused PID' => sub {
+subtest 'Repository download sweeps staging and backup left by dead or reused workers' => sub {
     my $repo_dir = $tempdir->child('repo', 'reusedpidrepo');
     $repo_dir->make_path->child('previous')->spurt('previous');
-    my $stale_staging = $tempdir->child('repo', ".tmp_reusedpidrepo_$$");
+    my $content = path("/proc/$$/stat")->slurp;
+    my $own_start_time = (split ' ', substr $content, (rindex $content, ')') + 1)[19];
+    my $stale_staging = $tempdir->child('repo', ".tmp_reusedpidrepo_${$}_0");
     $stale_staging->make_path->child('leftover')->spurt('stale');
-    my $stale_backup = $tempdir->child('repo', ".old_reusedpidrepo_$$");
+    my $stale_backup = $tempdir->child('repo', ".old_reusedpidrepo_${$}_0");
     $stale_backup->make_path->child('leftover')->spurt('stale');
+    my $dead_staging = $tempdir->child('repo', '.tmp_otherrepo_999999999_1');
+    $dead_staging->make_path->child('leftover')->spurt('stale');
+    my $dead_backup = $tempdir->child('repo', '.old_otherrepo_999999999_1');
+    $dead_backup->make_path->child('leftover')->spurt('stale');
+    my $live_staging = $tempdir->child('repo', ".tmp_liverepo_${$}_${own_start_time}");
+    $live_staging->make_path->child('leftover')->spurt('live');
+    my $live_backup = $tempdir->child('repo', ".old_liverepo_${$}_${own_start_time}");
+    $live_backup->make_path->child('leftover')->spurt('live');
+    my $unparsed = $tempdir->child('repo', '.tmp_otherrepo_notapid');
+    $unparsed->make_path;
     my $from = 'http://example.com/repos/reusedpid/';
     my $downloader_mock = Test::MockModule->new('OpenQA::Downloader');
     $downloader_mock->redefine(which => sub ($cmd) { '/usr/bin/' . $cmd });
@@ -718,6 +730,14 @@ subtest 'Repository download discards staging and backup left by a reused PID' =
     ok -e $repo_dir->child('previous'), 'Previous repository kept instead of the stale staging directory';
     ok !-e $stale_staging, 'Staging directory of a reused PID removed';
     ok !-e $stale_backup, 'Backup directory of a reused PID removed';
+    ok !-e $dead_staging, 'Staging directory of a dead worker removed';
+    ok !-e $dead_backup, 'Backup directory of a dead worker removed';
+    ok -e $live_staging, 'Staging directory of a live worker kept';
+    ok -e $live_backup, 'Backup directory of a live worker kept';
+    ok -e $unparsed, 'Staging directory not matching the ownership pattern kept';
+    $live_staging->remove_tree;
+    $live_backup->remove_tree;
+    $unparsed->remove_tree;
     $cache_log = '';
 };
 

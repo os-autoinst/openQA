@@ -75,6 +75,14 @@ sub _process_start_time ($self, $pid) {
     return (split ' ', substr $content, (rindex $content, ')') + 1)[19];
 }
 
+sub _sweep_dead_owner_dirs ($self, $dir, $pattern) {
+    for my $stale ($dir->list({dir => 1, hidden => 1})->each) {
+        next unless $stale->basename =~ $pattern;
+        next if ($self->_process_start_time($1) // '') eq $2;
+        $self->_remove_tree($stale);
+    }
+}
+
 sub _repo_excludes ($self, $options) {
     my $exclude = $options->{exclude};
     return () unless $exclude;
@@ -118,11 +126,7 @@ sub _download_repo ($self, $url, $target, $options) {
     # of SignalGuard) must not outlive the download; sweep those whose worker process is gone while
     # keeping the directories of concurrent downloads alive
     my $tmpdir = path($self->tmpdir);
-    for my $stale ($tmpdir->list({dir => 1, hidden => 1})->each) {
-        next unless $stale->basename =~ /^\.credentials_(\d+)_(\d+)_\d+$/;
-        next if ($self->_process_start_time($1) // '') eq $2;
-        $self->_remove_tree($stale);
-    }
+    $self->_sweep_dead_owner_dirs($tmpdir, qr/^\.credentials_(\d+)_(\d+)_\d+$/);
     # report configuration errors with a non-retryable code so download() does not retry them
     if ($scheme !~ /^(?:rsync|https?|ftp)$/) {
         return (HTTP_BAD_REQUEST, qq{Unsupported URL scheme "$scheme" for repository download});
@@ -135,10 +139,12 @@ sub _download_repo ($self, $url, $target, $options) {
 
     my $target_path = path($target);
     my $target_dir = $target_path->dirname;
-    my $tmp_target = path($target_dir, ".tmp_${name}_$$");
-    my $backup = path($target_dir, ".old_${name}_$$");
-    # a worker killed mid-download leaves staging and backup directories behind, and a later worker that
-    # reuses its PID would adopt their content as a staged result and as the copy to restore
+    my $worker_start_time = $self->_process_start_time($$);
+    my $tmp_target = path($target_dir, ".tmp_${name}_${$}_${worker_start_time}");
+    my $backup = path($target_dir, ".old_${name}_${$}_${worker_start_time}");
+    # a worker killed mid-download leaves staging and backup directories behind; reclaim them once
+    # their owner is gone or its PID was reused, and discard this process's own leftovers
+    $self->_sweep_dead_owner_dirs($target_dir, qr/^\.(?:tmp|old)_.+_(\d+)_(\d+)$/);
     $self->_remove_tree($_) for grep { -e } $tmp_target, $backup;
     try { $tmp_target->make_path }
     catch ($e) { return (undef, "Unable to create temporary directory $tmp_target: $e") }    # uncoverable statement
@@ -153,8 +159,7 @@ sub _download_repo ($self, $url, $target, $options) {
     my ($credentials_dir, $credentials_file, $res);
     try {
         if (defined $password && length $password) {
-            $credentials_dir
-              = path($self->tmpdir, join '_', ".credentials_$$", $self->_process_start_time($$), int rand 1_000_000);
+            $credentials_dir = path($self->tmpdir, join '_', ".credentials_$$", $worker_start_time, int rand 1_000_000);
             $credentials_dir->make_path({mode => 0700});
             $credentials_file = $credentials_dir->child($scheme eq 'rsync' ? 'password' : '.netrc');
             $credentials_file->spew(
