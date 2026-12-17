@@ -731,6 +731,7 @@ subtest 'Repository download sweeps staging and backup left by dead or reused wo
     $live_staging->make_path->child('leftover')->spurt('live');
     my $live_backup = $tempdir->child('repo', ".old_liverepo_${$}_${own_start_time}");
     $live_backup->make_path->child('leftover')->spurt('live');
+    my $live_repo = $tempdir->child('repo', 'liverepo')->make_path;
     my $unparsed = $tempdir->child('repo', '.tmp_otherrepo_notapid');
     $unparsed->make_path;
     my $from = 'http://example.com/repos/reusedpid/';
@@ -754,6 +755,7 @@ subtest 'Repository download sweeps staging and backup left by dead or reused wo
     $dead_backup->remove_tree;
     $live_staging->remove_tree;
     $live_backup->remove_tree;
+    $live_repo->remove_tree;
     $unparsed->remove_tree;
     $cache_log = '';
 };
@@ -797,6 +799,25 @@ subtest 'Repository download restores a backup left by a dead worker when the ta
     ok !-e $high_pid_backup, 'Older backup with the highest PID swept after the restore';
     ok -e $other_backup, 'Backup of another repository with a missing target kept';
     $other_backup->remove_tree;
+    $cache_log = '';
+};
+
+subtest 'Repository download restores its own backup when the target is missing' => sub {
+    my $repo_dir = $tempdir->child('repo', 'ownbackuprepo');
+    my $own_start_time = $downloader->_process_start_time($$);
+    my $own_backup = $tempdir->child('repo', ".old_ownbackuprepo_${$}_${own_start_time}");
+    $own_backup->make_path->child('previous')->spurt('own');
+    my $from = 'http://example.com/repos/ownbackuprepo/';
+    my $downloader_mock = Test::MockModule->new('OpenQA::Downloader');
+    $downloader_mock->redefine(which => sub ($cmd) { '/usr/bin/' . $cmd });
+    my $utils_mock = Test::MockModule->new('OpenQA::Utils');
+    $utils_mock->redefine(
+        run_cmd_with_log_return_error => sub ($cmd, %args) {
+            return {status => 1, return_code => 0, exit_status => 0, stdout => '', stderr => ''};
+        });
+    is $downloader->download($from, $repo_dir, {is_repo => 1}), undef, 'Empty remote keeps own restored backup';
+    is $repo_dir->child('previous')->slurp, 'own', 'Own backup restored as the repository';
+    ok !-e $own_backup, 'Own backup no longer left behind';
     $cache_log = '';
 };
 

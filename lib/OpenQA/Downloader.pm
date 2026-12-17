@@ -98,7 +98,7 @@ sub _restore_repo_backup ($self, $target_path, $target_dir, $name) {
     @backups = sort { $b->[0]->stat->mtime <=> $a->[0]->stat->mtime } @backups;
     # a live backup means a concurrent worker is between its two swap renames;
     # restoring an older copy would make that worker's rename fail
-    return if grep { $self->_is_live_owner($_->[1], $_->[2]) } @backups;
+    return if grep { $_->[1] != $$ && $self->_is_live_owner($_->[1], $_->[2]) } @backups;
     for my $backup (@backups) {
         my $stale_backup = $backup->[0];
         try { $stale_backup->move_to($target_path) }
@@ -188,7 +188,8 @@ sub _download_repo ($self, $url, $target, $options) {
     $self->_restore_repo_backup($target_path, $target_dir, $name) if !-e $target_path;
     $self->_sweep_dead_owner_dirs($target_dir, qr/^\.tmp_.+_(\d+)_(\d+)$/);
     $self->_sweep_stale_repo_backups($target_dir);
-    $self->_remove_tree($_) for grep { -e } $tmp_target, $backup;
+    $self->_remove_tree($tmp_target) if -e $tmp_target;
+    $self->_remove_tree($backup) if -e $backup && -e $target_path;
     try { $tmp_target->make_path }
     catch ($e) { return (undef, "Unable to create temporary directory $tmp_target: $e") }    # uncoverable statement
 
