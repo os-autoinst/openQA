@@ -357,14 +357,36 @@ subtest 'settings and details pages show lifecycle notices' => sub {
     $t->get_ok('/tests/99963/settings_ajax')->status_is(200)
       ->content_unlike(qr/Settings with lifecycle notices/, 'no alert without lifecycle notices');
 
-    $t->get_ok('/tests/99981')->status_is(200)
-      ->element_exists('span.bg-warning[title="Settings with lifecycle notices"]', 'warning badge on test details');
-    $t->get_ok('/tests/99961')->status_is(200)
-      ->element_exists('span.bg-danger[title="Settings with lifecycle notices"]', 'error badge on test details');
-    $t->get_ok('/tests/99962')->status_is(200)
-      ->element_exists('span.bg-info[title="Settings with lifecycle notices"]', 'info badge on test details');
-    $t->get_ok('/tests/99963')->status_is(200)
-      ->element_exists_not('span[title="Settings with lifecycle notices"]', 'no badge without lifecycle notices');
+    my @queries;
+    my $dbh = $t->app->schema->storage->dbh;
+    local $dbh->{Callbacks} = {%{$dbh->{Callbacks} // {}}, prepare => sub { push @queries, $_[1]; return }};
+    my $reset_queries = sub { @queries = (); $dbh->{CachedKids} = {} };
+
+    for my $case (
+        [99981, 'span.bg-warning[title="Settings with lifecycle notices"]', 'warning badge on test details'],
+        [99961, 'span.bg-danger[title="Settings with lifecycle notices"]', 'error badge on test details'],
+        [99962, 'span.bg-info[title="Settings with lifecycle notices"]', 'info badge on test details'],
+        [99963, undef, 'no badge without lifecycle notices'],
+      )
+    {
+        my ($id, $selector, $desc) = @$case;
+        $reset_queries->();
+        my $page = $t->get_ok("/tests/$id")->status_is(200);
+        $selector
+          ? $page->element_exists($selector, $desc)
+          : $page->element_exists_not('span[title="Settings with lifecycle notices"]', $desc);
+        is scalar(grep { /JOIN job_settings settings/ } @queries), 1, "test details prefetch settings for job $id";
+        is scalar(grep { /FROM job_settings/ } @queries), 0,
+          "test details issue no separate settings query for job $id";
+    }
+
+    $reset_queries->();
+    $t->get_ok('/tests/latest?distri=opensuse&version=13.1&flavor=GNOME-Live&arch=i686&test=RAID0&machine=32bit')
+      ->status_is(200)->element_exists('span.bg-warning[title="Settings with lifecycle notices"]',
+        'warning badge on latest test details');
+    is scalar(grep { /JOIN job_settings settings/ } @queries), 1,
+      'latest test details prefetch settings in the job query';
+    is scalar(grep { /FROM job_settings/ } @queries), 0, 'latest test details issue no separate settings query';
 };
 
 subtest 'settings page picks worst matching level per setting' => sub {
