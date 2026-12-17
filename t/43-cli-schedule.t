@@ -309,6 +309,54 @@ subtest 'monitor scheduled product still being scheduled' => sub {
     $iso_mock->unmock('show_scheduled_product');
 };
 
+subtest 'timeouts' => sub {
+    my $res;
+    my $monitor = OpenQA::CLI::monitor->new;
+
+    throws_ok { $monitor->run(@basic_options, '--timeout=soon', 100) } qr/Invalid timeout 'soon'/,
+      'monitor rejects an invalid timeout';
+    throws_ok { $schedule->run('--timeout=1h') } qr/Usage: openqa-cli schedule/,
+      'schedule --timeout without --monitor is a usage error';
+    throws_ok { $schedule->run(@options, '--timeout=soon', @settings2) } qr/Invalid timeout 'soon'/,
+      'schedule rejects an invalid timeout';
+
+    my $iso_mock = Test::MockModule->new('OpenQA::WebAPI::Controller::API::V1::Iso');
+    $iso_mock->redefine(
+        show_scheduled_product => sub ($self) {
+            $self->render(json => {status => 'scheduling', results => {}});
+        });
+    combined_like { $res = $monitor->run(@basic_options, '--scheduled-product-id', 57, '--timeout=0') }
+    qr/Timed out waiting for scheduled product 57/, 'monitor reports a scheduling timeout';
+    is $res, 1, 'non-zero return-code when waiting for scheduling times out';
+    $iso_mock->unmock('show_scheduled_product');
+
+    $fake_scheduled_product_status = OpenQA::Schema::Result::ScheduledProducts::SCHEDULING;
+    combined_like { $res = $schedule->run(@options, '--timeout=0', @scenarios, @settings3) }
+    qr/Timed out waiting for scheduled product \d+/, 'schedule reports a scheduling timeout';
+    is $res, 1, 'non-zero return-code when schedule waiting times out';
+    $fake_scheduled_product_status = undef;
+
+    my $jobs = $schema->resultset('Jobs');
+    $jobs->create({id => 230, TEST => 'test-230'});
+    $job_controller_mock->mock(
+        get_status => sub ($self) {
+            $self->render(json => {state => 'running', result => 'none'});
+        });
+    combined_like { $res = $monitor->run(@basic_options, '--timeout=0', 230) }
+    qr/Timed out waiting for jobs/, 'monitor reports a job timeout';
+    is $res, 1, 'non-zero return-code when waiting for jobs times out';
+
+    combined_like { $res = $schedule->run(@options, '--timeout=0', @scenarios, @settings2) }
+    qr/Timed out waiting for jobs/, 'schedule reports a job timeout';
+    is $res, 1, 'non-zero return-code when schedule waiting for jobs times out';
+    $job_controller_mock->unmock('get_status');
+
+    $jobs->create({id => 900, TEST => 'test-900', state => DONE, result => PASSED});
+    combined_like { $res = $monitor->run(@basic_options, '--timeout=1h', 900) } qr/./s,
+      'monitor accepts a valid timeout';
+    is $res, 0, 'zero return-code when finishing within a valid timeout';
+};
+
 subtest 'api command preserves lowercase keys for routes expecting them' => sub {
     my $res;
     my $api = OpenQA::CLI::api->new;
