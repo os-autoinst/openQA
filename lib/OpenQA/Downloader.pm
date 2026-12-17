@@ -87,12 +87,17 @@ sub _sweep_dead_owner_dirs ($self, $dir, $pattern) {
     }
 }
 
+sub _backup_parts ($self, $basename) {
+    my ($name, $pid, $start_time) = $basename =~ m/^\.old_(.+)_(\d+)_(\d+)$/;
+    return defined $pid ? ($name, $pid, $start_time) : ();
+}
+
 sub _restore_repo_backup ($self, $target_path, $target_dir, $name) {
     my $log = $self->log;
     my @backups;
     for my $entry ($target_dir->list({dir => 1, hidden => 1})->each) {
-        my ($pid, $start_time) = $entry->basename =~ m/^\.old_\Q$name\E_(\d+)_(\d+)$/;
-        next unless defined $pid;
+        my ($backup_name, $pid, $start_time) = $self->_backup_parts($entry->basename);
+        next unless defined $pid && $backup_name eq $name;
         my $stat = $entry->stat or next;
         push @backups, [$entry, $pid, $start_time, $stat->mtime];
     }
@@ -110,8 +115,8 @@ sub _restore_repo_backup ($self, $target_path, $target_dir, $name) {
 
 sub _sweep_stale_repo_backups ($self, $target_dir) {
     for my $stale_old ($target_dir->list({dir => 1, hidden => 1})->each) {
-        next unless $stale_old->basename =~ m/^\.old_(.+)_(\d+)_(\d+)$/;
-        my ($stale_name, $pid, $start_time) = ($1, $2, $3);
+        my ($stale_name, $pid, $start_time) = $self->_backup_parts($stale_old->basename);
+        next unless defined $pid;
         next unless -e $target_dir->child($stale_name);
         next if $self->_is_live_owner($pid, $start_time);
         $self->_remove_tree($stale_old);
