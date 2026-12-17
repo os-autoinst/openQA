@@ -215,6 +215,7 @@ subcommands:
       - &poll_intervall
         poll-interval|i=i --Specifies the poll interval used with --monitor
       - require-jobs      --Fail when the scheduled product creates no jobs (requires --monitor)
+      - timeout=s         --Fail when polling for scheduling or jobs exceeds this duration (requires --monitor)
     parameters:
       - name: parameters
         summary: Query parameters (DISTRI=… VERSION=… FLAVOR=… ARCH=… [ISO=… …])
@@ -236,6 +237,7 @@ subcommands:
       - *follow
       - require-jobs             --Fail when the scheduled product creates no jobs (requires --scheduled-product-id)
       - scheduled-product-id|S=i --Monitor jobs scheduled under this scheduled product ID
+      - timeout=s                --Fail when polling for scheduling or jobs exceeds this duration (e.g. 30m, 1h)
     parameters:
       - name: job_id
         multiple: true
