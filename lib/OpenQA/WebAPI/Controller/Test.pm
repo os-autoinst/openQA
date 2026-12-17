@@ -5,7 +5,7 @@ package OpenQA::WebAPI::Controller::Test;
 use Mojo::Base 'Mojolicious::Controller', -signatures;
 use Feature::Compat::Try;
 
-use OpenQA::JobSettings::Lifecycle qw(worst_level);
+use OpenQA::JobSettings::Lifecycle qw(worst_level worst_matches_by_key);
 use OpenQA::App;
 use OpenQA::CustomTest qw(normalize_schedule);
 use OpenQA::Utils;
@@ -525,13 +525,8 @@ sub downloads ($self) {
 sub settings ($self) {
     my $job = $self->_stash_job({prefetch => 'settings'}) or return $self->reply->not_found;
     my @matches = $self->lifecycle_matches($job->settings_hash);
-    my %deprecated_by_key;
-    for my $match (@matches) {
-        my $k = $match->{key};
-        $deprecated_by_key{$k} = $match if !$deprecated_by_key{$k} || $match->{level} eq 'error';
-    }
     $self->stash(
-        deprecated_settings => \%deprecated_by_key,
+        deprecated_settings => worst_matches_by_key(\@matches),
         has_deprecated_settings => @matches ? 1 : 0,
         deprecated_level => worst_level(\@matches),
     );

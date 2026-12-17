@@ -22,6 +22,7 @@ use OpenQA::JobSettings::Lifecycle qw(
   apply_lifecycle_prio
   lifecycle_matches
   worst_level
+  worst_matches_by_key
   level_styles
 );
 
@@ -256,6 +257,29 @@ subtest 'worst_level data-driven' => sub {
     }
 };
 
+subtest 'worst_matches_by_key' => sub {
+    my $matches = [
+        {key => 'A', level => 'info', explanation => 'info first'},
+        {key => 'A', level => 'warning', explanation => 'warning second'},
+        {key => 'B', level => 'error', explanation => 'error first'},
+        {key => 'B', level => 'warning', explanation => 'warning second'},
+        {key => 'C', level => 'info', explanation => 'info only'},
+    ];
+    my $by_key = worst_matches_by_key($matches);
+    is_deeply [sort keys %$by_key], [qw(A B C)], 'matches are grouped by setting key';
+    is $by_key->{A}{level}, 'warning', 'higher severity wins regardless of rule order';
+    is $by_key->{B}{level}, 'error', 'error is kept over a later warning';
+    is $by_key->{C}{level}, 'info', 'single info match is kept';
+    my $unknown_first = worst_matches_by_key(
+        [
+            {key => 'D', level => 'unknown', explanation => 'unranked first'},
+            {key => 'D', level => 'info', explanation => 'ranked second'},
+        ]);
+    is $unknown_first->{D}{level}, 'info', 'ranked level replaces an unranked match';
+    is_deeply worst_matches_by_key([{key => 'E', level => 'unknown', explanation => 'unranked only'}]), {},
+      'unranked level is skipped like worst_level';
+};
+
 subtest 'level_styles' => sub {
     is_deeply level_styles('error'), {badge => 'bg-danger', alert => 'alert-danger'}, 'Error level styles';
     is_deeply level_styles('warning'), {badge => 'bg-warning text-dark', alert => 'alert-warning'},
@@ -341,6 +365,21 @@ subtest 'settings and details pages show lifecycle notices' => sub {
       ->element_exists('span.bg-info[title="Settings with lifecycle notices"]', 'info badge on test details');
     $t->get_ok('/tests/99963')->status_is(200)
       ->element_exists_not('span[title="Settings with lifecycle notices"]', 'no badge without lifecycle notices');
+};
+
+subtest 'settings page picks worst matching level per setting' => sub {
+    my $config = $t->app->config;
+    local $config->{job_settings_lifecycle} = {
+        r_multi_info => 'MULTI_KEY:=~multi_val:info:Info first',
+        r_multi_warn => 'MULTI_KEY:=~multi_val:warning:Warning second',
+    };
+    local $config->{misc_limits}->{job_settings_lifecycle_rules} = undef;
+    $t->app->schema->resultset('Jobs')->find(99963)->settings->create({key => 'MULTI_KEY', value => 'multi_val'});
+
+    $t->get_ok('/tests/99963/settings_ajax')->status_is(200)
+      ->text_is('.alert-warning span.badge' => 'Warning', 'alert badge uses worst matching level')
+      ->element_exists('span.bg-warning[title="Warning second"]', 'per-setting badge uses worst matching level')
+      ->element_exists_not('span.bg-info[title="Info first"]', 'lower-severity match is not shown per setting');
 };
 
 done_testing();
