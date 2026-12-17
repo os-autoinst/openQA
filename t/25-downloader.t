@@ -737,10 +737,12 @@ subtest 'Repository download sweeps staging and backup left by dead or reused wo
     ok !-e $stale_staging, 'Staging directory of a reused PID removed';
     ok !-e $stale_backup, 'Backup directory of a reused PID removed';
     ok !-e $dead_staging, 'Staging directory of a dead worker removed';
-    ok !-e $dead_backup, 'Backup directory of a dead worker removed';
+    ok -e $dead_backup, 'Backup of another repository with a missing target kept';
     ok -e $live_staging, 'Staging directory of a live worker kept';
     ok -e $live_backup, 'Backup directory of a live worker kept';
     ok -e $unparsed, 'Staging directory not matching the ownership pattern kept';
+    unlike $cache_log, qr{Unable to restore}, 'No restore attempted while the repository exists';
+    $dead_backup->remove_tree;
     $live_staging->remove_tree;
     $live_backup->remove_tree;
     $unparsed->remove_tree;
@@ -749,8 +751,19 @@ subtest 'Repository download sweeps staging and backup left by dead or reused wo
 
 subtest 'Repository download restores a backup left by a dead worker when the target is missing' => sub {
     my $repo_dir = $tempdir->child('repo', 'restorerepo');
+    my $older_backup = $tempdir->child('repo', '.old_restorerepo_999999998_1');
+    $older_backup->make_path->child('older')->spurt('older');
+    utime time - 100, time - 100, $older_backup->to_string;
     my $stale_backup = $tempdir->child('repo', '.old_restorerepo_999999999_1');
     $stale_backup->make_path->child('previous')->spurt('previous');
+    utime time - 50, time - 50, $stale_backup->to_string;
+    my $live_pid = getppid;
+    my $live_start_time = $downloader->_process_start_time($live_pid);
+    my $live_backup = $tempdir->child('repo', ".old_restorerepo_${live_pid}_${live_start_time}");
+    $live_backup->make_path->child('live')->spurt('live');
+    utime time, time, $live_backup->to_string;
+    my $other_backup = $tempdir->child('repo', '.old_crossrepo_999999999_1');
+    $other_backup->make_path->child('other')->spurt('other');
     my $from = 'http://example.com/repos/restorerepo/';
     my $downloader_mock = Test::MockModule->new('OpenQA::Downloader');
     $downloader_mock->redefine(which => sub ($cmd) { '/usr/bin/' . $cmd });
@@ -760,8 +773,13 @@ subtest 'Repository download restores a backup left by a dead worker when the ta
             return {status => 1, return_code => 0, exit_status => 0, stdout => '', stderr => ''};
         });
     is $downloader->download($from, $repo_dir, {is_repo => 1}), undef, 'Empty remote keeps the restored backup copy';
-    ok -e $repo_dir->child('previous'), 'Backup of a dead worker restored as the repository';
+    is $repo_dir->child('previous')->slurp, 'previous', 'Newest backup of a dead worker restored as the repository';
     ok !-e $stale_backup, 'Backup moved back into place is no longer left behind';
+    ok !-e $older_backup, 'Older backup of a dead worker swept after the restore';
+    ok -e $live_backup, 'Backup of a live worker not restored';
+    ok -e $other_backup, 'Backup of another repository with a missing target kept';
+    $live_backup->remove_tree;
+    $other_backup->remove_tree;
     $cache_log = '';
 };
 

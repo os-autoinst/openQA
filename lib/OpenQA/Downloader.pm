@@ -75,22 +75,38 @@ sub _process_start_time ($self, $pid) {
     return (split ' ', substr $content, (rindex $content, ')') + 1)[19];
 }
 
+sub _is_live_owner ($self, $pid, $start_time) {
+    return ($self->_process_start_time($pid) // '') eq $start_time;
+}
+
 sub _sweep_dead_owner_dirs ($self, $dir, $pattern) {
     for my $stale ($dir->list({dir => 1, hidden => 1})->each) {
         next unless $stale->basename =~ $pattern;
-        next if ($self->_process_start_time($1) // '') eq $2;
+        next if $self->_is_live_owner($1, $2);
         $self->_remove_tree($stale);
     }
 }
 
 sub _restore_repo_backup ($self, $target_path, $target_dir, $name) {
     my $log = $self->log;
-    for my $stale_backup ($target_dir->list({dir => 1, hidden => 1})->each) {
-        next unless $stale_backup->basename =~ m/^\.old_\Q$name\E_(\d+)_(\d+)$/;
-        next if ($self->_process_start_time($1) // '') eq $2;
+    my @backups = sort { $b->stat->mtime <=> $a->stat->mtime }
+      grep { $_->basename =~ m/^\.old_\Q$name\E_(\d+)_(\d+)$/ } $target_dir->list({dir => 1, hidden => 1})->each;
+    for my $stale_backup (@backups) {
+        my ($pid, $start_time) = $stale_backup->basename =~ m/^\.old_\Q$name\E_(\d+)_(\d+)$/;
+        next if $self->_is_live_owner($pid, $start_time);
         try { $stale_backup->move_to($target_path) }
         catch ($e) { $log->warn("Unable to restore $target_path: $e") }    # uncoverable statement
         last if -e $target_path;
+    }
+}
+
+sub _sweep_stale_repo_backups ($self, $target_dir) {
+    for my $stale_old ($target_dir->list({dir => 1, hidden => 1})->each) {
+        next unless $stale_old->basename =~ m/^\.old_(.+)_(\d+)_(\d+)$/;
+        my ($stale_name, $pid, $start_time) = ($1, $2, $3);
+        next unless -e $target_dir->child($stale_name);
+        next if $self->_is_live_owner($pid, $start_time);
+        $self->_remove_tree($stale_old);
     }
 }
 
@@ -161,7 +177,8 @@ sub _download_repo ($self, $url, $target, $options) {
     # between the two swap renames leaves the previous repository only in its backup, so restore
     # that first, then reclaim the rest once their owner is gone or its PID was reused
     $self->_restore_repo_backup($target_path, $target_dir, $name) if !-e $target_path;
-    $self->_sweep_dead_owner_dirs($target_dir, qr/^\.(?:tmp|old)_.+_(\d+)_(\d+)$/);
+    $self->_sweep_dead_owner_dirs($target_dir, qr/^\.tmp_.+_(\d+)_(\d+)$/);
+    $self->_sweep_stale_repo_backups($target_dir);
     $self->_remove_tree($_) for grep { -e } $tmp_target, $backup;
     try { $tmp_target->make_path }
     catch ($e) { return (undef, "Unable to create temporary directory $tmp_target: $e") }    # uncoverable statement
