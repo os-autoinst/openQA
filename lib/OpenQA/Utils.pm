@@ -103,6 +103,8 @@ use constant MAX_DURATION_IN_SECONDS => 10_000_000_000;
 
 use constant MAX_FILE_NAME_LENGTH => 255;
 use constant CHUNK_FOLDER_SUFFIX => '.CHUNKS';
+use constant SCENARIO_DEFS_YAML_MAX_REDIRECTS => $ENV{OPENQA_SCENARIO_DEFINITIONS_YAML_MAX_REDIRECTS} // 2;
+use constant SCENARIO_DEFS_YAML_MAX_SIZE => $ENV{OPENQA_SCENARIO_DEFINITIONS_YAML_MAX_SIZE} // (512 * 1024);
 
 our @EXPORT =    ## no critic (Modules::ProhibitAutomaticExportation)
   qw(
@@ -164,6 +166,8 @@ our @EXPORT =    ## no critic (Modules::ProhibitAutomaticExportation)
   download_speed
   is_host_local
   format_tx_error
+  SCENARIO_DEFS_YAML_MAX_REDIRECTS
+  SCENARIO_DEFS_YAML_MAX_SIZE
   regex_match
   storage_below_threshold
   config_autocommit_enabled
