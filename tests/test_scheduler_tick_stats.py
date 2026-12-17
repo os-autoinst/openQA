@@ -99,9 +99,9 @@ def test_summarise_reports_duration_statistics_median_phase_times_and_totals() -
 
 
 def test_summarise_orders_unknown_phases_after_the_known_ones() -> None:
-    ticks = [_tick(1.0, phases={"gc": 0.5, "assign": 1.0})]
+    ticks = [_tick(1.0, phases={"gc": 0.5, "scan": 1.0})]
 
-    assert list(stats.summarise(ticks).phases) == ["assign", "gc"]
+    assert list(stats.summarise(ticks).phases) == ["scan", "gc"]
 
 
 def test_format_report_prints_duration_statistics_phase_split_and_slowest_ticks() -> None:
