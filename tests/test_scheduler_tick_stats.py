@@ -110,7 +110,7 @@ def test_format_report_prints_duration_statistics_phase_split_and_slowest_ticks(
         "Allocated jobs: 5\n"
         "Phases (median s, share of the median timed tick): load 0.40000 (16.0%), assign 1.25000 (50.0%)\n"
         "Slowest ticks (1):\n"
-        "  2026-12-14T19:35:08.445718Z 4.00000s, 4 jobs, queue unknown"
+        "  2026-12-14T19:35:08.445718Z 4.00000s, 4 jobs, queue unknown (load 0.70000s, assign 2.00000s)"
     )
 
 

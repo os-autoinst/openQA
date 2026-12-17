@@ -94,10 +94,12 @@ def _percentile(values: list[float], fraction: float) -> float:
     return ranked[math.ceil(fraction * len(ranked)) - 1]
 
 
+def _ordered_phase_names(names: set[str]) -> list[str]:
+    return [name for name in PHASE_ORDER if name in names] + sorted(names.difference(PHASE_ORDER))
+
+
 def _phase_names(ticks: list[Tick]) -> list[str]:
-    present = {name for tick in ticks for name in tick.phases}
-    ordered = [name for name in PHASE_ORDER if name in present]
-    return ordered + sorted(present.difference(PHASE_ORDER))
+    return _ordered_phase_names({name for tick in ticks for name in tick.phases})
 
 
 def summarise(ticks: list[Tick]) -> Summary:
@@ -128,7 +130,11 @@ def _share(phase: float, total: float) -> float:
 def _tick_line(tick: Tick) -> str:
     queue = f"queue {tick.queue}" if tick.queue is not None else "queue unknown"
     workers = f", {tick.workers} workers" if tick.workers is not None else ""
-    return f"  {tick.timestamp} {_seconds(tick.duration)}s, {tick.allocated} jobs, {queue}{workers}"
+    phases = ""
+    if tick.phases:
+        split = ", ".join(f"{name} {_seconds(tick.phases[name])}s" for name in _ordered_phase_names(set(tick.phases)))
+        phases = f" ({split})"
+    return f"  {tick.timestamp} {_seconds(tick.duration)}s, {tick.allocated} jobs, {queue}{workers}{phases}"
 
 
 def format_report(summary: Summary, ticks: list[Tick], top: int) -> str:
