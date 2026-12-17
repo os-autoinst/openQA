@@ -141,7 +141,8 @@ sub _link_dest_path ($self, $target_dir, $name, $link_dest) {
         next unless index($resolved, "$resolved_target_dir/") == 0;
         return $candidate;
     }
-    $self->log->warn(qq{Ignoring repository link destination "$link_dest" not below "$target_dir"}) if $link_dest;
+    $self->log->warn(qq{Ignoring repository link destination "$link_dest" not a usable directory below "$target_dir"})
+      if $link_dest;
     return undef;
 }
 

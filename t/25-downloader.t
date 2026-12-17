@@ -435,7 +435,7 @@ subtest 'Repository download with rsync link-dest deduplication' => sub {
       'rsync download succeeds with a symlinked link-dest escaping the asset directory';
     is_deeply [grep { m{^--link-dest=} } @$called_cmd], [],
       'symlinked link-dest escaping the asset directory is ignored';
-    like $cache_log, qr{Ignoring repository link destination "escaped-baseline" not below},
+    like $cache_log, qr{Ignoring repository link destination "escaped-baseline" not a usable directory below},
       'symlinked link-dest escaping the asset directory is logged';
     $cache_log = '';
 };
