@@ -1760,10 +1760,10 @@ matching files out of the download; a pattern containing a slash is matched as a
 `rsync` download hardlinks its files into an existing baseline repository of the same download when
 one exists (e.g. `fixed/<name>-CURRENT`); `REPO_1_LINK_DEST` (or `REPO_LINK_DEST`) names that
 baseline explicitly as a path resolved relative to `fixed` and then the `repo` asset directory;
-absolute paths, paths containing `..`, and paths that do not resolve to an existing directory
-below the `repo` asset directory are ignored with a warning. `REPO_1_TIMEOUT` (or `REPO_TIMEOUT`)
-sets the network timeout in seconds applied to `rsync` and `wget`; it defaults to the
-`download_repo_timeout` web UI option.
+absolute paths, paths containing a `..` component, and paths that do not resolve to an existing
+directory below the `repo` asset directory are ignored with a warning. `REPO_1_TIMEOUT` (or
+`REPO_TIMEOUT`) sets the network timeout in seconds applied to `rsync` and `wget`; it defaults to
+the `download_repo_timeout` web UI option.
 
 \_DECOMPRESS_URL
 Specify a compressed asset to be downloaded that will be uncompressed by openQA.
