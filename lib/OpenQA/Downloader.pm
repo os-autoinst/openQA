@@ -83,6 +83,17 @@ sub _sweep_dead_owner_dirs ($self, $dir, $pattern) {
     }
 }
 
+sub _restore_repo_backup ($self, $target_path, $target_dir, $name) {
+    my $log = $self->log;
+    for my $stale_backup ($target_dir->list({dir => 1, hidden => 1})->each) {
+        next unless $stale_backup->basename =~ m/^\.old_\Q$name\E_(\d+)_(\d+)$/;
+        next if ($self->_process_start_time($1) // '') eq $2;
+        try { $stale_backup->move_to($target_path) }
+        catch ($e) { $log->warn("Unable to restore $target_path: $e") }    # uncoverable statement
+        last if -e $target_path;
+    }
+}
+
 sub _repo_excludes ($self, $options) {
     my $exclude = $options->{exclude};
     return () unless $exclude;
@@ -142,8 +153,10 @@ sub _download_repo ($self, $url, $target, $options) {
     my $worker_start_time = $self->_process_start_time($$);
     my $tmp_target = path($target_dir, ".tmp_${name}_${$}_${worker_start_time}");
     my $backup = path($target_dir, ".old_${name}_${$}_${worker_start_time}");
-    # a worker killed mid-download leaves staging and backup directories behind; reclaim them once
-    # their owner is gone or its PID was reused, and discard this process's own leftovers
+    # a worker killed mid-download leaves staging and backup directories behind; a worker killed
+    # between the two swap renames leaves the previous repository only in its backup, so restore
+    # that first, then reclaim the rest once their owner is gone or its PID was reused
+    $self->_restore_repo_backup($target_path, $target_dir, $name) if !-e $target_path;
     $self->_sweep_dead_owner_dirs($target_dir, qr/^\.(?:tmp|old)_.+_(\d+)_(\d+)$/);
     $self->_remove_tree($_) for grep { -e } $tmp_target, $backup;
     try { $tmp_target->make_path }
