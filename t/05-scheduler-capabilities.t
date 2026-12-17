@@ -213,7 +213,8 @@ subtest 'tick statistics' => sub {
     $worker->update({t_seen => $t_seen});
     like $log, qr/Scheduler took [\d.]+s to perform operations and allocated \d+ jobs/,
       'existing prefix with tick duration and allocation count kept';
-    like $log, qr/\(online workers: 8, scheduled jobs: \d+,/, 'row counts exclude the worker that stopped reporting';
+    like $log, qr/\(online workers: 8, scheduled jobs: 1,/,
+      'row counts drop the stale worker and count the remaining scheduled job';
     like $log, qr/load: [\d.]+s, scan: [\d.]+s, allocate: [\d.]+s, reasons: [\d.]+s, assign: [\d.]+s\)/,
       'phase timings logged';
 };
