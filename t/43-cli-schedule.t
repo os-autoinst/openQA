@@ -91,6 +91,13 @@ subtest 'scheduling and monitoring zero-sized set of jobs' => sub {
     my $res;
     combined_like { $res = $schedule->run(@options, @scenarios, @settings1) } qr/count.*0/, 'response logged';
     is $res, 0, 'zero return-code';
+
+    combined_like { $res = $schedule->run(@options, '--require-jobs', @scenarios, @settings1) }
+    qr/Scheduled product \d+ scheduled no jobs/, 'missing jobs reported with --require-jobs';
+    is $res, 1, 'non-zero return-code for a zero-sized set of jobs with --require-jobs';
+
+    throws_ok { $schedule->run('--require-jobs') } qr/Usage: openqa-cli schedule/,
+      '--require-jobs without --monitor is a usage error';
 };
 
 subtest 'scheduling and monitoring set of two jobs' => sub {
@@ -206,6 +213,17 @@ subtest 'monitor scheduled product without jobs' => sub {
     combined_like { $res = $monitor->run(@basic_options, '--scheduled-product-id', 52) }
     qr/Scheduled product 52 scheduled no jobs/, 'message logged for scheduled product without jobs';
     is $res, 0, 'zero return-code if scheduled product scheduled no jobs';
+
+    combined_like { $res = $monitor->run(@basic_options, '--scheduled-product-id', 52, '--require-jobs') }
+    qr/Scheduled product 52 scheduled no jobs/, 'missing jobs reported with --require-jobs';
+    is $res, 1, 'non-zero return-code if scheduled product scheduled no jobs with --require-jobs';
+
+    combined_like { $res = $monitor->run(@basic_options, '--scheduled-product-id', 52, '--require-jobs', 999) }
+    qr/Scheduled product 52 scheduled no jobs/, '--require-jobs fails for an empty product despite explicit job IDs';
+    is $res, 1, 'non-zero return-code for an empty product with --require-jobs and explicit job IDs';
+
+    throws_ok { $monitor->run(@basic_options, '--require-jobs') } qr/Usage: openqa-cli monitor/,
+      '--require-jobs without --scheduled-product-id is a usage error';
 };
 
 subtest 'monitor scheduled product in addition to job IDs' => sub {
