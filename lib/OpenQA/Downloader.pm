@@ -87,8 +87,8 @@ sub _link_dest_path ($self, $target_dir, $name, $link_dest) {
     if ($link_dest) {
         # REPO_n_LINK_DEST is a job setting, so a path escaping the asset directory would let any
         # user who can schedule jobs hardlink arbitrary local files into the shared factory tree
-        return undef if $link_dest =~ m{(?:^|/)\.\.(?:/|$)};
-        @candidates = (path($target_dir, 'fixed', $link_dest), path($target_dir, $link_dest), path($link_dest));
+        return undef if $link_dest =~ m{\A/|(?:^|/)\.\.(?:/|\z)};
+        @candidates = (path($target_dir, 'fixed', $link_dest), path($target_dir, $link_dest));
     }
     else {
         my ($prefix) = $name =~ m/^(.*?)(?:-(?:Build|Snapshot)?\d.*)?$/;
@@ -96,8 +96,14 @@ sub _link_dest_path ($self, $target_dir, $name, $link_dest) {
         push @candidates, path($target_dir, 'fixed', "${prefix}-CURRENT"), path($target_dir, "${prefix}-CURRENT")
           if $prefix ne $name;
     }
-    my ($found) = grep { -d } @candidates;
-    return $found;
+    my $resolved_target_dir = path($target_dir)->realpath->to_string;
+    for my $candidate (@candidates) {
+        next unless -d $candidate;
+        my $resolved = $candidate->realpath->to_string;
+        next unless index($resolved, "$resolved_target_dir/") == 0;
+        return $candidate;
+    }
+    return undef;
 }
 
 sub _download_repo ($self, $url, $target, $options) {
