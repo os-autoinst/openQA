@@ -415,6 +415,14 @@ subtest 'Repository download with rsync link-dest deduplication' => sub {
       'link-dest escaping the asset directory is logged';
     $cache_log = '';
 
+    is $downloader->download($from, $repo_dir, {link_dest => 'fixed/../standard-CURRENT'}), undef,
+      'rsync download succeeds with a link-dest containing .. inside the asset directory';
+    is_deeply [grep { m{^--link-dest=} } @$called_cmd], [],
+      'link-dest containing .. inside the asset directory is ignored';
+    like $cache_log, qr{Ignoring repository link destination "fixed/\.\./standard-CURRENT" outside},
+      'link-dest containing .. inside the asset directory is logged';
+    $cache_log = '';
+
     my $relative_baseline = $tempdir->child('repo', 'custom-baseline')->make_path;
     is $downloader->download($from, $repo_dir, {link_dest => 'custom-baseline'}), undef,
       'rsync download succeeds with a link-dest below the asset directory';
@@ -751,12 +759,15 @@ subtest 'Repository download sweeps staging and backup left by dead or reused wo
 
 subtest 'Repository download restores a backup left by a dead worker when the target is missing' => sub {
     my $repo_dir = $tempdir->child('repo', 'restorerepo');
-    my $older_backup = $tempdir->child('repo', '.old_restorerepo_999999998_1');
-    $older_backup->make_path->child('older')->spurt('older');
-    utime time - 100, time - 100, $older_backup->to_string;
-    my $stale_backup = $tempdir->child('repo', '.old_restorerepo_999999999_1');
-    $stale_backup->make_path->child('previous')->spurt('previous');
-    utime time - 50, time - 50, $stale_backup->to_string;
+    my $low_pid_backup = $tempdir->child('repo', '.old_restorerepo_999999997_1');
+    $low_pid_backup->make_path->child('lower')->spurt('lower');
+    utime time - 150, time - 150, $low_pid_backup->to_string;
+    my $newest_backup = $tempdir->child('repo', '.old_restorerepo_999999998_1');
+    $newest_backup->make_path->child('previous')->spurt('previous');
+    utime time - 50, time - 50, $newest_backup->to_string;
+    my $high_pid_backup = $tempdir->child('repo', '.old_restorerepo_999999999_1');
+    $high_pid_backup->make_path->child('higher')->spurt('higher');
+    utime time - 100, time - 100, $high_pid_backup->to_string;
     my $live_pid = getppid;
     my $live_start_time = $downloader->_process_start_time($live_pid);
     my $live_backup = $tempdir->child('repo', ".old_restorerepo_${live_pid}_${live_start_time}");
@@ -774,8 +785,9 @@ subtest 'Repository download restores a backup left by a dead worker when the ta
         });
     is $downloader->download($from, $repo_dir, {is_repo => 1}), undef, 'Empty remote keeps the restored backup copy';
     is $repo_dir->child('previous')->slurp, 'previous', 'Newest backup of a dead worker restored as the repository';
-    ok !-e $stale_backup, 'Backup moved back into place is no longer left behind';
-    ok !-e $older_backup, 'Older backup of a dead worker swept after the restore';
+    ok !-e $newest_backup, 'Backup moved back into place is no longer left behind';
+    ok !-e $low_pid_backup, 'Older backup with the lowest PID swept after the restore';
+    ok !-e $high_pid_backup, 'Older backup with the highest PID swept after the restore';
     ok -e $live_backup, 'Backup of a live worker not restored';
     ok -e $other_backup, 'Backup of another repository with a missing target kept';
     $live_backup->remove_tree;
