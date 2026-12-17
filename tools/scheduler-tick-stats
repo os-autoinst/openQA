@@ -182,8 +182,13 @@ def _read_log(log: Path) -> Iterator[str]:
 
 def _read_lines(logs: list[Path]) -> Iterator[str]:
     if not logs:
-        return iter(sys.stdin)
-    return chain.from_iterable(_read_log(log) for log in logs)
+        try:
+            yield from sys.stdin
+        except UnicodeDecodeError:
+            typer.echo("Error: cannot decode STDIN as UTF-8", err=True)
+            raise typer.Exit(code=1) from None
+        return
+    yield from chain.from_iterable(_read_log(log) for log in logs)
 
 
 @app.command()

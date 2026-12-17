@@ -245,6 +245,13 @@ def test_format_report_shows_the_worker_count_of_a_slow_tick() -> None:
     assert "queue 1943, 1204 workers" in stats.format_report(stats.summarise([tick]), [tick], top=1)
 
 
+def test_cli_reports_a_stdin_it_cannot_decode() -> None:
+    result = runner.invoke(stats.app, [], input=b"\xff\xfe")
+
+    assert result.exit_code == 1
+    assert "Error: cannot decode STDIN as UTF-8" in result.output
+
+
 def test_cli_reads_a_compressed_rotated_log(tmp_path: Path) -> None:
     log = tmp_path / "openqa_scheduler-20261214.xz"
     log.write_bytes(lzma.compress(_tick_line("2026-12-14T19:35:08Z", "36.1772", 79).encode()))
