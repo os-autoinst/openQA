@@ -14,9 +14,9 @@ use OpenQA::Log qw(log_debug log_info log_warning);
 use OpenQA::Utils qw(random_string storage_below_threshold);
 use OpenQA::Constants qw(WEBSOCKET_API_VERSION WORKER_CLASS_LIMIT_REGEX);
 use OpenQA::Schema;
+use OpenQA::Stopwatch;
 use OpenQA::Scheduler::DynamicLimit;
 use OpenQA::Scheduler::WorkerSlotPicker;
-use Time::HiRes 'time';
 use List::Util qw(all any shuffle min sum);
 
 # How many jobs to allocate in one tick. Defaults to 80 ( set it to 0 for as much as possible)
@@ -279,32 +279,27 @@ sub _assign_jobs ($self, @args) {
 }
 
 sub schedule ($self) {
-    my $start_time = time;
-    my %phase_times;
+    my $stopwatch = OpenQA::Stopwatch->new;
     my $schema = OpenQA::Schema->singleton;
     my $online_workers = determine_online_workers($self->shuffle_workers);
     my $free_workers = determine_free_workers($online_workers);
     my $worker_count = $schema->resultset('Workers')->count;
     my $free_worker_count = @$free_workers;
-    $phase_times{load} = time - $start_time;
+    $stopwatch->lap('load');
 
-    my $scan_start_time = time;
     my $scheduled_jobs = $self->determine_scheduled_jobs;
-    $phase_times{scan} = time - $scan_start_time;
+    $stopwatch->lap('scan');
     log_debug("Scheduling: Free workers: $free_worker_count/$worker_count; Scheduled jobs: "
           . (scalar keys %$scheduled_jobs));
 
-    my $allocate_start_time = time;
     my ($allocated_workers, $allocated_jobs) = $self->_allocate_jobs($online_workers, $free_workers);
-    $phase_times{allocate} = time - $allocate_start_time;
+    $stopwatch->lap('allocate');
 
-    my $reasons_start_time = time;
     $self->_update_job_reasons_in_db($schema, $scheduled_jobs);
-    $phase_times{reasons} = time - $reasons_start_time;
+    $stopwatch->lap('reasons');
     my @successfully_allocated;
 
     # assign the allocated job-worker pairs
-    my $assign_start_time = time;
     for my $allocated (values %$allocated_jobs) {
         # find worker
         my $worker_id = $allocated->{worker};
@@ -416,15 +411,16 @@ sub schedule ($self) {
         }
     }
 
-    $phase_times{assign} = time - $assign_start_time;
-    my $elapsed_rounded = sprintf '%.5f', (time - $start_time);
+    $stopwatch->lap('assign');
+    my $phase_times = $stopwatch->laps;
+    my $elapsed_rounded = sprintf '%.5f', $stopwatch->total;
     log_debug "Scheduler took ${elapsed_rounded}s to perform operations and allocated "
       . scalar(@successfully_allocated)
       . ' jobs (online workers: '
       . scalar(@$online_workers)
       . ', scheduled jobs: '
       . scalar(keys %$scheduled_jobs) . ', '
-      . join(', ', map { "$_: " . sprintf('%.5f', $phase_times{$_}) . 's' } qw(load scan allocate reasons assign))
+      . join(', ', map { "$_: " . sprintf('%.5f', $phase_times->{$_}) . 's' } qw(load scan allocate reasons assign))
       . ')';
     log_debug 'Allocated: ' . pp($_) for @successfully_allocated;
     $self->emit('conclude');
