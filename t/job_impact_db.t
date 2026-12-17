@@ -236,6 +236,16 @@ subtest 'class factors follow the worker that executed the job' => sub {
     my $fallback_impact = $fallback_job->discard_changes->impact;
     is $fallback_impact->factors->{sources}->{slot_base_w}, 'ini_class:qemu_a',
       'the requested class list stands in while the worker advertises no class';
+
+    my $limit_worker = $workers->create({host => 'impact-limit-worker', instance => 1});
+    $limit_worker->set_property(WORKER_CLASS => 'qemu_b:limit=2');
+    my $limit_job = _create_job({WORKER_CLASS => 'qemu_b'}, 'worker_class_limit_suffix');
+    $limit_job->update({assigned_worker_id => $limit_worker->id, t_started => DateTime->now->subtract(seconds => 60)});
+    $limit_job->done(result => PASSED);
+
+    my $limit_impact = $limit_job->discard_changes->impact;
+    is $limit_impact->factors->{sources}->{slot_base_w}, 'ini_class:qemu_b',
+      'the worker class limit suffix is stripped before matching';
 };
 
 subtest 'impact row of a job finished inside a caller transaction is stored' => sub {

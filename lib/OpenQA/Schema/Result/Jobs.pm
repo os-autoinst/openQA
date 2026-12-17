@@ -5,7 +5,7 @@ package OpenQA::Schema::Result::Jobs;
 
 use Mojo::Base 'DBIx::Class::Core', -signatures;
 use Fcntl;
-use OpenQA::Constants qw(WORKER_COMMAND_ABORT WORKER_COMMAND_CANCEL);
+use OpenQA::Constants qw(WORKER_COMMAND_ABORT WORKER_COMMAND_CANCEL WORKER_CLASS_LIMIT_REGEX);
 use OpenQA::Log qw(log_trace log_debug log_info log_warning log_error redact_settings);
 use OpenQA::Utils (
     qw(create_git_clone_list parse_assets_from_settings locate_asset archive_marker_error remove_tree_collecting_errors),
@@ -2346,13 +2346,16 @@ sub _compute_result_and_reason ($self, $new_val, $result, $reason, $restart) {
 # the classes the job requested and the worker that executed it advertises, in the requested order
 sub _executing_worker_class ($self, $job_settings) {
     my $requested = $job_settings->{WORKER_CLASS} // '';
-    my $advertised = $self->assigned_worker ? $self->assigned_worker->get_property('WORKER_CLASS') : undef;
+    my $worker = $self->assigned_worker;
+    my $advertised = $worker ? $worker->get_property('WORKER_CLASS') : undef;
     return $requested if !defined $advertised || $advertised eq '';
 
     # a worker advertises every class it serves, so only the requested classes it actually covers count
-    my %advertised_classes = map { $_ => 1 } split /\s*,\s*/, $advertised;
-    my @covered = grep { $advertised_classes{$_} } split /\s*,\s*/, $requested;
-    return @covered ? join(',', @covered) : $advertised;
+    my @advertised_classes = map { s/${\WORKER_CLASS_LIMIT_REGEX}/$1/r } grep { length } split /\s*,\s*/, $advertised;
+    my %advertised = map { $_ => 1 } @advertised_classes;
+    my @covered = grep { $advertised{$_} } split /\s*,\s*/, $requested;
+    my @classes = @covered ? @covered : @advertised_classes;
+    return join ',', @classes;
 }
 
 sub compute_impact ($self) {
