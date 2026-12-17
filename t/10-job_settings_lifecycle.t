@@ -10,6 +10,7 @@ use FindBin;
 use lib "$FindBin::Bin/lib", "$FindBin::Bin/../external/os-autoinst-common/lib";
 
 use OpenQA::Schema::ResultSet::Jobs;
+use OpenQA::Jobs::Constants qw(DEFAULT_JOB_PRIORITY);
 use OpenQA::Test::Case;
 use OpenQA::Test::TimeLimit '18';
 use Test::Mojo;
@@ -180,6 +181,32 @@ subtest 'Jobs::_apply_prio_throttling' => sub {
 
     delete $config->{job_settings_lifecycle};
     delete $config->{misc_limits}->{job_settings_lifecycle_rules};
+};
+
+subtest 'create_from_settings applies lifecycle rules to column-backed settings' => sub {
+    my $config = $t->app->config;
+    local $config->{job_settings_lifecycle}
+      = {r_machine => 'MACHINE:=~ovmf-unsupported:warning:-7:Use the current image',};
+    local $config->{misc_limits}->{job_settings_lifecycle_rules} = undef;
+    local $config->{misc_limits}->{prio_throttling_data} = undef;
+    local $config->{misc_limits}->{throttle_failing_job_threshold} = 0;
+    local $config->{misc_limits}->{prio_group_data} = undef;
+
+    my $job = $t->app->schema->resultset('Jobs')->create_from_settings(
+        {
+            TEST => 'lifecycle_prio',
+            DISTRI => 'opensuse',
+            VERSION => '15.5',
+            FLAVOR => 'Server-DVD',
+            ARCH => 'x86_64',
+            MACHINE => 'ovmf-unsupported',
+            BUILD => '1',
+        });
+
+    is $job->priority, DEFAULT_JOB_PRIORITY - 7, 'main setting rule adjusts job priority';
+    like $job->settings->single({key => '_PRIORITY_EXPLANATION'})->value,
+      qr/MACHINE \[-7: value ovmf-unsupported\]/, 'priority explanation names the main setting rule';
+    is $job->settings->find({key => 'MACHINE'}), undef, 'column-backed setting is not duplicated as a job setting';
 };
 
 subtest 'lifecycle_matches' => sub {
