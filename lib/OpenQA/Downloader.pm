@@ -89,10 +89,15 @@ sub _sweep_dead_owner_dirs ($self, $dir, $pattern) {
 
 sub _restore_repo_backup ($self, $target_path, $target_dir, $name) {
     my $log = $self->log;
-    my @backups = sort { $b->stat->mtime <=> $a->stat->mtime }
-      grep { $_->basename =~ m/^\.old_\Q$name\E_(\d+)_(\d+)$/ } $target_dir->list({dir => 1, hidden => 1})->each;
-    for my $stale_backup (@backups) {
-        my ($pid, $start_time) = $stale_backup->basename =~ m/^\.old_\Q$name\E_(\d+)_(\d+)$/;
+    my @backups;
+    for my $entry ($target_dir->list({dir => 1, hidden => 1})->each) {
+        my ($pid, $start_time) = $entry->basename =~ m/^\.old_\Q$name\E_(\d+)_(\d+)$/;
+        next unless defined $pid;
+        push @backups, [$entry, $pid, $start_time];
+    }
+    @backups = sort { $b->[0]->stat->mtime <=> $a->[0]->stat->mtime } @backups;
+    for my $backup (@backups) {
+        my ($stale_backup, $pid, $start_time) = @$backup;
         next if $self->_is_live_owner($pid, $start_time);
         try { $stale_backup->move_to($target_path) }
         catch ($e) { $log->warn("Unable to restore $target_path: $e") }    # uncoverable statement
