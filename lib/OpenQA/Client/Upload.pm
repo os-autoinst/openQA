@@ -47,10 +47,19 @@ sub _upload_asset_fail ($self, $uri, $form) {
     return $self->client->start($self->_build_post("$uri/upload_state" => $form));
 }
 
-sub _upload_local ($self, $uri, $opts, $file_name, $deadline) {
+# The time budget limits how long a request keeps failing, e.g. during a web UI outage, so it starts with the first
+# failed attempt; otherwise an upload taking longer than the budget would give up on its first error without retrying
+sub _out_of_time ($max_time, $deadline) {
+    return 0 unless defined $max_time;
+    my $now = Time::HiRes::time();
+    $$deadline //= $now + $max_time;
+    return $now >= $$deadline;
+}
+
+sub _upload_local ($self, $uri, $opts, $file_name) {
     $self->emit('upload_local.prepare');
     my $retries = $opts->{retries} // 10;
-    my ($done, $tx);
+    my ($done, $tx, $deadline);
     while (1) {
         $retries-- if $retries > 0;
         $tx = $self->client->start(
@@ -63,7 +72,7 @@ sub _upload_local ($self, $uri, $opts, $file_name, $deadline) {
         $self->emit('upload_local.response', $tx, $retries);
         $done = !$tx->error;
         my $non_retryable = !$self->_is_retryable_error($tx);
-        last if $done || $non_retryable || $retries <= 0 || (defined $deadline && Time::HiRes::time() >= $deadline);
+        last if $done || $non_retryable || $retries <= 0 || _out_of_time($opts->{max_time}, \$deadline);
         $self->client->delay($tx, 5);
     }
     $self->emit('upload_local.error', $tx) unless $done;
@@ -79,10 +88,9 @@ sub asset ($self, $job_id, $opts) {
     $opts->{asset} //= 'public';
     my $file_name = $opts->{name} || path($opts->{file})->basename;
     my $max_time = $opts->{max_time};
-    my $deadline = defined $max_time ? Time::HiRes::time() + $max_time : undef;
 
     # Worker and WebUI are on the same host (much faster)
-    return $self->_upload_local($uri, $opts, $file_name, $deadline) if $opts->{local} && $self->is_local;
+    return $self->_upload_local($uri, $opts, $file_name) if $opts->{local} && $self->is_local;
 
     my $chunk_size = $opts->{chunk_size} // DEFAULT_UPLOAD_CHUNK_SIZE;
     my $parts = OpenQA::File->new(file => Mojo::File->new($opts->{file}))->split($chunk_size);
@@ -91,7 +99,7 @@ sub asset ($self, $job_id, $opts) {
     $self->once('upload_chunk.error',
         sub { $self->_upload_asset_fail($uri => {filename => $file_name, scope => $opts->{asset}}) });
 
-    # Each chunk of the file should get the full number of retry attempts
+    # Each chunk of the file should get the full number of retry attempts and the full time budget
     my $max_retries = $opts->{retries} // 10;
     my ($failed, $final_error);
     for my $part ($parts->each) {
@@ -100,7 +108,7 @@ sub asset ($self, $job_id, $opts) {
         $part->prepare();
 
         my $retries = $max_retries;
-        my ($done, $pause, $out_of_time, $non_retryable);
+        my ($done, $pause, $out_of_time, $non_retryable, $deadline);
         do {
             $retries-- if $retries > 0;
             my $tx;
@@ -124,7 +132,7 @@ sub asset ($self, $job_id, $opts) {
             }
 
             if (!$done) {
-                $out_of_time = defined $deadline && Time::HiRes::time() >= $deadline;
+                $out_of_time = _out_of_time($max_time, \$deadline);
                 $non_retryable = !$self->_is_retryable_error($tx);
                 $self->emit('upload_chunk.fail', $tx, $part, $max_retries - $retries, $max_retries);
                 $retries <= 0 || $out_of_time || $non_retryable ? ($final_error ||= $tx) : $self->client->delay($tx);
