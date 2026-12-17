@@ -120,8 +120,31 @@ subtest 'restart job from info panel in test results' => sub {
         $restart_parent->attribute_like('href', qr/skip_parents=1/, 'skip parents API URL correct');
         $driver->find_element('.restart-result-skip-ok-children')
           ->attribute_like('href', qr/skip_ok_result_children=1/, 'skip OK children API URL correct');
+        $driver->execute_script(
+            q{
+            sessionStorage.setItem('restartRequestCount', '0');
+            const recordRestartRequest = url => {
+                if (String(url).includes('/restart')) {
+                    sessionStorage.setItem('restartRequestCount',
+                        String(Number(sessionStorage.getItem('restartRequestCount')) + 1));
+                }
+            };
+            const originalFetch = window.fetch;
+            window.fetch = function (url, options) {
+                recordRestartRequest(url);
+                return originalFetch.call(this, url, options);
+            };
+            const originalOpen = XMLHttpRequest.prototype.open;
+            XMLHttpRequest.prototype.open = function (method, url) {
+                recordRestartRequest(url);
+                return originalOpen.apply(this, arguments);
+            };
+        }
+        );
         $driver->find_element('.restart-result-skip-children')->click;
         wait_until(sub { $driver->get_current_url =~ qr{/tests/99982} }, 'shows cloned job');
+        is $driver->execute_script("return sessionStorage.getItem('restartRequestCount')"), '1',
+          'advanced restart sends only one request';
         $jobs->find(99982)->delete;
     };
     subtest 'child job shows options for advanced restart' => sub {
@@ -240,6 +263,26 @@ subtest 'restart job from info panel in test results' => sub {
 subtest 'check single job restart in /tests page' => sub {
     is $driver->get('/tests'), 1, 'get /tests page';
     wait_for_ajax();
+    subtest 'restart failure detail shown' => sub {
+        $driver->execute_script(
+            q{
+            window.fetch = () => Promise.resolve(new Response(JSON.stringify({error: 'mock restart failure'}),
+                {status: 500, statusText: 'Internal Server Error'}));
+        }
+        );
+        my $td = $driver->find_element('#job_99926 td.test');
+        $driver->find_child_element($td, '.restart', 'css')->click();
+        wait_until(
+            sub {
+                $driver->find_element('#flash-messages-finished-jobs')->get_text()
+                  =~ m/Unable to restart job:.*mock restart failure/s;
+            },
+            'restart API error detail shown in flash'
+        );
+        is $td->get_text() =~ s/\s+\d+$//r, 'minimalx@32bit', 'job not marked as restarted after API error';
+        is $driver->get('/tests'), 1, 'reload test page after simulated restart failure';
+        wait_for_ajax();
+    };
     subtest 'unable to restart' => sub {
         my $td = $driver->find_element('#job_99936 td.test');
         is $td->get_text() =~ s/\s+\d+$//r, 'kde@64bit-uefi', '99936 is kde@64bit-uefi';
