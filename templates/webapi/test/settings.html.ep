@@ -1,3 +1,18 @@
+% if ($has_deprecated_settings) {
+  <div class="alert <%= (lifecycle_level_styles $deprecated_level)->{alert} %>" role="alert">
+    <strong>Settings with lifecycle notices:</strong>
+    <ul>
+      % for my $k (sort keys %$deprecated_settings) {
+        % my $match = $deprecated_settings->{$k};
+        <li>
+          <span class="badge <%= (lifecycle_level_styles $match->{level})->{badge} %>"><%= ucfirst $match->{level} %></span>
+          <strong><%= $k %></strong>: <%= $match->{explanation} %>
+        </li>
+      % }
+    </ul>
+  </div>
+% }
+
 <table class="infotbl table table-striped" id="settings_box">
     <thead>
         <tr><th colspan="2">Settings</th></tr>
@@ -7,7 +22,15 @@
         % for my $k (sort keys %$s) {
           % my $v = $s->{$k};
           <tr>
-            <td><%= $k %></td>
+            <td>
+              <%= $k %>
+              % if ($deprecated_settings && exists $deprecated_settings->{$k}) {
+                % my $match = $deprecated_settings->{$k};
+                <span class="badge <%= (lifecycle_level_styles $match->{level})->{badge} %>" data-bs-toggle="tooltip" title="<%= $match->{explanation} %>">
+                  <%= ucfirst $match->{level} %>
+                </span>
+              % }
+            </td>
             % if (link_key_exists $k) {
               <td><%= setting_link $v, $job->id %></td>
             % } else {
