@@ -781,7 +781,9 @@ failed. Pull request numbers are skipped if time runs out.
 
 The key `submissions_under_test` is filled from the file
 `tested_submissions.txt` uploaded by the test, and
-`diff_submissions_to_last_good` shows its difference to the last good job.
+`diff_submissions_to_last_good` shows its difference to the last good job. The
+listing is truncated after 200 lines or 64 KiB and then ends with a
+`(listing truncated)` line.
 
 The investigation tab sorts the lines of `diff_to_last_good` (job settings),
 `diff_packages_to_last_good`, `diff_sut_packages_to_last_good` and

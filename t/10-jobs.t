@@ -521,6 +521,20 @@ subtest 'carry over, including soft-fails' => sub {
         };
     };
 
+    subtest 'submissions listing is truncated' => sub {
+        path($job->result_dir(), 'tested_submissions.txt')->spew(join "\n", map { "submission $_" } 1 .. 250);
+        my $inv = $job->investigate;
+        my @lines = split /\n/, $inv->{submissions_under_test};
+        is scalar @lines, 201, 'listing truncated to 200 lines plus notice';
+        is $lines[0], 'submission 1', 'first line kept';
+        is $lines[199], 'submission 200', 'last kept line';
+        is $lines[-1], '(listing truncated)', 'truncation announced';
+        path($job->result_dir(), 'tested_submissions.txt')->spew('x' x 70_000);
+        $inv = $job->investigate;
+        is $inv->{submissions_under_test}, '(listing truncated)', 'oversized single line reported as truncated';
+        path('t/data/tested_submissions.txt')->copy_to(path($job->result_dir(), 'tested_submissions.txt'));
+    };
+
     subtest 'investigation without a result directory' => sub {
         my $job_without_result_dir = $jobs->find(99928);
         ok !$job_without_result_dir->result_dir, 'fixture job has no result directory';
@@ -1446,9 +1460,11 @@ subtest 'adding logs to result file list, including virtio console logs' => sub 
     my $job = $jobs->find(99937);
     $job->set_property(VIRTIO_CONSOLE_NUM => 2);
     path($job->result_dir, 'serial_terminal1.txt')->spew('foo');
+    path($job->result_dir, 'tested_submissions.txt')->spew("submission\n");
     my $files = $job->test_resultfile_list;
-    my @expected = qw(video.ogv autoinst-log.txt serial0.txt serial_terminal1.txt);
+    my @expected = qw(video.ogv autoinst-log.txt tested_submissions.txt serial0.txt serial_terminal1.txt);
     is_deeply $files, \@expected, 'list of existing result files returned' or always_explain $files;
+    path($job->result_dir, 'tested_submissions.txt')->remove;
 };
 
 subtest 'history isolation keys separate the scenario history' => sub {
