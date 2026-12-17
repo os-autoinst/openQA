@@ -524,8 +524,10 @@ function setupTestButtons() {
     if (restartLink) {
       event.preventDefault();
       fetchWithCSRF(restartLink.href, {method: 'POST'})
-        .then(response => response.json())
-        .then(responseJSON => {
+        .then(handleJSONResponseOrThrow)
+        .then(({response, json: responseJSON}) => {
+          if (!response.ok || responseJSON.error)
+            throw `Server returned ${response.status}: ${response.statusText}\n${responseJSON.error || ''}`;
           const flashTarget = document.getElementById('flash-messages-finished-jobs');
           if (typeof responseJSON !== 'object' || !Array.isArray(responseJSON.test_url)) {
             addFlash('danger', '<strong>Unable to restart job.</strong>', flashTarget);
@@ -565,7 +567,7 @@ function setupTestButtons() {
           console.error('Restart failed:', error);
           addFlash(
             'danger',
-            '<strong>Unable to restart job.</strong>',
+            `<strong>Unable to restart job:</strong> ${error}`,
             document.getElementById('flash-messages-finished-jobs')
           );
         });
@@ -595,6 +597,7 @@ function setupResultButtons() {
   document.querySelectorAll('.restart-result').forEach(el => {
     el.addEventListener('click', function (event) {
       event.preventDefault();
+      event.stopPropagation();
       restartJob(this.href, this.dataset.jobid);
     });
   });
