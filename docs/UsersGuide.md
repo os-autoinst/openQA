@@ -1577,6 +1577,10 @@ no jobs is reported and exits with zero; pass `--require-jobs` to fail instead.
 the jobs and exits non-zero when exceeded; `--timeout=0` polls once. HTTP
 requests themselves are not bounded, so a synchronous `isos post` can still
 outlast the timeout; use `async=1` to have scheduling covered by the timeout.
+`--json` prints one JSON object on stdout instead of the human-readable output:
+`scheduled_product_id` when scheduling or monitoring a scheduled product,
+`job_ids` once the jobs are known and, after monitoring, `results` mapping each
+job ID to its result.
 
 <a id="statistical_investigation"></a>
 

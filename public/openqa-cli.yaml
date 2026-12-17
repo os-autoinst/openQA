@@ -214,6 +214,7 @@ subcommands:
         follow|f          --Use the newest clone of each monitored job
       - &poll_intervall
         poll-interval|i=i --Specifies the poll interval used with --monitor
+      - json              --Print the product and job information as one JSON object on stdout
       - require-jobs      --Fail when the scheduled product creates no jobs (requires --monitor)
       - timeout=s         --Fail when polling for scheduling or jobs exceeds this duration (requires --monitor)
     parameters:
@@ -235,6 +236,7 @@ subcommands:
     options:
       - *poll_intervall
       - *follow
+      - json                     --Print the monitored jobs and their results as one JSON object on stdout
       - require-jobs             --Fail when the scheduled product creates no jobs (requires --scheduled-product-id)
       - scheduled-product-id|S=i --Monitor jobs scheduled under this scheduled product ID
       - timeout=s                --Fail when polling for scheduling or jobs exceeds this duration (e.g. 30m, 1h)
