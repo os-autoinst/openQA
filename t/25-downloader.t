@@ -783,14 +783,18 @@ subtest 'Repository download restores a backup left by a dead worker when the ta
         run_cmd_with_log_return_error => sub ($cmd, %args) {
             return {status => 1, return_code => 0, exit_status => 0, stdout => '', stderr => ''};
         });
+    like $downloader->download($from, $repo_dir, {is_repo => 1}), qr/produced an empty result/,
+      'Live backup blocks restoring an older dead backup';
+    ok !-e $repo_dir->child('previous'), 'No backup restored while a live worker holds one';
+    ok -e $newest_backup, 'Dead backup kept while a live worker holds one';
+    $cache_log = '';
+    $live_backup->remove_tree;
     is $downloader->download($from, $repo_dir, {is_repo => 1}), undef, 'Empty remote keeps the restored backup copy';
     is $repo_dir->child('previous')->slurp, 'previous', 'Newest backup of a dead worker restored as the repository';
     ok !-e $newest_backup, 'Backup moved back into place is no longer left behind';
     ok !-e $low_pid_backup, 'Older backup with the lowest PID swept after the restore';
     ok !-e $high_pid_backup, 'Older backup with the highest PID swept after the restore';
-    ok -e $live_backup, 'Backup of a live worker not restored';
     ok -e $other_backup, 'Backup of another repository with a missing target kept';
-    $live_backup->remove_tree;
     $other_backup->remove_tree;
     $cache_log = '';
 };

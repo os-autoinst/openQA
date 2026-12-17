@@ -96,9 +96,11 @@ sub _restore_repo_backup ($self, $target_path, $target_dir, $name) {
         push @backups, [$entry, $pid, $start_time];
     }
     @backups = sort { $b->[0]->stat->mtime <=> $a->[0]->stat->mtime } @backups;
+    # a live backup means a concurrent worker is between its two swap renames;
+    # restoring an older copy would make that worker's rename fail
+    return if grep { $self->_is_live_owner($_->[1], $_->[2]) } @backups;
     for my $backup (@backups) {
-        my ($stale_backup, $pid, $start_time) = @$backup;
-        next if $self->_is_live_owner($pid, $start_time);
+        my $stale_backup = $backup->[0];
         try { $stale_backup->move_to($target_path) }
         catch ($e) { $log->warn("Unable to restore $target_path: $e") }    # uncoverable statement
         last if -e $target_path;
