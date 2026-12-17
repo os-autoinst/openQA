@@ -419,7 +419,8 @@ subtest 'Repository download with rsync link-dest deduplication' => sub {
       'rsync download succeeds with a link-dest containing .. inside the asset directory';
     is_deeply [grep { m{^--link-dest=} } @$called_cmd], [],
       'link-dest containing .. inside the asset directory is ignored';
-    like $cache_log, qr{Ignoring repository link destination "fixed/\.\./standard-CURRENT" outside},
+    like $cache_log,
+      qr{Ignoring repository link destination "fixed/\.\./standard-CURRENT" outside "[^"]+" or containing "\.\."},
       'link-dest containing .. inside the asset directory is logged';
     $cache_log = '';
 
