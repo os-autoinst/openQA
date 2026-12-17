@@ -77,6 +77,14 @@ def test_parse_ticks_reads_the_phase_timings_of_the_extended_line() -> None:
     assert tick.workers == 1204
 
 
+def test_parse_ticks_ignores_a_longer_phase_name_ending_in_a_known_phase() -> None:
+    tail = " (load: 0.1s, download: 9.0s, pre-load: 8.0s)"
+
+    tick = stats.parse_ticks([_tick_line("2026-12-14T19:35:08Z", "1.0", 1, tail)])[0]
+
+    assert tick.phases == {"load": 0.1}
+
+
 def test_summarise_reports_duration_statistics_median_phase_times_and_totals() -> None:
     ticks = [
         _tick(1.0, allocated=1, phases={"load": 0.1, "assign": 0.5}),

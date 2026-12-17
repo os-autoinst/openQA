@@ -27,7 +27,7 @@ tick_pattern = re.compile(
 queue_pattern = re.compile(r"Scheduling: Free workers: \d+/\d+; Scheduled jobs: (?P<queue>\d+)")
 tick_queue_pattern = re.compile(r"scheduled jobs: (?P<queue>\d+)")
 workers_pattern = re.compile(r"online workers: (?P<workers>\d+)")
-phase_pattern = re.compile(r"(?P<phase>load|scan|allocate|reasons|assign): (?P<duration>\d+(?:\.\d+)?)s")
+phase_pattern = re.compile(r"(?<![\w-])(?P<phase>load|scan|allocate|reasons|assign): (?P<duration>\d+(?:\.\d+)?)s")
 PHASE_ORDER = ("load", "scan", "allocate", "reasons", "assign")
 P95 = 0.95
 
