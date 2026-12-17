@@ -411,6 +411,9 @@ subtest 'Repository download with rsync link-dest deduplication' => sub {
     is $downloader->download($from, $repo_dir, {link_dest => '../../etc'}), undef,
       'rsync download succeeds with a link-dest escaping the asset directory';
     is_deeply [grep { m{^--link-dest=} } @$called_cmd], [], 'link-dest escaping the asset directory is ignored';
+    like $cache_log, qr{Ignoring repository link destination "\.\./\.\./etc" outside},
+      'link-dest escaping the asset directory is logged';
+    $cache_log = '';
 
     my $relative_baseline = $tempdir->child('repo', 'custom-baseline')->make_path;
     is $downloader->download($from, $repo_dir, {link_dest => 'custom-baseline'}), undef,
@@ -422,6 +425,9 @@ subtest 'Repository download with rsync link-dest deduplication' => sub {
     is $downloader->download($from, $repo_dir, {link_dest => $outside_baseline}), undef,
       'rsync download succeeds with an absolute link-dest';
     is_deeply [grep { m{^--link-dest=} } @$called_cmd], [], 'absolute link-dest is ignored';
+    like $cache_log, qr{Ignoring repository link destination "\Q$outside_baseline\E" outside},
+      'absolute link-dest is logged';
+    $cache_log = '';
 
     my $symlinked_baseline = $tempdir->child('repo', 'fixed', 'escaped-baseline');
     symlink $outside_baseline, $symlinked_baseline or die "Unable to create symlink: $!";
@@ -429,6 +435,8 @@ subtest 'Repository download with rsync link-dest deduplication' => sub {
       'rsync download succeeds with a symlinked link-dest escaping the asset directory';
     is_deeply [grep { m{^--link-dest=} } @$called_cmd], [],
       'symlinked link-dest escaping the asset directory is ignored';
+    like $cache_log, qr{Ignoring repository link destination "escaped-baseline" not below},
+      'symlinked link-dest escaping the asset directory is logged';
     $cache_log = '';
 };
 
