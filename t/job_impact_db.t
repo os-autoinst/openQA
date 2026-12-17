@@ -153,6 +153,16 @@ subtest 'incomplete jobs with t_started record impact' => sub {
     }
 };
 
+subtest 'cancelling a running job records impact' => sub {
+    my $job = _create_job({}, 'cancelled_impact');
+    $job->update({t_started => DateTime->now->subtract(seconds => 60)});
+    $job->cancel(USER_CANCELLED, 'test cancel');
+
+    my $impact = $job->discard_changes->impact;
+    ok $impact, 'impact record created when a running job is cancelled';
+    ok $impact->seconds >= 59, 'cancelled run duration recorded';
+};
+
 subtest 'recomputing impact updates existing record' => sub {
     my $job = _create_job({}, 'recompute_impact_update');
     $job->update({t_started => DateTime->now->subtract(seconds => 50)});

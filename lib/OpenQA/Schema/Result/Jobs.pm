@@ -2264,20 +2264,7 @@ sub done ($self, %args) {
     $self->update(\%new_val);
     $self->unblock;
 
-    my $schema = $self->result_source->schema;
-    my $in_txn = $schema->storage->transaction_depth;
-    # a savepoint keeps a rejected impact row from aborting a transaction the caller started
-    try {
-        $schema->svp_begin('job_impact') if $in_txn;
-        $self->compute_impact;
-        $schema->svp_release('job_impact') if $in_txn;
-    }
-    catch ($e) {
-        # a failing rollback would die here and lose the job state this hook must not affect
-        my $rollback_ok = !$in_txn || eval { $schema->svp_rollback('job_impact'); 1 };
-        my $rollback_note = $rollback_ok ? '' : ' (savepoint rollback failed)';
-        log_warning 'Failed to compute job impact for job ' . $self->id . ": $e$rollback_note";
-    }
+    $self->_store_impact;
 
     my %finalize_opts = (lax => 1);
     $finalize_opts{parents} = [$self->enqueue_restart] if $restart || ($self->is_ok_to_retry && $self->handle_retry);
@@ -2297,6 +2284,23 @@ sub done ($self, %args) {
     $self->enqueue_finalize_job_results([$carried_over, $state], \%finalize_opts);
 
     return $new_val{result} // $self->result;
+}
+
+sub _store_impact ($self) {
+    my $schema = $self->result_source->schema;
+    my $in_txn = $schema->storage->transaction_depth;
+    # a savepoint keeps a rejected impact row from aborting a transaction the caller started
+    try {
+        $schema->svp_begin('job_impact') if $in_txn;
+        $self->compute_impact;
+        $schema->svp_release('job_impact') if $in_txn;
+    }
+    catch ($e) {
+        # a failing rollback would die here and lose the job state this hook must not affect
+        my $rollback_ok = !$in_txn || eval { $schema->svp_rollback('job_impact'); 1 };
+        my $rollback_note = $rollback_ok ? '' : ' (savepoint rollback failed)';
+        log_warning 'Failed to compute job impact for job ' . $self->id . ": $e$rollback_note";
+    }
 }
 
 sub _compute_result_and_reason ($self, $new_val, $result, $reason, $restart) {
@@ -2410,6 +2414,7 @@ sub cancel ($self, $result, $reason = undef) {
     $data{reason} = $reason if defined $reason;
     $self->release_networks;
     $self->update(\%data);
+    $self->_store_impact;
     $self->enqueue_finalize_job_results;
     my $count = 1;
     if (my $worker = $self->assigned_worker) {
