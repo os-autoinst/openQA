@@ -136,6 +136,7 @@ main_requires:
   perl(File::Copy::Recursive):
   perl(File::Path):
   perl(File::Spec):
+  perl(File::Which):
   perl(FindBin):
   perl(Getopt::Long::Descriptive):
   perl(IO::Handle):
