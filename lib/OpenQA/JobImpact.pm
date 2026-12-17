@@ -113,7 +113,9 @@ sub power_w ($resources = {}, $factors = {}) {
     $resources //= {};
     $factors //= {};
 
-    if (defined $factors->{slot_power_w} && looks_like_number($factors->{slot_power_w}) && $factors->{slot_power_w} > 0)
+    if (   defined $factors->{slot_power_w}
+        && looks_like_number($factors->{slot_power_w})
+        && $factors->{slot_power_w} >= 0)
     {
         return $factors->{slot_power_w} + 0;
     }

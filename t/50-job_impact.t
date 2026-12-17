@@ -211,6 +211,12 @@ subtest 'power wattage calculation' => sub {
             exp_power => 150,
         },
         {
+            desc => 'zero slot_power_w uses the configured fixed power',
+            resources => {vcpus => 8, ram_gb => 32},
+            factors => {slot_power_w => 0, slot_base_w => 20, cpu_w => 10, mem_w => 0.392},
+            exp_power => 0,
+        },
+        {
             desc => 'empty slot_power_w falls back to component model',
             resources => {vcpus => 2, ram_gb => 2},
             factors => {slot_power_w => '', slot_base_w => 20, cpu_w => 10, mem_w => 0.392},
