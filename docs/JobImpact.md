@@ -6,8 +6,8 @@ openQA provides an estimated impact assessment for job executions, covering
 energy consumption (kWh), carbon footprint (g CO₂e), and financial cost (€).
 The primary goal is **FinOps-style showback**: recording the resource utilization
 and environmental cost of each execution to encourage mindful test reruns and
-early investigations instead of blind retriggering. This branch only stores the
-estimate; no view displays it yet.
+early investigations instead of blind retriggering. Only the estimate is
+stored; no view displays it yet.
 
 ## Terminology and Standards
 
@@ -78,6 +78,7 @@ commodity server hardware:
 | `embodied_g_per_slot_hour`    | `1.0`   | Amortized embodied manufacturing emissions (g CO₂e/slot-h) |
 | `default_vcpus`               | `1`     | Fallback vCPUs if `QEMUCPUS` is unset                      |
 | `default_ram_mb`              | `1024`  | Fallback RAM in MiB if `QEMURAM` is unset                  |
+| `model_version`               | `1`     | Calculation model version stored with each record          |
 | `allow_job_setting_overrides` | `0`     | Disallows per-job manipulation of cost factors             |
 
 ## Factor Resolution Precedence
@@ -147,8 +148,8 @@ For higher accuracy:
 
 ## Snapshot Semantics and No Backfill
 
-- **Immutable Snapshots**: When a job finishes, its calculated impact and the
-  resolved factor snapshot are stored immutably. Modifying configuration factors
-  later does not retroactively change existing records.
+- **Factor Snapshots**: When a job finishes, its calculated impact and the
+  resolved factor snapshot are stored with the record. Modifying configuration
+  factors later does not retroactively change existing records.
 - **No Backfill**: Past jobs finished before enabling or upgrading the feature
   are not retroactively populated.
