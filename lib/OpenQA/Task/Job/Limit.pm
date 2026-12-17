@@ -48,6 +48,14 @@ sub _acquire_process_guard ($app) {
     return (undef, $waited);
 }
 
+sub _wait_for_process_guard ($job, $app) {
+    my ($guard, $waited) = _acquire_process_guard($app);
+    $job->note(archiving_wait_seconds => $waited) if $waited;
+    return $guard if $guard;
+    log_warning "Gave up after $waited seconds waiting for running archiving jobs";
+    return undef;
+}
+
 sub _limit ($job, $args = undef) {
     my $ensure_task_retry_on_termination_signal_guard = OpenQA::Task::SignalGuard->new($job);
     my $dry_run = $args->{dry_run};
@@ -104,12 +112,8 @@ sub _limit ($job, $args = undef) {
     # note: Waiting in this run keeps the cleanup lock held, so an archiving job that starts in between takes a slot,
     #       sees the cleanup lock and releases the slot again. A retry released the cleanup lock for the whole delay, so
     #       those jobs kept archiving and every freed slot was taken before the retry saw the process lock free.
-    my ($process_job_results_guard, $archiving_wait) = _acquire_process_guard($app);
-    $job->note(archiving_wait_seconds => $archiving_wait) if $archiving_wait;
-    unless ($process_job_results_guard) {
-        log_warning "Gave up after $archiving_wait seconds waiting for running archiving jobs";
-        return $job->retry({delay => ONE_MINUTE});
-    }
+    my $process_job_results_guard = _wait_for_process_guard($job, $app);
+    return $job->retry({delay => ONE_MINUTE}) unless $process_job_results_guard;
 
     # note: Upfront archiving moves results into the archive dir and removes them from the results dir, so a dry run
     #       must not run it
