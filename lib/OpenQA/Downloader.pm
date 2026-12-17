@@ -93,9 +93,10 @@ sub _restore_repo_backup ($self, $target_path, $target_dir, $name) {
     for my $entry ($target_dir->list({dir => 1, hidden => 1})->each) {
         my ($pid, $start_time) = $entry->basename =~ m/^\.old_\Q$name\E_(\d+)_(\d+)$/;
         next unless defined $pid;
-        push @backups, [$entry, $pid, $start_time];
+        my $stat = $entry->stat or next;
+        push @backups, [$entry, $pid, $start_time, $stat->mtime];
     }
-    @backups = sort { $b->[0]->stat->mtime <=> $a->[0]->stat->mtime } @backups;
+    @backups = sort { $b->[3] <=> $a->[3] } @backups;
     # a live backup means a concurrent worker is between its two swap renames;
     # restoring an older copy would make that worker's rename fail
     return if grep { $_->[1] != $$ && $self->_is_live_owner($_->[1], $_->[2]) } @backups;
