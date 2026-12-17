@@ -49,6 +49,12 @@ def parse_ticks(lines: Iterable[str]) -> list[Tick]:
 
     A tick and the "Scheduling: ... Scheduled jobs: N" line it pairs with can sit in
     different files of a rotated log, so the lines of all files are read as one stream.
+
+    Example:
+      [19:35:00Z] Scheduling: Free workers: 8/9; Scheduled jobs: 1
+      [19:35:08Z] Scheduler took 1.5s to perform operations and allocated 0 jobs (load: 0.1s)
+      -> [Tick(timestamp="19:35:08Z", duration=1.5, allocated=0, queue=1, workers=None, phases={"load": 0.1})]
+
     """
     ticks = []
     queue: int | None = None
