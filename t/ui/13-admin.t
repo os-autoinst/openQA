@@ -680,6 +680,16 @@ subtest 'edit job templates' => sub() {
         ok $driver->find_element_by_id('editor-form-buttons')->is_displayed(), 'action buttons shown again';
         ok $driver->find_element_by_id('editor-form')->child('.progress-indication')->is_hidden(), 'spinner hidden';
     };
+
+    subtest 'non-admin users can open the job template editor' => sub {
+        $driver->get('/login?user=nobody');
+        $driver->get('/admin/job_templates/1001');
+        wait_for_ajax;
+        ok $driver->find_element_by_id('editor-form')->is_displayed(), 'editor form is shown';
+        is scalar @{$driver->find_elements('expand-template', 'id')}, 0, 'expand button is not shown';
+        ok javascript_console_has_no_warnings_or_errors, 'no JavaScript problems';
+        $driver->get('/login');
+    };
 };
 
 sub get_cell_contents ($row) {

@@ -9,9 +9,11 @@
 % content_for 'ready_function' => begin
     user_is_admin = <%= is_admin_js %>;
     setupTemplateEditor();
+% if (is_admin) {
     document.getElementById('expand-template').onclick = function () { submitTemplateEditor('expand'); };
     document.getElementById('preview-template').onclick = function () { submitTemplateEditor('preview'); };
     document.getElementById('save-template').onclick = function () { submitTemplateEditor('save'); };
+% }
 % end
 
         <form action="<%= url_for('admin_groups') %>" class="corner-buttons">
