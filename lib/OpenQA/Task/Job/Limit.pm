@@ -48,6 +48,20 @@ sub _acquire_process_guard ($app) {
     return (undef, $waited);
 }
 
+sub _storage_usage_below_threshold ($job, $dry_run) {
+    return undef
+      unless my $msg = is_storage_usage_below_percentage(
+        job => $job,
+        setting => 'result_cleanup_max_free_percentage',
+        dir => resultdir,
+      );
+    if ($dry_run) {
+        log_debug "Ignoring storage usage threshold during dry run: $msg";
+        return undef;
+    }
+    return $msg;
+}
+
 sub _limit ($job, $args = undef) {
     my $ensure_task_retry_on_termination_signal_guard = OpenQA::Task::SignalGuard->new($job);
     my $dry_run = $args->{dry_run};
@@ -85,20 +99,9 @@ sub _limit ($job, $args = undef) {
 
     # note: A dry run has to process all job groups to report what would be cleaned up, hence the skip threshold is
     #       only logged and not acted upon
-    if (
-        my $msg = is_storage_usage_below_percentage(
-            job => $job,
-            setting => 'result_cleanup_max_free_percentage',
-            dir => resultdir
-        ))
-    {
-        if ($dry_run) {
-            log_debug "Ignoring storage usage threshold during dry run: $msg";
-        }
-        else {
-            log_info $msg;
-            return $job->finish($msg);
-        }
+    if (my $msg = _storage_usage_below_threshold($job, $dry_run)) {
+        log_info $msg;
+        return $job->finish($msg);
     }
 
     # note: Waiting in this run keeps the cleanup lock held, so an archiving job that starts in between takes a slot,
@@ -187,22 +190,10 @@ sub _limit ($job, $args = undef) {
     my $gru = $app->gru;
     my %options = (priority => -20, ttl => 2 * ONE_DAY);
     for my $group (@all_groups) {
-        if (
-            my $msg = is_storage_usage_below_percentage(
-                job => $job,
-                setting => 'result_cleanup_max_free_percentage',
-                dir => resultdir
-            ))
-        {
-            if ($dry_run) {
-                log_debug "Ignoring storage usage threshold during dry run: $msg";
-            }
-            else {
-                log_info
-                  "Early abort during job groups loop (halted before processing group '@{[$group->name]}'): $msg";
-                $job->note(early_abort_results => $msg);
-                last;
-            }
+        if (my $msg = _storage_usage_below_threshold($job, $dry_run)) {
+            log_info "Early abort during job groups loop (halted before processing group '@{[$group->name]}'): $msg";
+            $job->note(early_abort_results => $msg);
+            last;
         }
         my @preserved_important_jobs;
         my $stats = $group->limit_results_and_logs(\@preserved_important_jobs, $dry_run);
