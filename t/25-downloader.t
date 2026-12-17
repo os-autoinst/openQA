@@ -411,16 +411,16 @@ subtest 'Repository download with rsync link-dest deduplication' => sub {
     is $downloader->download($from, $repo_dir, {link_dest => '../../etc'}), undef,
       'rsync download succeeds with a link-dest escaping the asset directory';
     is_deeply [grep { m{^--link-dest=} } @$called_cmd], [], 'link-dest escaping the asset directory is ignored';
-    like $cache_log, qr{Ignoring repository link destination "\.\./\.\./etc" outside},
+    like $cache_log, qr{Ignoring repository link destination "\.\./\.\./etc" absolute or containing "\.\."},
       'link-dest escaping the asset directory is logged';
     $cache_log = '';
 
-    is $downloader->download($from, $repo_dir, {link_dest => 'fixed/../standard-CURRENT'}), undef,
+    is $downloader->download($from, $repo_dir, {link_dest => '../fixed/standard-CURRENT'}), undef,
       'rsync download succeeds with a link-dest containing .. inside the asset directory';
     is_deeply [grep { m{^--link-dest=} } @$called_cmd], [],
       'link-dest containing .. inside the asset directory is ignored';
     like $cache_log,
-      qr{Ignoring repository link destination "fixed/\.\./standard-CURRENT" outside "[^"]+" or containing "\.\."},
+      qr{Ignoring repository link destination "\.\./fixed/standard-CURRENT" absolute or containing "\.\."},
       'link-dest containing .. inside the asset directory is logged';
     $cache_log = '';
 
@@ -434,7 +434,8 @@ subtest 'Repository download with rsync link-dest deduplication' => sub {
     is $downloader->download($from, $repo_dir, {link_dest => $outside_baseline}), undef,
       'rsync download succeeds with an absolute link-dest';
     is_deeply [grep { m{^--link-dest=} } @$called_cmd], [], 'absolute link-dest is ignored';
-    like $cache_log, qr{Ignoring repository link destination "\Q$outside_baseline\E" outside},
+    like $cache_log,
+      qr{Ignoring repository link destination "\Q$outside_baseline\E" absolute or containing "\.\."},
       'absolute link-dest is logged';
     $cache_log = '';
 

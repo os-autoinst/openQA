@@ -130,8 +130,7 @@ sub _link_dest_path ($self, $target_dir, $name, $link_dest) {
         # REPO_n_LINK_DEST is a job setting, so a path escaping the asset directory would let any
         # user who can schedule jobs hardlink arbitrary local files into the shared factory tree
         if ($link_dest =~ m{\A/|(?:^|/)\.\.(?:/|\z)}) {
-            $self->log->warn(
-                qq{Ignoring repository link destination "$link_dest" outside "$target_dir" or containing ".."});
+            $self->log->warn(qq{Ignoring repository link destination "$link_dest" absolute or containing ".."});
             return undef;
         }
         @candidates = (path($target_dir, 'fixed', $link_dest), path($target_dir, $link_dest));
