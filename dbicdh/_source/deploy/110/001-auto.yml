@@ -1740,7 +1740,7 @@ schema:
           size:
             - 0
         t_created:
-          data_type: timestamp with time zone
+          data_type: timestamp
           default_value: ~
           is_nullable: 0
           is_primary_key: 0

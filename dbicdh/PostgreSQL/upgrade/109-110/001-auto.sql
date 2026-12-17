@@ -18,7 +18,7 @@ CREATE TABLE job_impacts (
   currency text NOT NULL,
   model_version integer NOT NULL,
   factors jsonb NOT NULL,
-  t_created timestamp with time zone NOT NULL,
+  t_created timestamp NOT NULL,
   PRIMARY KEY (job_id)
 );
 

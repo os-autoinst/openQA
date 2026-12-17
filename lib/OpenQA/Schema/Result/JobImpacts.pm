@@ -6,7 +6,7 @@ package OpenQA::Schema::Result::JobImpacts;
 use Mojo::Base 'DBIx::Class::Core', -signatures;
 
 use Mojo::JSON qw(decode_json encode_json);
-use DateTime;
+use DBIx::Class::Timestamps 'now';
 
 __PACKAGE__->table('job_impacts');
 __PACKAGE__->load_components(qw(InflateColumn::DateTime DynamicDefault));
@@ -65,8 +65,7 @@ __PACKAGE__->add_columns(
         is_nullable => 0,
     },
     t_created => {
-        data_type => 'timestamp with time zone',
-        set_on_create => 1,
+        data_type => 'timestamp',
         dynamic_default_on_create => 'now',
         is_nullable => 0,
     },
@@ -83,9 +82,5 @@ __PACKAGE__->inflate_column(
         deflate => sub { encode_json(shift) },
     },
 );
-
-sub now ($self = undef) {
-    DateTime->now(time_zone => 'UTC');
-}
 
 1;

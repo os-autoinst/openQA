@@ -1,6 +1,6 @@
 --
 -- Created by SQL::Translator::Producer::PostgreSQL
--- Created on Fri Dec 11 15:33:41 2026
+-- Created on Thu Dec 17 11:20:33 2026
 --
 ;
 --
@@ -600,7 +600,7 @@ CREATE TABLE job_impacts (
   currency text NOT NULL,
   model_version integer NOT NULL,
   factors jsonb NOT NULL,
-  t_created timestamp with time zone NOT NULL,
+  t_created timestamp NOT NULL,
   PRIMARY KEY (job_id)
 );
 
