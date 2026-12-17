@@ -448,6 +448,21 @@ subtest 'Repository download with rsync link-dest deduplication' => sub {
     like $cache_log, qr{Ignoring repository link destination "escaped-baseline" not a usable directory below},
       'symlinked link-dest escaping the asset directory is logged';
     $cache_log = '';
+
+    is $downloader->download($from, $repo_dir, {link_dest => 'missing-baseline'}), undef,
+      'rsync download succeeds with a missing link-dest';
+    is_deeply [grep { m{^--link-dest=} } @$called_cmd], [], 'missing link-dest is ignored';
+    like $cache_log, qr{Ignoring repository link destination "missing-baseline" not a usable directory below},
+      'missing link-dest is logged';
+    $cache_log = '';
+
+    $tempdir->child('repo', 'file-baseline')->spurt('not a directory');
+    is $downloader->download($from, $repo_dir, {link_dest => 'file-baseline'}), undef,
+      'rsync download succeeds with a non-directory link-dest';
+    is_deeply [grep { m{^--link-dest=} } @$called_cmd], [], 'non-directory link-dest is ignored';
+    like $cache_log, qr{Ignoring repository link destination "file-baseline" not a usable directory below},
+      'non-directory link-dest is logged';
+    $cache_log = '';
 };
 
 subtest 'Repository download with rsync password file' => sub {
@@ -819,6 +834,63 @@ subtest 'Repository download restores its own backup when the target is missing'
     is $downloader->download($from, $repo_dir, {is_repo => 1}), undef, 'Empty remote keeps own restored backup';
     is $repo_dir->child('previous')->slurp, 'own', 'Own backup restored as the repository';
     ok !-e $own_backup, 'Own backup no longer left behind';
+    $cache_log = '';
+};
+
+subtest 'Repository download keeps its own backup while a live backup blocks restore' => sub {
+    my $repo_dir = $tempdir->child('repo', 'blockedownrepo');
+    my $own_start_time = $downloader->_process_start_time($$);
+    my $own_backup = $tempdir->child('repo', ".old_blockedownrepo_${$}_${own_start_time}");
+    $own_backup->make_path->child('previous')->spurt('own');
+    my $live_pid = getppid;
+    my $live_start_time = $downloader->_process_start_time($live_pid);
+    my $live_backup = $tempdir->child('repo', ".old_blockedownrepo_${live_pid}_${live_start_time}");
+    $live_backup->make_path->child('live')->spurt('live');
+    my $from = 'http://example.com/repos/blockedown/';
+    my $downloader_mock = Test::MockModule->new('OpenQA::Downloader');
+    $downloader_mock->redefine(which => sub ($cmd) { '/usr/bin/' . $cmd });
+    my $utils_mock = Test::MockModule->new('OpenQA::Utils');
+    $utils_mock->redefine(
+        run_cmd_with_log_return_error => sub ($cmd, %args) {
+            return {status => 1, return_code => 0, exit_status => 0, stdout => '', stderr => ''};
+        });
+    like $downloader->download($from, $repo_dir, {is_repo => 1}), qr/produced an empty result/,
+      'Live backup blocks restoring the own backup';
+    ok -e $own_backup, 'Own backup kept while the target is missing';
+    $cache_log = '';
+    $live_backup->remove_tree;
+    is $downloader->download($from, $repo_dir, {is_repo => 1}), undef,
+      'Empty remote keeps own backup after live backup is gone';
+    is $repo_dir->child('previous')->slurp, 'own', 'Own backup restored once no live backup blocks it';
+    ok !-e $own_backup, 'Own backup discarded once the target exists';
+    $cache_log = '';
+};
+
+subtest 'Repository download skips a backup entry that vanishes before sorting' => sub {
+    my $repo_base = $tempdir->child('repo');
+    my $repo_dir = $repo_base->child('vanishrepo');
+    $repo_base->child('.old_vanishrepo_999999999_1')->make_path;
+    my $survivor = $repo_base->child('.old_vanishrepo_999999998_1');
+    $survivor->make_path->child('previous')->spurt('previous');
+    my $stat_mock = Test::MockModule->new('Mojo::File');
+    my $real_stat = Mojo::File->can('stat');
+    $stat_mock->redefine(
+        stat => sub ($file) {
+            return undef if $file->basename eq '.old_vanishrepo_999999999_1';
+            return $real_stat->($file);
+        });
+    my $from = 'http://example.com/repos/vanishrepo/';
+    my $downloader_mock = Test::MockModule->new('OpenQA::Downloader');
+    $downloader_mock->redefine(which => sub ($cmd) { '/usr/bin/' . $cmd });
+    my $utils_mock = Test::MockModule->new('OpenQA::Utils');
+    $utils_mock->redefine(
+        run_cmd_with_log_return_error => sub ($cmd, %args) {
+            return {status => 1, return_code => 0, exit_status => 0, stdout => '', stderr => ''};
+        });
+    is $downloader->download($from, $repo_dir, {is_repo => 1}), undef,
+      'Download succeeds when another backup entry vanished before sorting';
+    $stat_mock->unmock('stat');
+    is $repo_dir->child('previous')->slurp, 'previous', 'Surviving backup restored after sorting';
     $cache_log = '';
 };
 
