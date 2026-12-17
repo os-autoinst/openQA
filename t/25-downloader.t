@@ -560,8 +560,7 @@ subtest 'Repository download removes credentials when the command runner dies' =
 
 subtest 'Repository download sweeps credentials directories left behind by dead worker processes' => sub {
     my $repo_dir = $tempdir->child('repo', 'stalecredrepo');
-    my $content = path("/proc/$$/stat")->slurp;
-    my $own_start_time = (split ' ', substr $content, (rindex $content, ')') + 1)[19];
+    my $own_start_time = $downloader->_process_start_time($$);
     my $stale_dir = $mojo_tmpdir->child('.credentials_999999999_1_1');
     $stale_dir->make_path({mode => 0700})->child('.netrc')->spurt("machine example.com login user password stale\n");
     my $live_dir = $mojo_tmpdir->child(".credentials_${$}_${own_start_time}_1");
@@ -710,8 +709,7 @@ subtest 'Repository download keeps existing repo when remote is empty' => sub {
 subtest 'Repository download sweeps staging and backup left by dead or reused workers' => sub {
     my $repo_dir = $tempdir->child('repo', 'reusedpidrepo');
     $repo_dir->make_path->child('previous')->spurt('previous');
-    my $content = path("/proc/$$/stat")->slurp;
-    my $own_start_time = (split ' ', substr $content, (rindex $content, ')') + 1)[19];
+    my $own_start_time = $downloader->_process_start_time($$);
     my $stale_staging = $tempdir->child('repo', ".tmp_reusedpidrepo_${$}_0");
     $stale_staging->make_path->child('leftover')->spurt('stale');
     my $stale_backup = $tempdir->child('repo', ".old_reusedpidrepo_${$}_0");
