@@ -270,17 +270,15 @@ subtest 'openqa.ini documentation check' => sub {
 
     my $is_skipped = sub ($section, $key) {
         return 1
-          if $section =~ /^(plugin_links|hooks|test_preset example|assets\/storage_duration|hypnotoad|secrets)$/;
+          if $section =~ /^(plugin_links|hooks|assets\/storage_duration|hypnotoad|secrets)$/;
         return 1
           if $section eq 'global'
           && $key
-          =~ /^(scm|parallel_children_collapsable_results_sel|file_domain|prio_throttling_data|access_control_allow_origin_header|changelog_file|file_subdomain|search_results_limit)$/;
-        return 1 if $section eq 'job_settings_ui' && $key eq 'default_data_dir';
+          =~ /^(scm|parallel_children_collapsable_results_sel|file_domain|prio_throttling_data|access_control_allow_origin_header|file_subdomain)$/;
         return 1
           if $section eq 'misc_limits'
           && $key
-          =~ /^(prio_throttling_data|prio_group_data|mcp_max_result_size|job_settings_lifecycle_rules|results_min_free_disk_space_percentage|archive_min_free_disk_space_percentage|dry_min_free_disk_space_cleanup)$/;
-        return 1 if $section eq 'rate_limits' && $key eq 'search';
+          =~ /^(prio_throttling_data|prio_group_data|job_settings_lifecycle_rules|results_min_free_disk_space_percentage|archive_min_free_disk_space_percentage|dry_min_free_disk_space_cleanup)$/;
         return 1 if $section eq 'audit' && $key eq 'blacklist';
         return 0;
     };
@@ -304,9 +302,11 @@ subtest 'openqa.ini documentation check' => sub {
     }
 
     is $compared{$_->[0]}->{$_->[1]}, 1, "key '$_->[1]' in section '[$_->[0]]' is compared against its default"
-      for [auth => 'method'], [global => 'auto_clone_regex'], [global => 'branding'], [global => 'hide_asset_types'],
-      [global => 'max_rss_limit'], [misc_limits => 'all_tests_max_finished_jobs'],
-      [obs_rsync => 'retry_max_count'], [worker_reservation => 'default_duration'];
+      for [auth => 'method'], [global => 'auto_clone_regex'], [global => 'branding'], [global => 'changelog_file'],
+      [global => 'hide_asset_types'], [global => 'max_rss_limit'], [global => 'search_results_limit'],
+      [job_settings_ui => 'default_data_dir'], [misc_limits => 'all_tests_max_finished_jobs'],
+      [misc_limits => 'mcp_max_result_size'], [obs_rsync => 'retry_max_count'], [rate_limits => 'search'],
+      ['test_preset example' => 'info'], [worker_reservation => 'default_duration'];
 };
 
 subtest 'trim whitespace characters from both ends of openqa.ini value' => sub {
