@@ -684,6 +684,7 @@ subtest 'OpenQA::CacheService::Task::Sync' => sub {
 };
 
 subtest 'CacheService::run exit code handling' => sub {
+    local $SIG{__WARN__} = $SIG{__WARN__};
     my $mock = Test::MockModule->new('OpenQA::CacheService');
     for my $case ([undef, 0, 'default undefined exit_code to 0'], [3, 3, 'preserve explicit non-zero exit_code'],) {
         my $app = OpenQA::CacheService->new;
@@ -693,7 +694,8 @@ subtest 'CacheService::run exit code handling' => sub {
         is OpenQA::CacheService::run('daemon'), $case->[1], $case->[2];
     }
 
-    local $SIG{__WARN__};
+    my @previous_warnings;
+    local $SIG{__WARN__} = sub { push @previous_warnings, @_ };
     my $app = OpenQA::CacheService->new;
     my @messages;
     $app->log->on(message => sub ($log, $level, @lines) { push @messages, [$level, @lines] });
@@ -701,6 +703,7 @@ subtest 'CacheService::run exit code handling' => sub {
     OpenQA::CacheService::run('daemon');
     warn "foo\n";
     is_deeply $messages[-1], [warn => 'foo'], 'Perl warnings logged at warn level';
+    is_deeply \@previous_warnings, ["foo\n"], 'Perl warnings passed on to previously installed handler';
 };
 
 subtest 'API::status handling of retried or failed downloading_job' => sub {
