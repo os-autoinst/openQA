@@ -1571,7 +1571,12 @@ timeouts by performing the task in background.
 This is recommended on big instances but means that the results (and
 possible errors) need to be polled via `openqa-cli api isos/$scheduled_product_id`.
 `openqa-cli monitor --scheduled-product-id $scheduled_product_id` does that
-polling and then monitors the jobs the product created.
+polling and then monitors the jobs the product created. A product that created
+no jobs is reported and exits with zero; pass `--require-jobs` to fail instead.
+`--timeout` (same syntax as `--duration`) bounds polling for the scheduling and
+the jobs and exits non-zero when exceeded; `--timeout=0` polls once. HTTP
+requests themselves are not bounded, so a synchronous `isos post` can still
+outlast the timeout; use `async=1` to have scheduling covered by the timeout.
 
 <a id="statistical_investigation"></a>
 

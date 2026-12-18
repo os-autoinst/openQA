@@ -58,9 +58,7 @@ sub command ($self, @args) {
     my ($idle_timeout, $poll_interval);
     if ($options{'wait-idle'}) {
         my $timeout = $options{timeout} // '30m';
-        $idle_timeout = parse_duration($timeout);
-        die "Invalid timeout '$timeout', expected a duration like 30m or 1h within the allowed range\n"
-          unless defined $idle_timeout;
+        $idle_timeout = $self->parse_duration_or_die($timeout);
         my $duration = parse_duration($options{duration} // '');
         die "The timeout of ${idle_timeout}s is not shorter than the reservation duration of ${duration}s\n"
           if $duration && $idle_timeout >= $duration;
