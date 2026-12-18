@@ -309,6 +309,17 @@ subtest 'openqa.ini documentation check' => sub {
       ['test_preset example' => 'info'], [worker_reservation => 'default_duration'];
 };
 
+subtest 'Invalid auto_clone_regex' => sub {
+    my $t_dir = tempdir;
+    $t_dir->child('openqa.ini')->spew("[global]\nauto_clone_regex = (\n");
+    local $ENV{OPENQA_CONFIG} = $t_dir;
+    OpenQA::App->set_singleton(my $app = Mojolicious->new(log => $quiet_log));
+    combined_like sub { OpenQA::Setup::read_config($app) },
+qr/Specified auto_clone_regex is invalid:.*Not restarting any jobs reported as incomplete or as timed out by workers/s,
+      'warning names incomplete and timed out jobs';
+    is $app->config->{global}->{auto_clone_regex}, 0, 'invalid auto_clone_regex is disabled';
+};
+
 subtest 'trim whitespace characters from both ends of openqa.ini value' => sub {
     my $t_dir = tempdir;
     local $ENV{OPENQA_CONFIG} = $t_dir;

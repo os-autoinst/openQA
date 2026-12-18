@@ -418,9 +418,12 @@ sub read_config ($app) {
     my $global_config = $config->{global};
     $global_config->{recognized_referers} = [split /\s+/, $global_config->{recognized_referers}];
     if (my $regex = $global_config->{auto_clone_regex}) {
-        $app->log->warn(
-"Specified auto_clone_regex is invalid: $@Not restarting any jobs reported as incomplete or as timed out during setup by workers."
-        ) unless eval { $global_config->{auto_clone_regex} = qr/$regex/ };
+        unless (eval { $global_config->{auto_clone_regex} = qr/$regex/ }) {
+            $app->log->warn(
+"Specified auto_clone_regex is invalid: $@Not restarting any jobs reported as incomplete or as timed out by workers."
+            );
+            $global_config->{auto_clone_regex} = 0;
+        }
     }
     $config->{_openid_secret} = random_string(16);
     $config->{auth}->{method} =~ s/\s//g;
