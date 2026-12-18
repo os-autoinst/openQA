@@ -143,4 +143,49 @@ subtest 'retryable client errors are retried' => sub {
     is scalar @responses, 2, 'both attempts reported';
 };
 
+subtest 'time budget starts with the first failed attempt' => sub {
+    my $now = 1000;
+    my $time_mock = Test::MockModule->new('Time::HiRes');
+    $time_mock->redefine(time => sub { $now });
+    my $ok = '{"status":"ok"}';
+    # a request takes as long as the seconds by which the clock is advanced when its response arrives
+    my @durations;
+    my $advance_clock = sub { $now += (shift @durations) // 0 };
+
+    subtest 'chunk upload' => sub {
+        my $client = Test::UploadClient->new;
+        my $upload = OpenQA::Client::Upload->new(client => $client);
+        my @errors;
+        $upload->on('upload_chunk.response' => $advance_clock);
+        $upload->on('upload_chunk.error' => sub { push @errors, $_[1] });
+        # both chunks fail once; the successful retry of the first one takes longer than the whole time budget
+        @durations = (0, 2, 0, 0);
+        $client->responses([map { $client->response(@$_) } [500], [200, $ok], [500], [200, $ok]]);
+        $upload->asset(42 => {file => $file, name => 'asset.bin', chunk_size => 10, retries => 10, max_time => 1});
+        is $client->start_count, 4, 'failure after the budget has elapsed since the upload started is retried';
+        is scalar @errors, 0, 'upload succeeds as each chunk gets its own time budget';
+
+        @errors = ();
+        $client->start_count(0);
+        @durations = (2, 2);
+        $client->responses([map { $client->response(500) } 1 .. 10]);
+        $upload->asset(42 => {file => $file, name => 'asset.bin', chunk_size => 10, retries => 10, max_time => 1});
+        is $client->start_count, 2, 'slow first failure retried, retries end once the budget has elapsed';
+        is scalar @errors, 1, 'chunk upload error reported after the time budget';
+    };
+
+    subtest 'local upload' => sub {
+        my $client = Test::UploadClient->new(base_url => Mojo::URL->new('http://localhost'));
+        my $upload = OpenQA::Client::Upload->new(client => $client);
+        my @errors;
+        $upload->on('upload_local.response' => $advance_clock);
+        $upload->on('upload_local.error' => sub { push @errors, $_[1] });
+        @durations = (2, 0);
+        $client->responses([$client->response(500), $client->response(200)]);
+        $upload->asset(42 => {file => $file, name => 'asset.bin', local => 1, retries => 10, max_time => 1});
+        is $client->start_count, 2, 'failed attempt taking longer than the time budget is retried';
+        is scalar @errors, 0, 'local upload succeeds after the retry';
+    };
+};
+
 done_testing();
