@@ -546,10 +546,10 @@ httpsonly = 0
 
 ### Database
 
-openQA requires PostgreSQL 16 or newer. By default, a database with name
-`openqa` and `geekotest` user as owner is used. An automatic setup of a freshly
-installed PostgreSQL instance can be done using
-[this script](https://github.com/os-autoinst/openQA/blob/master/script/setup-db).
+openQA is tested with PostgreSQL 18. Newer versions will very likely work as
+well. By default, a database with name `openqa` and `geekotest` user as owner is
+used. An automatic setup of a freshly installed PostgreSQL instance can be done
+using [this script](https://github.com/os-autoinst/openQA/blob/master/script/setup-db).
 The database connection can be configured in
 [the database configuration file](GettingStarted.md#database-configuration).
 (normally the `[production]` section is relevant). More info about the `dsn`
