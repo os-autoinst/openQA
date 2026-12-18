@@ -157,6 +157,11 @@ $driver->mouse_move_to_location(element => $fmod, xoffset => 8, yoffset => 8);
 wait_for_ajax;
 like $driver->find_elements('.failedmodule', 'css')->[1]->get_attribute('href'),
   qr/\/kate\/1$/, 'ajax update failed module step';
+wait_for_element(
+    selector => '.tooltip-inner',
+    like => qr/test-kate-1/,
+    description => 'failed needles shown in tooltip'
+);
 
 my @descriptions = $driver->find_elements('td.name a', 'css');
 is scalar @descriptions, 2, 'only test suites with description content are shown as links';
