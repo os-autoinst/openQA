@@ -18,8 +18,10 @@ use OpenQA::Test::Case;
 use OpenQA::Test::Utils qw(perform_minion_jobs);
 use OpenQA::Schema::Result::ScheduledProducts;
 use Mojo::Server::Daemon;
+use Mojo::JSON qw(decode_json);
 use Mojo::File qw(tempdir tempfile);
 use Test::Output qw(combined_like combined_from);
+use Capture::Tiny qw(capture);
 use Test::MockModule;
 
 $ENV{OPENQA_CLI_RETRIES} = 0;
@@ -91,6 +93,13 @@ subtest 'scheduling and monitoring zero-sized set of jobs' => sub {
     my $res;
     combined_like { $res = $schedule->run(@options, @scenarios, @settings1) } qr/count.*0/, 'response logged';
     is $res, 0, 'zero return-code';
+
+    combined_like { $res = $schedule->run(@options, '--require-jobs', @scenarios, @settings1) }
+    qr/Scheduled product \d+ scheduled no jobs/, 'missing jobs reported with --require-jobs';
+    is $res, 1, 'non-zero return-code for a zero-sized set of jobs with --require-jobs';
+
+    throws_ok { $schedule->run('--require-jobs') } qr/Usage: openqa-cli schedule/,
+      '--require-jobs without --monitor is a usage error';
 };
 
 subtest 'scheduling and monitoring set of two jobs' => sub {
@@ -206,6 +215,17 @@ subtest 'monitor scheduled product without jobs' => sub {
     combined_like { $res = $monitor->run(@basic_options, '--scheduled-product-id', 52) }
     qr/Scheduled product 52 scheduled no jobs/, 'message logged for scheduled product without jobs';
     is $res, 0, 'zero return-code if scheduled product scheduled no jobs';
+
+    combined_like { $res = $monitor->run(@basic_options, '--scheduled-product-id', 52, '--require-jobs') }
+    qr/Scheduled product 52 scheduled no jobs/, 'missing jobs reported with --require-jobs';
+    is $res, 1, 'non-zero return-code if scheduled product scheduled no jobs with --require-jobs';
+
+    combined_like { $res = $monitor->run(@basic_options, '--scheduled-product-id', 52, '--require-jobs', 999) }
+    qr/Scheduled product 52 scheduled no jobs/, '--require-jobs fails for an empty product despite explicit job IDs';
+    is $res, 1, 'non-zero return-code for an empty product with --require-jobs and explicit job IDs';
+
+    throws_ok { $monitor->run(@basic_options, '--require-jobs') } qr/Usage: openqa-cli monitor/,
+      '--require-jobs without --scheduled-product-id is a usage error';
 };
 
 subtest 'monitor scheduled product in addition to job IDs' => sub {
@@ -289,6 +309,151 @@ subtest 'monitor scheduled product still being scheduled' => sub {
     is $res, 0, 'zero return-code if the product scheduled an ok job';
     $job_controller_mock->unmock('get_status');
     $iso_mock->unmock('show_scheduled_product');
+};
+
+subtest 'timeouts' => sub {
+    my $res;
+    my $monitor = OpenQA::CLI::monitor->new;
+
+    throws_ok { $monitor->run(@basic_options, '--timeout=soon', 100) } qr/Invalid timeout 'soon'/,
+      'monitor rejects an invalid timeout';
+    throws_ok { $schedule->run('--timeout=1h') } qr/Usage: openqa-cli schedule/,
+      'schedule --timeout without --monitor is a usage error';
+    throws_ok { $schedule->run(@options, '--timeout=soon', @settings2) } qr/Invalid timeout 'soon'/,
+      'schedule rejects an invalid timeout';
+
+    my $iso_mock = Test::MockModule->new('OpenQA::WebAPI::Controller::API::V1::Iso');
+    $iso_mock->redefine(
+        show_scheduled_product => sub ($self) {
+            $self->render(json => {status => 'scheduling', results => {}});
+        });
+    combined_like { $res = $monitor->run(@basic_options, '--scheduled-product-id', 57, '--timeout=0') }
+    qr/Timed out waiting for scheduled product 57/, 'monitor reports a scheduling timeout';
+    is $res, 1, 'non-zero return-code when waiting for scheduling times out';
+    $iso_mock->unmock('show_scheduled_product');
+
+    $fake_scheduled_product_status = OpenQA::Schema::Result::ScheduledProducts::SCHEDULING;
+    combined_like { $res = $schedule->run(@options, '--timeout=0', @scenarios, @settings3) }
+    qr/Timed out waiting for scheduled product \d+/, 'schedule reports a scheduling timeout';
+    is $res, 1, 'non-zero return-code when schedule waiting times out';
+    $fake_scheduled_product_status = undef;
+
+    my $jobs = $schema->resultset('Jobs');
+    $jobs->create({id => 230, TEST => 'test-230'});
+    $job_controller_mock->mock(
+        get_status => sub ($self) {
+            $self->render(json => {state => 'running', result => 'none'});
+        });
+    combined_like { $res = $monitor->run(@basic_options, '--timeout=0', 230) }
+    qr/Timed out waiting for jobs/, 'monitor reports a job timeout';
+    is $res, 1, 'non-zero return-code when waiting for jobs times out';
+
+    combined_like { $res = $schedule->run(@options, '--timeout=0', @scenarios, @settings2) }
+    qr/Timed out waiting for jobs/, 'schedule reports a job timeout';
+    is $res, 1, 'non-zero return-code when schedule waiting for jobs times out';
+    $job_controller_mock->unmock('get_status');
+
+    $jobs->create({id => 900, TEST => 'test-900', state => DONE, result => PASSED});
+    combined_like { $res = $monitor->run(@basic_options, '--timeout=1h', 900) } qr/./s,
+      'monitor accepts a valid timeout';
+    is $res, 0, 'zero return-code when finishing within a valid timeout';
+};
+
+subtest 'json output' => sub {
+    my $res;
+    my $monitor = OpenQA::CLI::monitor->new;
+    my $jobs = $schema->resultset('Jobs');
+    $jobs->create({id => $_, TEST => "test-$_"}) for (240 .. 241);
+    $schema->resultset('ScheduledProducts')->create(
+        {
+            id => 58,
+            distri => 'opensuse',
+            version => '13.1',
+            flavor => 'DVD',
+            arch => 'i586',
+            status => 'scheduled',
+            settings => {},
+            results => {
+                successful_job_ids => [240, 241]}});
+    @job_mock_results = (PASSED, SOFTFAILED);
+    $job_controller_mock->mock(get_status => $mock_job_completion);
+    my $output = combined_from { $res = $monitor->run(@basic_options, '--json', '--scheduled-product-id', 58) };
+    is_deeply decode_json($output),
+      {scheduled_product_id => 58, job_ids => [240, 241], results => {240 => 'passed', 241 => 'softfailed'}},
+      'monitor prints only the JSON result of the scheduled product with --json';
+    is $res, 0, 'zero return-code for passing jobs with --json';
+    $job_controller_mock->unmock('get_status');
+
+    $output = combined_from { $res = $monitor->run(@basic_options, '--json', 240, 241) };
+    is_deeply decode_json($output), {job_ids => [240, 241], results => {240 => 'passed', 241 => 'softfailed'}},
+      'monitor prints the JSON result of explicit job IDs with --json';
+    is $res, 0, 'zero return-code for explicit job IDs with --json';
+
+    $jobs->create({id => 902, TEST => 'test-902', state => DONE, result => FAILED});
+    $output = combined_from { $res = $monitor->run(@basic_options, '--json', 902) };
+    is_deeply decode_json($output), {job_ids => [902], results => {902 => 'failed'}},
+      'monitor prints the JSON result of a failed job with --json';
+    is $res, 2, 'non-zero return-code for a failed job with --json';
+
+    $output = combined_from { $res = $monitor->run(@basic_options, '--json', '--scheduled-product-id', 52) };
+    is_deeply decode_json($output), {scheduled_product_id => 52, job_ids => [], results => {}},
+      'monitor prints an empty job list for a product without jobs with --json';
+    is $res, 0, 'zero return-code for a product without jobs with --json';
+
+    my $verbose_output
+      = combined_from { $res = $monitor->run(@basic_options, '--json', '--verbose', '--scheduled-product-id', 52) };
+    is_deeply decode_json($verbose_output), {scheduled_product_id => 52, job_ids => [], results => {}},
+      'monitor suppresses verbose HTTP headers with --json';
+    is $res, 0, 'zero return-code with --json and --verbose';
+
+    @job_mock_results = (PASSED, SOFTFAILED);
+    $job_controller_mock->mock(get_status => $mock_job_completion);
+    $output = combined_from { $res = $schedule->run(@options, '--json', @scenarios, @settings2) };
+    my $data = decode_json($output);
+    is scalar @{$data->{job_ids}}, 2, 'schedule prints two job IDs with --monitor and --json';
+    is_deeply [sort values %{$data->{results}}], [sort 'passed', 'softfailed'],
+      'schedule prints the job results with --monitor and --json';
+    is $res, 0, 'zero return-code for a monitored schedule with --json';
+
+    @job_mock_results = (PASSED, FAILED);
+    $output = combined_from { $res = $schedule->run(@options, '--json', @scenarios, @settings2) };
+    my $failed_data = decode_json($output);
+    is_deeply [sort values %{$failed_data->{results}}], [sort 'passed', 'failed'],
+      'schedule prints the job results of a failed job with --json';
+    is $res, 2, 'non-zero return-code for a failed monitored schedule with --json';
+    $job_controller_mock->unmock('get_status');
+
+    $output = combined_from { $res = $schedule->run(@basic_options, '--json', @scenarios, @settings2) };
+    $data = decode_json($output);
+    is scalar @{$data->{job_ids}}, 2, 'schedule prints two job IDs without --monitor and with --json';
+    ok !exists $data->{results}, 'schedule omits results without --monitor and with --json';
+    is $res, 0, 'zero return-code for an unmonitored schedule with --json';
+
+    $output = combined_from { $res = $schedule->run(@options, '--json', @scenarios, @settings1) };
+    $data = decode_json($output);
+    is_deeply $data->{job_ids}, [], 'schedule prints an empty job list for a zero-sized product with --json';
+    is_deeply $data->{results}, {}, 'schedule prints empty results for a zero-sized product with --json';
+    is $res, 0, 'zero return-code for a zero-sized product with --json';
+
+    $output = combined_from { $res = $schedule->run(@basic_options, '--json', @scenarios, @settings3) };
+    $data = decode_json($output);
+    ok defined $data->{scheduled_product_id}, 'schedule prints the product ID for asynchronous scheduling with --json';
+    ok !exists $data->{job_ids}, 'schedule omits job IDs for asynchronous scheduling without --monitor';
+    is $res, 0, 'zero return-code for an asynchronous schedule with --json';
+
+    combined_like { $res = $schedule->run(@basic_options, @scenarios, @settings2) }
+    qr/2 jobs have been created/, 'schedule prints human-readable output after a --json run on the same object';
+    is $res, 0, 'zero return-code after a --json run on the same schedule object';
+
+    $jobs->create({id => 901, TEST => 'test-901', state => DONE, result => PASSED});
+    combined_like { $res = $monitor->run(@basic_options, 901) } qr/"result"\s*:\s*"passed"/,
+      'monitor prints response output after a --json run on the same object';
+    is $res, 0, 'zero return-code after a --json run on the same monitor object';
+
+    my ($error_stdout, $error_stderr, $error_res) = capture sub { $schedule->run(@basic_options, '--json') };
+    is $error_res, 1, 'non-zero return-code for a failing request with --json';
+    like $error_stderr, qr/missing parameters/, 'error details are printed to stderr with --json';
+    is $error_stdout, '', 'no JSON error output on stdout with --json';
 };
 
 subtest 'api command preserves lowercase keys for routes expecting them' => sub {
