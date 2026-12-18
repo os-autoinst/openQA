@@ -162,6 +162,48 @@ function getUrlWithoutHash(urlStr) {
 }
 
 let lastLoadedUrl = getUrlWithoutHash(window.location.href);
+let commentsFetchController = null;
+let commentsNeedReload = false;
+
+// The controller carries why its load was aborted into the catch, so a page
+// left for good mutes only its own load and never a later one
+function abortPendingComments(navigatedAway) {
+  if (!commentsFetchController) return;
+  commentsFetchController.navigatedAway = navigatedAway;
+  commentsFetchController.abort();
+}
+
+// A comment row textarea is always pre-filled, so only a shown editor holds a draft
+function hasCommentDraft() {
+  const textareas = [...document.querySelectorAll('#comment-area textarea')];
+  return textareas.some(textarea => textarea.value && textarea.offsetParent !== null);
+}
+
+// The aborted load never rendered, so a page that keeps its JS context past
+// pagehide loads the comments again
+function reloadAbortedComments() {
+  // A draft in the restored comment form outranks a fresh list
+  if (!commentsNeedReload || hasCommentDraft()) return;
+  commentsNeedReload = false;
+  loadComments(window.location.href, false);
+}
+
+// A flash on a page the user leaves can never be read, so errors caused by the
+// navigation itself (fetch cancelled at pagehide) are suppressed instead of shown
+function handlePageLeaving() {
+  commentsNeedReload = commentsFetchController !== null;
+  abortPendingComments(true);
+}
+window.addEventListener('pagehide', handlePageLeaving);
+// A restored page reuses the JS context, so the aborted load is recovered here
+// instead of by a fresh DOMContentLoaded
+window.addEventListener('pageshow', event => {
+  if (event.persisted) reloadAbortedComments();
+});
+// A page hidden and shown again also keeps its JS context
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') reloadAbortedComments();
+});
 
 document.addEventListener('click', event => {
   const link = event.target.closest('#comment-area .comments-pagination a');
@@ -176,16 +218,23 @@ document.addEventListener('click', event => {
 
 function loadComments(urlStr, pushState) {
   const wrapper = document.getElementById('comment-area');
-  if (!wrapper) return;
+  if (!wrapper) return Promise.resolve();
 
   const url = new URL(urlStr, window.location.href);
   // Transform the regular overview URL into the AJAX endpoint URL
   url.pathname = url.pathname.replace(/\/?$/, '/comments_ajax');
 
-  fetch(url.toString(), {
+  // Cancel an in-flight load so a stale response can not overwrite a newer one
+  abortPendingComments(false);
+  const controller = new AbortController();
+  commentsFetchController = controller;
+  commentsNeedReload = false;
+
+  return fetch(url.toString(), {
     headers: {
       Accept: 'text/html'
-    }
+    },
+    signal: controller.signal
   })
     .then(response => {
       if (!response.ok) throw new Error(`Server returned ${response.status}: ${response.statusText}`);
@@ -214,7 +263,11 @@ function loadComments(urlStr, pushState) {
       }
     })
     .catch(error => {
+      if (error.name === 'AbortError' || controller.navigatedAway) return;
       addFlash('danger', `Failed to load comments: ${error.message || error}`);
+    })
+    .finally(() => {
+      if (commentsFetchController === controller) commentsFetchController = null;
     });
 }
 
