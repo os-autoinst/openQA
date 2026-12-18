@@ -15,7 +15,7 @@ use OpenQA::Utils
 use POSIX qw(:sys_wait_h strftime uname _exit);
 use Mojo::JSON 'encode_json';    # booleans
 use Cpanel::JSON::XS ();
-use Fcntl;
+use Fcntl qw(:flock);
 use File::Spec::Functions qw(abs2rel catdir file_name_is_absolute);
 use File::Basename qw(basename fileparse);
 use Errno;
@@ -532,6 +532,52 @@ sub locate_local_assets ($vars, $assetkeys, $pooldir) {
     return undef;
 }
 
+sub _remove_stale_podman_runroot ($podman_runroot) {
+    my $read_file = sub ($path) {
+        my $content;
+        try { $content = path($path)->slurp }
+        catch ($e) {
+            log_warning "Failed to read $path: " . trim($e);
+            return undef;
+        }
+        return trim($content);
+    };
+    # Podman tracks the kernel boot ID in libpod/tmp/alive to detect unhandled reboots;
+    # see checkBootID in https://github.com/containers/podman/blob/main/libpod/runtime_linux.go
+    my $alive_file = "$podman_runroot/libpod/tmp/alive";
+    if (-f $alive_file && -f $BOOT_ID_FILE) {
+        my $cached_id = $read_file->($alive_file) // '';
+        my $current_id = $read_file->($BOOT_ID_FILE) // '';
+        if ($cached_id && $current_id && $cached_id ne $current_id) {
+            log_info "Boot ID changed ($cached_id -> $current_id), clearing stale podman runroot $podman_runroot";
+            path($podman_runroot)->remove_tree;
+        }
+    }
+    # A pause pid file pointing at a dead process makes every run fail with
+    # "cannot re-exec process to join the existing user namespace"
+    my $pause_pid_file = "$podman_runroot/libpod/tmp/pause.pid";
+    return unless -f $pause_pid_file;
+    my $pause_pid = $read_file->($pause_pid_file) // return;
+    if ($pause_pid !~ /^[1-9]\d*$/) {
+        log_warning "Ignoring unexpected podman pause pid '$pause_pid' in $pause_pid_file";
+        return;
+    }
+    if (-d "/proc/$pause_pid") {
+        log_debug "Podman pause process $pause_pid is alive but $alive_file is missing, keeping $podman_runroot"
+          unless -f $alive_file;
+        return;
+    }
+    # re-read before removing: the flock only serialises the cleanup, not a peer's podman run,
+    # so a job that started meanwhile would have replaced pause.pid
+    my $current_pause_pid = $read_file->($pause_pid_file) // return;
+    if ($current_pause_pid eq $pause_pid) {
+        log_info "Podman pause process $pause_pid was gone, removing stale podman pause pid file $pause_pid_file";
+        unlink $pause_pid_file or log_warning "Failed to remove $pause_pid_file: $!";
+        return;
+    }
+    log_debug "Podman pause pid $pause_pid changed concurrently, keeping $podman_runroot";
+}
+
 sub _construct_isotovideo_cmd ($job_settings, $isotovideo) {
     if (my $custom_cmd = $job_settings->{ISOTOVIDEO}) {
         return $custom_cmd;
@@ -552,17 +598,10 @@ sub _construct_isotovideo_cmd ($job_settings, $isotovideo) {
         my $podman_dir = prjdir() . '/cache/podman';
         path($podman_dir)->make_path;
         my $podman_runroot = "$podman_dir/run";
-        # Podman tracks the kernel boot ID in libpod/tmp/alive to detect unhandled reboots;
-        # see checkBootID in https://github.com/containers/podman/blob/main/libpod/runtime_linux.go
-        my $alive_file = "$podman_runroot/libpod/tmp/alive";
-        if (-f $alive_file && -f $BOOT_ID_FILE) {
-            my $cached_id = trim(eval { path($alive_file)->slurp } // '');
-            my $current_id = trim(eval { path($BOOT_ID_FILE)->slurp } // '');
-            if ($cached_id && $current_id && $cached_id ne $current_id) {
-                log_info "Boot ID changed ($cached_id -> $current_id), clearing stale podman runroot $podman_runroot";
-                path($podman_runroot)->remove_tree;
-            }
-        }
+        open my $podman_lock, '>>', "$podman_dir/lock" or die "Cannot open podman runroot lock: $!\n";
+        flock $podman_lock, LOCK_EX or die "Cannot lock podman runroot: $!\n";
+        my $unlock = scope_guard sub { close $podman_lock or log_warning "Failed to close podman runroot lock: $!" };
+        _remove_stale_podman_runroot($podman_runroot);
         path($podman_runroot)->make_path;
         my $podman_tmp_dir = getcwd() . '/podman_tmp';
         path($podman_tmp_dir)->make_path;
