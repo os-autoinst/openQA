@@ -254,17 +254,17 @@ subtest 'openqa.ini documentation check' => sub {
     ok -r $ini_path, "can read $ini_path";
     my $content = $ini_path->slurp;
 
-    my (%documented, %commented_value);
+    my (%documented, %documented_value);
     my $current_section;
     for (split /\n/, $content) {
         if (/^#?\[([^\]]+)\]/) {
             $current_section = $1;
         }
-        elsif ($current_section && /^(#?)\s*([a-z0-9_]+)\s*=(.*)$/) {
-            my ($commented, $key, $value) = ($1, $2, $3);
+        elsif ($current_section && /^#?\s*([a-z0-9_]+)\s*=(.*)$/) {
+            my ($key, $value) = ($1, $2);
             $documented{$current_section}->{$key} = 1;
             $value =~ s/^\s+|\s+$//g;
-            $commented_value{$current_section}->{$key} = $value if $commented;
+            $documented_value{$current_section}->{$key} = $value;
         }
     }
 
@@ -293,13 +293,11 @@ subtest 'openqa.ini documentation check' => sub {
             ok $documented{$section}->{$key}, "key '$key' in section '[$section]' is documented in openqa.ini";
             my $default = $defaults->{$section}->{$key};
             next if !defined $default || ref $default || $default eq '';
-            my $value = $commented_value{$section}->{$key};
-            note "not comparing '$key' in section '[$section]': documented as an active value only"
-              if $documented{$section}->{$key} && !defined $value;
+            my $value = $documented_value{$section}->{$key};
             next unless defined $value;
             $compared{$section}->{$key} = 1;
             is $normalize->($section, $value), $normalize->($section, $default),
-              "commented value of '$key' in section '[$section]' states the default from OpenQA::Setup::default_config";
+"documented value of '$key' in section '[$section]' states the default from OpenQA::Setup::default_config";
         }
     }
 
