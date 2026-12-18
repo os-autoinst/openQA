@@ -25,11 +25,16 @@ sub _create_jobs ($self, $client, $args, $options, $job_ids) {
     my $error = $self->_error_from_json($json);
     return $self->_report_error($error) if $error;
     return 0 if @$job_ids || !$options->{monitor};
-    return $self->_wait_for_jobs($client, $options->{'poll-interval'}, $scheduled_product_id, $job_ids) // 0;
+    my $wait_res = $self->_wait_for_jobs($client, $options->{'poll-interval'}, $scheduled_product_id, $job_ids) // 0;
+    return $wait_res if $wait_res;
+    return $self->_report_error("Scheduled product $scheduled_product_id scheduled no jobs")
+      if $options->{'require-jobs'} && !@$job_ids;
+    return 0;
 }
 
 sub command ($self, @args) {
     die $self->usage unless OpenQA::CLI::get_opt(schedule => \@args, [], \my %options);
+    die $self->usage if $options{'require-jobs'} && !$options{monitor};
 
     @args = $self->decode_args(@args);
     my $client = $self->client($self->post_url);

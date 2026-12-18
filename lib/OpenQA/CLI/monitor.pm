@@ -87,13 +87,17 @@ sub command ($self, @args) {
     die $self->usage unless OpenQA::CLI::get_opt(monitor => \@args, [], \my %options);
 
     @args = $self->decode_args(@args);
+    die $self->usage if $options{'require-jobs'} && !$options{'scheduled-product-id'};
     my $client = $self->client($self->url_for('tests'));
     my $poll_interval = $options{'poll-interval'} // 10;
     my @job_ids = @args;
 
     if (my $sp_id = $options{'scheduled-product-id'}) {
+        my $initial_job_count = @job_ids;
         my $wait_res = $self->_wait_for_jobs($client, $poll_interval, $sp_id, \@job_ids);
         return $wait_res if $wait_res;
+        return $self->_report_error("Scheduled product $sp_id scheduled no jobs")
+          if $options{'require-jobs'} && @job_ids == $initial_job_count;
         unless (@job_ids) {
             say "Scheduled product $sp_id scheduled no jobs";
             return 0;
