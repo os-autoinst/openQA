@@ -2298,7 +2298,7 @@ sub _compute_result_and_reason ($self, $new_val, $result, $reason, $restart) {
             my $limit = OpenQA::App->singleton->config->{global}{auto_clone_limit};
             my $ancestors = $self->not_complete_ancestors($limit + 1);
             # how many of those ancestors had a reason not matching auto_clone?
-            my $unrelated = grep { ($_->[2] // '') !~ m/$auto_clone_regex/ } @$ancestors;
+            my $unrelated = grep { !defined $_->[2] || $_->[2] !~ m/$auto_clone_regex/ } @$ancestors;
             my $restarts = @$ancestors;
             if ($restarts < $limit || $unrelated > 0) {
                 $append_reason = ' [Auto-restarting because reason matches the configured "auto_clone_regex".]';

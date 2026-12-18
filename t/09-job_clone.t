@@ -233,17 +233,18 @@ subtest 'setup timeouts are not restarted beyond auto_clone_limit' => sub {
     $schema->txn_rollback;
 };
 
-subtest 'an ancestor without a reason grants a fresh restart budget' => sub {
+subtest 'an ancestor without a reason grants another restart' => sub {
     $schema->txn_begin;
     my $limit = 3;
     local $t->app->config->{global}{auto_clone_limit} = $limit;
+    local $t->app->config->{global}{auto_clone_regex} = qr/.*/;
     my $reason = 'timeout: setup exceeded MAX_SETUP_TIME';
     my $newest = create_clone_chain(30, 33, TIMEOUT_EXCEEDED, $reason)->[0];
     $jobs->find(31)->update({reason => undef});
     my %new;
     my $restart = 0;
     $newest->_compute_result_and_reason(\%new, TIMEOUT_EXCEEDED, $reason, \$restart);
-    is $restart, 1, 'the ancestor without a reason resets the restart budget';
+    is $restart, 1, 'the ancestor without a reason grants another restart';
     $schema->txn_rollback;
 };
 
