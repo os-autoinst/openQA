@@ -18,7 +18,7 @@ use Mojo::Log;
 use OpenQA::Worker::App;
 use File::Path qw(make_path remove_tree);
 use Test::MockModule qw(strict);
-use Test::Output qw(stdout_is stdout_like stderr_like stdout_from stderr_from);
+use Test::Output qw(output_from stdout_is stdout_like stderr_like stdout_from stderr_from);
 use Sys::Hostname;
 use File::Spec::Functions 'catfile';
 use FindBin;
@@ -128,13 +128,30 @@ subtest 'Perl warnings redirected to log' => sub {
     my $app = OpenQA::Worker::App->new(mode => 'production', log_name => 'worker', log_dir => undef);
     setup_log($app, undef, undef, 'info');
 
-    my $existing_handler = $SIG{__WARN__};
-    redirect_warnings_to_log;
-    is $SIG{__WARN__}, $existing_handler, 'existing handler (of Test::Warnings) is kept';
-
     local $SIG{__WARN__};
     redirect_warnings_to_log(Mojo::Log->new(handle => \*STDOUT, format => sub { "[$_[1]] $_[2]\n" }));
     stdout_is { warn "foo\n" } "[warn] foo\n", 'warning logged via specified log';
+
+    my @previous_warnings;
+    local $SIG{__WARN__} = sub { push @previous_warnings, @_ };
+    redirect_warnings_to_log;
+    my $handler = $SIG{__WARN__};
+    redirect_warnings_to_log;
+    is $SIG{__WARN__}, $handler, 'handler only installed once';
+    stdout_is { warn "bar\n" } "[warn] bar\n", 'warning logged only once';
+    is_deeply \@previous_warnings, ["bar\n"], 'warning passed on to previously installed handler';
+
+    subtest 'Carp::Always' => sub {
+        require Carp::Always;
+        local $SIG{__WARN__};
+        local $SIG{__DIE__};
+        Carp::Always->import;
+        redirect_warnings_to_log;
+        my ($stdout, $stderr) = output_from { warn "baz\n" };
+        Carp::Always->unimport;
+        is $stdout, "[warn] baz\n", 'warning logged although Carp::Always was loaded before';
+        like $stderr, qr/baz/, 'warning still printed by Carp::Always';
+    };
 
     for my $service (qw(WebAPI LiveHandler Scheduler WebSockets)) {
         local $SIG{__WARN__};

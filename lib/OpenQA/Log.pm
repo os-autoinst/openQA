@@ -16,6 +16,7 @@ use Time::Moment;
 use File::Spec::Functions 'catfile';
 use Sys::Hostname;
 use Feature::Compat::Try;
+use Scalar::Util 'refaddr';
 
 our @EXPORT_OK = qw(
   log_debug
@@ -179,13 +180,18 @@ sub _stdout_is_journal () {
     return defined $ino && $journal_stream eq "$dev:$ino";
 }
 
-# log Perl warnings (which would otherwise end up on STDERR without any log level) as warnings but keep any
-# existing handler (e.g. the one of Test::Warnings)
+# log Perl warnings (which would otherwise end up on STDERR without any log level) as warnings and pass them on to
+# any previously installed handler (e.g. the one of Carp::Always or Test::Warnings)
+my $WARN_HANDLER;
+
 sub redirect_warnings_to_log ($log = undef) {
-    $SIG{__WARN__} //= sub (@args) {
+    my $previous = $SIG{__WARN__};
+    return if ref $previous && $WARN_HANDLER && refaddr $previous == refaddr $WARN_HANDLER;
+    $WARN_HANDLER = $SIG{__WARN__} = sub (@args) {
         my $msg = join '', @args;
         chomp $msg;
-        $log ? $log->warn($msg) : log_warning($msg);
+        $log ? _try_logging_to_channel(warn => $msg, $log) : log_warning($msg);
+        $previous->(@args) if ref $previous eq 'CODE';
     };
 }
 
