@@ -1571,7 +1571,19 @@ timeouts by performing the task in background.
 This is recommended on big instances but means that the results (and
 possible errors) need to be polled via `openqa-cli api isos/$scheduled_product_id`.
 `openqa-cli monitor --scheduled-product-id $scheduled_product_id` does that
-polling and then monitors the jobs the product created.
+polling and then monitors the jobs the product created. A product that created
+no jobs is reported and exits with zero; pass `--require-jobs` to fail instead.
+`--timeout` (same syntax as `--duration`) bounds polling for the scheduling and
+the jobs and exits non-zero when exceeded; `--timeout=0` polls once. HTTP
+requests themselves are not bounded, so a synchronous `isos post` can still
+outlast the timeout; use `async=1` to have scheduling covered by the timeout.
+`--json` prints one JSON object on stdout instead of the human-readable output:
+`scheduled_product_id` when scheduling or monitoring a scheduled product,
+`job_ids` once the jobs are known and, after monitoring, `results` mapping each
+job ID to its result. With `--all-products`, `--json` prints
+`{"products": [...]}` with one entry per product carrying `name`,
+`scheduled_product_id`, `job_ids` once the jobs are known and, with
+`--monitor`, `results`.
 
 <a id="statistical_investigation"></a>
 
@@ -1617,6 +1629,11 @@ This command will upload the contents of the local file `/local/file.yaml` to a
 possibly remote openQA instance. The YAML document will only be used within the
 scope of this particular API request. No settings are stored/altered on the openQA
 instance.
+
+`openqa-cli schedule --scenario-file PATH_OR_URL` reads the YAML client-side,
+passes it inline and, with `--all-products`, schedules one product for every
+entry of the `products` map using the given parameters such as `BUILD` and
+`TEST`; `DISTRI`, `VERSION`, `FLAVOR` and `ARCH` then come from each product.
 
 If the YAML document already exists on the openQA host, you can also use
 `SCENARIO_DEFINITIONS_YAML_FILE` which expects the file path of the YAML document

@@ -214,6 +214,11 @@ subcommands:
         follow|f          --Use the newest clone of each monitored job
       - &poll_intervall
         poll-interval|i=i --Specifies the poll interval used with --monitor
+      - all-products      --Schedule every product of the scenario file (requires --scenario-file)
+      - json              --Print the product and job information as one JSON object on stdout
+      - require-jobs      --Fail when the scheduled product creates no jobs (requires --monitor)
+      - scenario-file=s   --Read scenario definitions YAML from a path or URL and pass it inline
+      - timeout=s         --Fail when polling for scheduling or jobs exceeds this duration (requires --monitor)
     parameters:
       - name: parameters
         summary: Query parameters (DISTRI=… VERSION=… FLAVOR=… ARCH=… [ISO=… …])
@@ -229,11 +234,14 @@ subcommands:
       With --scheduled-product-id the jobs created by that scheduled product are
       monitored in addition to the job IDs given as arguments. A product that is
       still being scheduled is waited for; a product that created no jobs is
-      reported and exits with zero.
+      reported and exits with zero unless --require-jobs is given.
     options:
       - *poll_intervall
       - *follow
+      - json                     --Print the monitored jobs and their results as one JSON object on stdout
+      - require-jobs             --Fail when the scheduled product creates no jobs (requires --scheduled-product-id)
       - scheduled-product-id|S=i --Monitor jobs scheduled under this scheduled product ID
+      - timeout=s                --Fail when polling for scheduling or jobs exceeds this duration (e.g. 30m, 1h)
     parameters:
       - name: job_id
         multiple: true

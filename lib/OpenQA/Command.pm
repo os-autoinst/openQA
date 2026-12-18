@@ -8,6 +8,7 @@ use Cpanel::JSON::XS ();
 use IO::Interactive qw(is_interactive);
 use IO::Select;
 use OpenQA::Client;
+use OpenQA::Utils qw(parse_duration);
 use Mojo::IOLoop;
 use Mojo::Util qw(encode decode getopt);
 use Mojo::URL;
@@ -26,6 +27,7 @@ has [qw(apikey apisecret host)];
 has name => 'openqa-cli';
 has host => 'http://localhost';
 has options => undef;
+has suppress_output => 0;
 
 sub client ($self, $url) {
     my $client = OpenQA::Client->new(apikey => $self->apikey, apisecret => $self->apisecret, api => $url->host)
@@ -62,7 +64,7 @@ sub handle_result ($self, $tx, $orig_tx = undef) {
         }
     }
 
-    if ($options->{verbose} && !$is_connection_error) {
+    if ($options->{verbose} && !$is_connection_error && !$self->suppress_output) {
         my $version = $res->version;
         my $code = $res->code;
         my $msg = $res->message;
@@ -76,8 +78,10 @@ sub handle_result ($self, $tx, $orig_tx = undef) {
         print STDERR colored(['red'], "$code$msg", "\n");
     }
 
-    if ($options->{pretty} && $is_json) { print $JSON->encode($res->json) }
-    elsif (length(my $body = $res->body)) { say $body }
+    my $body = $res->body;
+    if ($options->{pretty} && $is_json && !$self->suppress_output) { print $JSON->encode($res->json) }
+    elsif (!$self->suppress_output && length $body) { say $body }
+    elsif ($self->suppress_output && $err && length $body) { print STDERR $body, "\n" }
 
     $orig_tx->res($tx->res) if $orig_tx;
     return $err ? 1 : 0;
@@ -85,6 +89,12 @@ sub handle_result ($self, $tx, $orig_tx = undef) {
 
 sub parse_headers ($self, @headers) {
     return {map { /^\s*([^:]+)\s*:\s*(.*+)$/ ? ($1, $2) : () } @headers};
+}
+
+sub parse_duration_or_die ($self, $value) {
+    my $seconds = parse_duration($value);
+    die "Invalid timeout '$value', expected a duration like 30m or 1h\n" unless defined $seconds;
+    return $seconds;
 }
 
 sub parse_params ($self, $args, $param_file) {
