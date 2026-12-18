@@ -112,6 +112,9 @@ sub get_asset ($self, $host, $job, $type, $asset) {
     $downloader->ua->configure_credentials($url->host);
 
     my $start;
+    # purges only while the cache exceeds its limit or minimum free percentage, so a cache within its
+    # limits frees nothing for a download refused on a filesystem filled by other data
+    my $reclaim = sub ($size) { $self->_check_limits($size, {$asset => 1}) };
     my $options = {
         on_attempt => sub () {
             $self->track_asset($asset);
@@ -127,7 +130,7 @@ sub get_asset ($self, $host, $job, $type, $asset) {
             my $headers = $res->headers;
             my $etag = $headers->etag;
             my $size = $headers->content_length;
-            $self->_check_limits($size, {$asset => 1});
+            $reclaim->($size);
 
             # This needs to go in to the database at any cost - we have the lock and we succeeded in download
             # We can't just throw it away if database locks.
@@ -142,8 +145,9 @@ sub get_asset ($self, $host, $job, $type, $asset) {
               if $size > METRICS_DOWNLOAD_SIZE;
             $log->info(qq{Download of "$asset" successful ($speed), new cache size is $cache_size});
         },
+        on_insufficient_space => $reclaim,
         on_failed => sub () {
-            $log->info(qq{Purging "$asset" because of too many download errors});
+            $log->info(qq{Purging "$asset" because the download failed});
             $self->purge_asset($asset);
         },
         etag => $self->asset($asset)->{etag}};

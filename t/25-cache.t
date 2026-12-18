@@ -181,7 +181,7 @@ like $cache_log, qr/Download error 500, waiting 0.01 seconds for next try \(4 re
 like $cache_log, qr/Download error 500, waiting 0.01 seconds for next try \(3 remaining\)/, '3 tries remaining';
 like $cache_log, qr/Download error 500, waiting 0.01 seconds for next try \(2 remaining\)/, '2 tries remaining';
 like $cache_log, qr/Download error 500, waiting 0.01 seconds for next try \(1 remaining\)/, '1 tries remaining';
-like $cache_log, qr/Purging ".*qcow2" because of too many download errors/, 'Bailing out after too many retries';
+like $cache_log, qr/Purging ".*qcow2" because the download failed/, 'Bailing out after too many retries';
 ok !-e $cachedir->child($host, 'sle-12-SP3-x86_64-0368-200_server_error@64bit.qcow2'), 'Asset does not exist in cache';
 $cache_log = '';
 
@@ -204,7 +204,7 @@ like $cache_log, qr/Download error, waiting 0.01 seconds for next try \(4 remain
 like $cache_log, qr/Download error, waiting 0.01 seconds for next try \(3 remaining\)/, '3 tries remaining';
 like $cache_log, qr/Download error, waiting 0.01 seconds for next try \(2 remaining\)/, '2 tries remaining';
 like $cache_log, qr/Download error, waiting 0.01 seconds for next try \(1 remaining\)/, '1 tries remaining';
-like $cache_log, qr/Purging ".*qcow2" because of too many download errors/, 'Bailing out after too many retries';
+like $cache_log, qr/Purging ".*qcow2" because the download failed/, 'Bailing out after too many retries';
 ok !-e $cachedir->child($host, 'sle-12-SP3-x86_64-0368-589@64bit.qcow2'), 'Asset does not exist in cache';
 $cache_log = '';
 
@@ -216,7 +216,7 @@ like $cache_log, qr/Download error, waiting 0.01 seconds for next try \(4 remain
 like $cache_log, qr/Download error, waiting 0.01 seconds for next try \(3 remaining\)/, '3 tries remaining';
 like $cache_log, qr/Download error, waiting 0.01 seconds for next try \(2 remaining\)/, '2 tries remaining';
 like $cache_log, qr/Download error, waiting 0.01 seconds for next try \(1 remaining\)/, '1 tries remaining';
-like $cache_log, qr/Purging ".*200_close\@64bit.qcow2" because of too many download errors/,
+like $cache_log, qr/Purging ".*200_close\@64bit.qcow2" because the download failed/,
   'Bailing out after too many retries';
 like $cache_log, qr/Purging ".*200_close\@64bit.qcow2" failed because the asset did not exist/, 'Asset was missing';
 ok !-e $cachedir->child($host, 'sle-12-SP3-x86_64-0368-200_close@64bit.qcow2'), 'Asset does not exist in cache';
@@ -227,8 +227,7 @@ like $cache_log, qr/Downloading "sle-12-SP3-x86_64-0368-503\@64bit.qcow2" from/,
 like $cache_log, qr/Download of ".*0368-503\@64bit.qcow2" failed: 503 Service Unavailable/,
   'Asset download fails with 503 - Server not available';
 like $cache_log, qr/Download error 503, waiting 0.01 seconds for next try \(4 remaining\)/, '4 tries remaining';
-like $cache_log, qr/Purging ".*-503\@64bit.qcow2" because of too many download errors/,
-  'Bailing out after too many retries';
+like $cache_log, qr/Purging ".*-503\@64bit.qcow2" because the download failed/, 'Bailing out after too many retries';
 ok !-e $cachedir->child($host, 'sle-12-SP3-x86_64-0368-503@64bit.qcow2'), 'Asset does not exist in cache';
 $cache_log = '';
 
@@ -279,6 +278,47 @@ subtest 'cache purging after successful download' => sub {
       'Reclaimed space for new smaller asset';
     $cache_log = '';
     undef $cache_mock;
+};
+
+subtest 'reclaiming space before a download' => sub {
+    my $asset = 'sle-12-SP3-x86_64-0368-200_4096@64bit.qcow2';
+    my $df_mock = Test::MockModule->new('OpenQA::Downloader');
+    $df_mock->redefine(check_df => sub { (2048, 8192) });
+    $cache->limit(0)->min_free_percentage(0);
+    $cache->get_asset($host, {id => 922756}, 'hdd', 'sle-12-SP3-x86_64-0368-200_512@64bit.qcow2');
+    like $cache_log, qr/Download of ".*200_512.*" successful/, 'asset to purge is cached';
+    $cache_log = '';
+
+    # the cache purges assets but cannot free enough space, so the download is still refused
+    $df_mock->redefine(check_df => sub { (1024, 8192) });
+    $cache->limit(1);
+    my $cache_mock = Test::MockModule->new('OpenQA::CacheService::Model::Cache');
+    $cache_mock->redefine(
+        _check_limits => sub ($self, $needed, $to_preserve) {
+            is $needed, 4096, 'reclaim is asked for the announced size';
+            $cache_mock->original('_check_limits')->($self, $needed, $to_preserve);
+        });
+    $cache->get_asset($host, {id => 922756}, 'hdd', $asset);
+    undef $cache_mock;
+    like $cache_log, qr/Cache size .* exceeds limit of .*, purging least used assets/,
+      'assets purged for the announced size although too little is freed';
+    like $cache_log, qr/Purging ".*200_512\@64bit.qcow2" because we need space for new assets/,
+      'least used asset purged';
+    like $cache_log,
+      qr/Not enough space in .* for "sle-12-SP3-x86_64-0368-200_4096\@64bit.qcow2" \(4 KiB\): 1024 Byte available/,
+      'refused because purging freed no space';
+    ok !-e $cachedir->child($host, $asset), 'refused asset was not cached';
+    $cache_log = '';
+
+    $cache->limit(0);
+    my $calls = 0;
+    $df_mock->redefine(check_df => sub { $calls++ ? (8192, 8192) : (1024, 8192) });
+    $cache->get_asset($host, {id => 922756}, 'hdd', $asset);
+    unlike $cache_log, qr/Not enough space/, 'no refusal after reclaiming the space';
+    like $cache_log, qr/Download of ".*$asset.*" successful/, 'download succeeds';
+    $cache_log = '';
+    undef $df_mock;
+    $cache->limit(1024);
 };
 
 $res = $cache->get_asset($host, {id => 922756}, 'hdd', 'sle-12-SP3-x86_64-0368-200_#:@64bit.qcow2');
