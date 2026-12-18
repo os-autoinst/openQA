@@ -24,14 +24,13 @@ use OpenQA::CacheService::Client;
 use OpenQA::CacheService::Request;
 use Time::HiRes 'sleep';
 use IO::Handle;
-use Module::Loaded 'is_loaded';
 use Mojo::IOLoop::ReadWriteProcess 'process';
 use Mojo::IOLoop::ReadWriteProcess::Session 'session';
 use Mojo::IOLoop::ReadWriteProcess::Container 'container';
 use Mojo::IOLoop::ReadWriteProcess::CGroup 'cgroupv2';
 use Mojo::Collection 'c';
 use Mojo::File 'path';
-use Mojo::Util qw(trim scope_guard);
+use Mojo::Util 'trim';
 use Feature::Compat::Try;
 
 use constant CGROUP_SLICE => $ENV{OPENQA_CGROUP_SLICE};
@@ -347,11 +346,9 @@ sub engine_workit ($job, $callback) {
 sub _configure_cgroupv2 ($job_info) {
     # create cgroup within /sys/fs/cgroup/systemd
     log_info('Preparing cgroup to start isotovideo');
-    my $carp_guard;
-    if (is_loaded('Carp::Always')) {
-        $carp_guard = scope_guard sub { Carp::Always->import };    # uncoverable statement
-        Carp::Always->unimport;    # uncoverable statement
-    }
+    # avoid stack traces from e.g. Carp::Always in the logged error as cgroup creation is known to fail in many setups
+    local $SIG{__DIE__};
+    local $Carp::Verbose = 0;    ## no critic (Variables::ProhibitPackageVars)
     my $cgroup_name = 'systemd';
     my $cgroup_slice = CGROUP_SLICE;
     if (!defined $cgroup_slice) {

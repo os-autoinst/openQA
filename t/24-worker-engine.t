@@ -617,6 +617,21 @@ subtest 'using cgroupv2' => sub {
     qr|Using cgroup /sys/fs/cgroup/.*/42|, 'use of cgroup logged';
 };
 
+subtest 'no stack trace and Perl warning handler preserved when cgroup creation fails' => sub {
+    require Carp::Always;
+    local $SIG{__WARN__};
+    local $SIG{__DIE__};
+    Carp::Always->import;
+    my $warn_handler = $SIG{__WARN__} = sub { };    # e.g. the one installed by redirect_warnings_to_log
+    my $cgroup_mock = Test::MockModule->new('Mojo::IOLoop::ReadWriteProcess::CGroup');
+    $cgroup_mock->redefine(create => sub { Carp::croak 'no cgroup' });
+    my $output = combined_from { OpenQA::Worker::Engines::isotovideo::_configure_cgroupv2({id => 42}) };
+    is $SIG{__WARN__}, $warn_handler, 'Perl warning handler preserved';
+    Carp::Always->unimport;
+    like $output, qr/Disabling cgroup usage because cgroup creation failed: no cgroup at/, 'failure logged';
+    unlike $output, qr/called at/, 'no stack trace logged';
+};
+
 subtest 'cgroup slice detection on pure cgroup v2 hosts (poo#205902)' => sub {
     # On hosts using the pure cgroup v2 unified hierarchy /proc/$pid/cgroup contains a single
     # "0::/…" line and no "name=systemd:" line (that only appears when systemd hasn't switched to
