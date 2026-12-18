@@ -283,7 +283,9 @@ subtest 'openqa.ini documentation check' => sub {
         return 0;
     };
 
-    my $normalize = sub ($value) { parse_duration($value) // $value };
+    my $normalize = sub ($section, $value) {
+        $section eq 'worker_reservation' ? parse_duration($value) // $value : $value;
+    };
     my %compared;
     for my $section (sort keys %$defaults) {
         for my $key (sort keys %{$defaults->{$section}}) {
@@ -296,7 +298,7 @@ subtest 'openqa.ini documentation check' => sub {
               if $documented{$section}->{$key} && !defined $value;
             next unless defined $value;
             $compared{$section}->{$key} = 1;
-            is $normalize->($value), $normalize->($default),
+            is $normalize->($section, $value), $normalize->($section, $default),
               "commented value of '$key' in section '[$section]' states the default from OpenQA::Setup::default_config";
         }
     }
