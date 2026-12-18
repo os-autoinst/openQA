@@ -9,7 +9,7 @@ use Mojo::File qw(tempdir tempfile);
 use OpenQA::App;
 use OpenQA::Setup;
 use OpenQA::Log
-  qw(log_error log_warning log_fatal log_info log_debug log_trace add_log_channel remove_log_channel log_format_callback get_channel_handle setup_log format_settings redirect_warnings_to_log);
+  qw(log_error log_warning log_fatal log_info log_debug log_trace add_log_channel remove_log_channel log_format_callback get_channel_handle setup_log setup_log_format format_settings redirect_warnings_to_log);
 use OpenQA::WebAPI;
 use OpenQA::LiveHandler;
 use OpenQA::Scheduler;
@@ -111,6 +111,7 @@ subtest 'Logging to journal' => sub {
         log_warning("warn message\nsecond line");
         log_error('error message');
     };
+    # note: priorities from syslog.h, deliberately not those of Mojo::Log's short format
     my @expected_lines = (
         "<7>[debug] [pid:$$] debug message",
         "<6>[info] [pid:$$] info message",
@@ -119,7 +120,24 @@ subtest 'Logging to journal' => sub {
         "<3>[error] [pid:$$] error message",
     );
     is $output, join("\n", @expected_lines, ''), 'journal priority prefixed to each line';
+    is OpenQA::Log::_journal_format_callback(0, 'trace', 'msg'), "<7>[trace] msg\n", 'trace priority';
+    is OpenQA::Log::_journal_format_callback(0, 'fatal', 'msg'), "<2>[fatal] msg\n", 'fatal priority';
     is OpenQA::Log::_journal_format_callback(0, 'unknown', 'msg'), "<6>[unknown] msg\n", 'fallback priority';
+
+    subtest 'format for other handles' => sub {
+        my $file = tempfile;
+        my $handle = $file->open('>>');
+        my $log = Mojo::Log->new(handle => $handle);
+        my ($file_dev, $file_ino) = stat $handle;
+        local $ENV{JOURNAL_STREAM} = "$file_dev:$file_ino";
+        setup_log_format($log);
+        $log->info('info message');
+        $ENV{JOURNAL_STREAM} = "$dev:$ino";
+        setup_log_format($log);
+        $log->info('another info message');
+        $handle->close;
+        is $file->slurp, "<6>[info] info message\n[info] another info message\n", 'journal detected via log handle';
+    };
 };
 
 subtest 'Perl warnings redirected to log' => sub {

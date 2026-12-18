@@ -706,6 +706,22 @@ subtest 'CacheService::run exit code handling' => sub {
     is_deeply \@previous_warnings, ["foo\n"], 'Perl warnings passed on to previously installed handler';
 };
 
+subtest 'CacheService::run log format' => sub {
+    my $mock = Test::MockModule->new('OpenQA::CacheService');
+    $mock->mock(start => sub { });
+    local $SIG{__WARN__} = $SIG{__WARN__};
+    my $format_with_journal_stream = sub ($journal_stream) {
+        local $ENV{JOURNAL_STREAM} = $journal_stream;
+        my $app = OpenQA::CacheService->new;
+        $mock->mock(new => sub { $app });
+        OpenQA::CacheService::run('daemon');
+        return $app->log->format->(time, info => 'foo');
+    };
+    my ($dev, $ino) = stat STDERR;
+    is $format_with_journal_stream->("$dev:$ino"), "<6>[info] foo\n", 'log format with journal';
+    is $format_with_journal_stream->(undef), "[info] foo\n", 'log format without journal';
+};
+
 subtest 'API::status handling of retried or failed downloading_job' => sub {
     my $app = $t->app;
     my $dl_id = $app->minion->enqueue(
