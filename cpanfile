@@ -40,6 +40,7 @@ requires 'File::Copy::Recursive';
 requires 'File::Map';
 requires 'File::Path';
 requires 'File::Spec';
+requires 'File::Which';
 requires 'Filesys::Df';
 requires 'FindBin';
 requires 'Getopt::Long';

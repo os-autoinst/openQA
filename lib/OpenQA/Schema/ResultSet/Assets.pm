@@ -69,7 +69,7 @@ sub scan_for_untracked_assets ($self) {
             my $path = "$assetdir/$type$subtype";
             next unless opendir my ($dh), $path;
             for my $file (readdir $dh) {
-                next if $file eq 'fixed' || $file eq '.' || $file eq '..';
+                next if $file eq 'fixed' || $file =~ /^\./;
                 push @paths, "$path/$file";
             }
             closedir $dh;

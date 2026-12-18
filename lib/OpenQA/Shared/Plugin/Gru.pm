@@ -316,9 +316,15 @@ sub enqueue_download_jobs ($self, $downloads, $minion_ids = undef) {
     return unless %$downloads;
     # array of hashrefs job_id => id; this is what create needs
     # to create entries in a related table (gru_dependencies)
+    # enqueue_download_jobs is fed by two producers that append the blocked job ids and the download
+    # options in different orders, so the two extra elements are told apart by their type
     for my $url (keys %$downloads) {
-        my ($path, $do_extract, $block_job_ids) = @{$downloads->{$url}};
-        my $job = $self->enqueue('download_asset', [$url, $path, $do_extract], {priority => 10}, $block_job_ids);
+        my ($path, $do_extract, @extra) = @{$downloads->{$url}};
+        my ($block_job_ids) = grep { ref $_ eq 'ARRAY' } @extra;
+        my ($options) = grep { ref $_ eq 'HASH' } @extra;
+        my @job_args = ($url, $path, $do_extract);
+        push @job_args, $options if $options && %$options;
+        my $job = $self->enqueue('download_asset', \@job_args, {priority => 10}, $block_job_ids);
         push @$minion_ids, $job->{minion_id} if $minion_ids;
     }
 }
