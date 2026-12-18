@@ -138,22 +138,24 @@ subtest 'auto_clone limits' => sub {
     my $backend_reason = 'backend died: VNC Connection refused';
     my @jobs = @{create_clone_chain(10, 15, INCOMPLETE, $backend_reason)};
     my $last = $jobs[0];
-    my ($last_incompletes, $restart, %new);
+    my ($last_ancestors, $restart, %new);
 
-    subtest 'more than auto_clone_limit incompletes - all matching auto_clone_regex' => sub {
-        $last_incompletes = $last->not_complete_ancestors($limit);
-        is scalar @$last_incompletes, $limit, "not_complete_ancestors returns $limit ancestors";
+    subtest 'more than auto_clone_limit not-completed ancestors - all matching auto_clone_regex' => sub {
+        $last_ancestors = $last->not_complete_ancestors($limit);
+        is scalar @$last_ancestors, $limit, "not_complete_ancestors returns $limit ancestors";
+        delete $last->{_not_complete_ancestors};
         $restart = 0;
         $last->_compute_result_and_reason(\%new, 'incomplete', $backend_reason, \$restart);
         is $restart, 0, 'restart false';
-        like $new{reason}, qr{Not restarting.*"auto_clone_regex".*3 times.*limit is 3}, '$reason is modified';
+        like $new{reason}, qr{Not restarting.*"auto_clone_regex".*4 times.*limit is 3}, '$reason is modified';
     };
 
-    subtest 'more than auto_clone_limit incompletes - but less matching auto_clone_regex' => sub {
+    subtest 'more than auto_clone_limit not-completed ancestors - but less matching auto_clone_regex' => sub {
         $jobs[3]->update({reason => 'unrelated'});
         delete $last->{_not_complete_ancestors};
-        $last_incompletes = $last->not_complete_ancestors($limit);
-        is scalar @$last_incompletes, $limit, "not_complete_ancestors returns $limit ancestors";
+        $last_ancestors = $last->not_complete_ancestors($limit);
+        is scalar @$last_ancestors, $limit, "not_complete_ancestors returns $limit ancestors";
+        delete $last->{_not_complete_ancestors};
         $restart = 0;
         %new = ();
         $last->_compute_result_and_reason(\%new, 'incomplete', $backend_reason, \$restart);
@@ -161,11 +163,12 @@ subtest 'auto_clone limits' => sub {
         like $new{reason}, qr{Auto-restarting because.*auto_clone_regex}, '$reason is modified';
     };
 
-    subtest 'less than auto_clone_limit incompletes' => sub {
+    subtest 'less than auto_clone_limit not-completed ancestors' => sub {
         $jobs[3]->update({result => 'failed'});
         delete $last->{_not_complete_ancestors};
-        $last_incompletes = $last->not_complete_ancestors($limit);
-        is scalar @$last_incompletes, 2, 'not_complete_ancestors returns a row of 2 ancestors';
+        $last_ancestors = $last->not_complete_ancestors($limit);
+        is scalar @$last_ancestors, 2, 'not_complete_ancestors returns a row of 2 ancestors';
+        delete $last->{_not_complete_ancestors};
         $restart = 0;
         %new = ();
         $last->_compute_result_and_reason(\%new, 'incomplete', $backend_reason, \$restart);
@@ -202,18 +205,31 @@ subtest 'job exceeding the setup time is restarted by the default auto_clone_reg
     $schema->txn_rollback;
 };
 
+subtest 'other timeout reasons are not restarted by the default auto_clone_regex' => sub {
+    $schema->txn_begin;
+    my $reason = 'timeout: test execution exceeded MAX_JOB_TIME';
+    my $job = $jobs->create({id => 99951, state => DONE, result => TIMEOUT_EXCEEDED, TEST => 'foo'});
+    my %new;
+    my $restart = 0;
+    $job->_compute_result_and_reason(\%new, TIMEOUT_EXCEEDED, $reason, \$restart);
+    is $restart, 0, 'no restart is requested';
+    is $new{reason}, $reason, 'reason is not extended';
+    $schema->txn_rollback;
+};
+
 subtest 'setup timeouts are not restarted beyond auto_clone_limit' => sub {
     $schema->txn_begin;
     my $limit = 3;
     local $t->app->config->{global}{auto_clone_limit} = $limit;
     my $reason = 'timeout: setup exceeded MAX_SETUP_TIME';
-    my $newest = create_clone_chain(20, 23, TIMEOUT_EXCEEDED, $reason)->[0];
+    my $newest = create_clone_chain(20, 24, TIMEOUT_EXCEEDED, $reason)->[0];
     is scalar @{$newest->not_complete_ancestors($limit)}, $limit, 'ancestors of the setup timeout chain are counted';
+    delete $newest->{_not_complete_ancestors};
     my %new;
     my $restart = 0;
     $newest->_compute_result_and_reason(\%new, TIMEOUT_EXCEEDED, $reason, \$restart);
     is $restart, 0, 'no further restart is requested';
-    like $new{reason}, qr{Not restarting.*"auto_clone_regex".*3 times.*limit is 3}, 'reason explains the limit';
+    like $new{reason}, qr{Not restarting.*"auto_clone_regex".*4 times.*limit is 3}, 'reason explains the limit';
     $schema->txn_rollback;
 };
 
