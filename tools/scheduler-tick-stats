@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+
+# Copyright SUSE LLC
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+"""Summarise openQA scheduler tick durations, row counts and phase timings from scheduler logs."""
+
+import lzma
+import math
+import re
+import statistics
+import sys
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass, field
+from itertools import chain
+from pathlib import Path
+from typing import Annotated, TextIO
+
+import typer
+
+app = typer.Typer()
+
+tick_pattern = re.compile(
+    r"^\[(?P<timestamp>[^\]]+)\].*?Scheduler took (?P<duration>\d+(?:\.\d+)?)s to perform operations"
+    r" and allocated (?P<allocated>\d+) jobs"
+)
+queue_pattern = re.compile(r"Scheduling: Free workers: \d+/\d+; Scheduled jobs: (?P<queue>\d+)")
+tick_queue_pattern = re.compile(r"scheduled jobs: (?P<queue>\d+)")
+workers_pattern = re.compile(r"online workers: (?P<workers>\d+)")
+phase_pattern = re.compile(r"(?<![\w-])(?P<phase>load|scan|allocate|reasons|assign): (?P<duration>\d+(?:\.\d+)?)s")
+PHASE_ORDER = ("load", "scan", "allocate", "reasons", "assign")
+P95 = 0.95
+
+
+@dataclass(frozen=True)
+class Tick:
+    """One scheduler tick as logged by OpenQA::Scheduler::Model::Jobs::schedule."""
+
+    timestamp: str
+    duration: float
+    allocated: int
+    queue: int | None
+    workers: int | None = None
+    phases: dict[str, float] = field(default_factory=dict)
+
+
+def parse_ticks(lines: Iterable[str]) -> list[Tick]:
+    """Collect the tick lines of a scheduler log excerpt, with the queue size each tick saw.
+
+    A tick and the "Scheduling: ... Scheduled jobs: N" line it pairs with can sit in
+    different files of a rotated log, so the lines of all files are read as one stream.
+
+    Example:
+      [19:35:00Z] Scheduling: Free workers: 8/9; Scheduled jobs: 1
+      [19:35:08Z] Scheduler took 1.5s to perform operations and allocated 0 jobs (load: 0.1s)
+      -> [Tick(timestamp="19:35:08Z", duration=1.5, allocated=0, queue=1, workers=None, phases={"load": 0.1})]
+
+    """
+    ticks = []
+    queue: int | None = None
+    for line in lines:
+        if match := queue_pattern.search(line):
+            queue = int(match["queue"])
+        elif tick := tick_pattern.match(line):
+            phases = {m["phase"]: float(m["duration"]) for m in phase_pattern.finditer(line)}
+            if tick_queue := tick_queue_pattern.search(line):
+                queue = int(tick_queue["queue"])
+            workers_match = workers_pattern.search(line)
+            workers = int(workers_match["workers"]) if workers_match else None
+            ticks.append(
+                Tick(
+                    timestamp=tick["timestamp"],
+                    duration=float(tick["duration"]),
+                    allocated=int(tick["allocated"]),
+                    queue=queue,
+                    workers=workers,
+                    phases=phases,
+                )
+            )
+            queue = None
+    return ticks
+
+
+@dataclass(frozen=True)
+class Summary:
+    """Aggregate of the ticks of one or more scheduler logs."""
+
+    count: int
+    minimum: float
+    median: float
+    p95: float
+    maximum: float
+    allocated: int
+    phases: dict[str, float]
+
+
+def _percentile(values: list[float], fraction: float) -> float:
+    """Return the nearest-rank percentile of the values."""
+    ranked = sorted(values)
+    return ranked[math.ceil(fraction * len(ranked)) - 1]
+
+
+def _ordered_phase_names(names: set[str]) -> list[str]:
+    return [name for name in PHASE_ORDER if name in names] + sorted(names.difference(PHASE_ORDER))
+
+
+def _phase_names(ticks: list[Tick]) -> list[str]:
+    return _ordered_phase_names({name for tick in ticks for name in tick.phases})
+
+
+def summarise(ticks: list[Tick]) -> Summary:
+    """Reduce the ticks to duration statistics, phase medians and the allocation total."""
+    durations = [tick.duration for tick in ticks]
+    return Summary(
+        count=len(ticks),
+        minimum=min(durations),
+        median=statistics.median(durations),
+        p95=_percentile(durations, P95),
+        maximum=max(durations),
+        allocated=sum(tick.allocated for tick in ticks),
+        phases={
+            name: statistics.median([tick.phases[name] for tick in ticks if name in tick.phases])
+            for name in _phase_names(ticks)
+        },
+    )
+
+
+def _seconds(value: float) -> str:
+    return f"{value:.5f}"
+
+
+def _share(phase: float, total: float) -> float:
+    return phase / total * 100 if total else 0.0
+
+
+def _tick_line(tick: Tick) -> str:
+    queue = f"queue {tick.queue}" if tick.queue is not None else "queue unknown"
+    workers = f", {tick.workers} workers" if tick.workers is not None else ""
+    phases = ""
+    if tick.phases:
+        split = ", ".join(f"{name} {_seconds(tick.phases[name])}s" for name in _ordered_phase_names(set(tick.phases)))
+        phases = f" ({split})"
+    return f"  {tick.timestamp} {_seconds(tick.duration)}s, {tick.allocated} jobs, {queue}{workers}{phases}"
+
+
+def format_report(summary: Summary, ticks: list[Tick], top: int) -> str:
+    """Render the statistics, the phase split and the slowest ticks as one text report."""
+    lines = [
+        f"Ticks: {summary.count}",
+        (
+            f"Duration (s): min {_seconds(summary.minimum)}, median {_seconds(summary.median)},"
+            f" p95 {_seconds(summary.p95)}, max {_seconds(summary.maximum)}"
+        ),
+        f"Allocated jobs: {summary.allocated}",
+    ]
+    if summary.phases:
+        timed = statistics.median([tick.duration for tick in ticks if tick.phases])
+        split = ", ".join(
+            f"{name} {_seconds(duration)} ({_share(duration, timed):.1f}%)" for name, duration in summary.phases.items()
+        )
+        lines.append(f"Phases (median s, share of the median timed tick): {split}")
+    else:
+        lines.append("Phases: no phase timings in the input, the tick lines predate them")
+    slowest = sorted(ticks, key=lambda tick: tick.duration, reverse=True)[:top]
+    lines.append(f"Slowest ticks ({len(slowest)}):")
+    lines.extend(_tick_line(tick) for tick in slowest)
+    return "\n".join(lines)
+
+
+def _open_log(log: Path) -> TextIO:
+    return lzma.open(log, "rt", encoding="utf-8") if log.suffix == ".xz" else log.open(encoding="utf-8")
+
+
+def _read_log(log: Path) -> Iterator[str]:
+    try:
+        with _open_log(log) as handle:
+            yield from handle
+    except (OSError, EOFError, UnicodeDecodeError, lzma.LZMAError):
+        typer.echo(f"Error: cannot read log file {log}, decompress it or pass STDIN", err=True)
+        raise typer.Exit(code=1) from None
+
+
+def _read_lines(logs: list[Path]) -> Iterator[str]:
+    if not logs:
+        try:
+            yield from sys.stdin
+        except UnicodeDecodeError:
+            typer.echo("Error: cannot decode STDIN as UTF-8", err=True)
+            raise typer.Exit(code=1) from None
+        return
+    yield from chain.from_iterable(_read_log(log) for log in logs)
+
+
+@app.command()
+def main(
+    logs: Annotated[
+        list[Path] | None,
+        typer.Argument(help="Scheduler log files; rotated .xz logs are decompressed; read STDIN when none is given."),
+    ] = None,
+    top: Annotated[int, typer.Option("--top", "-n", min=1, help="Number of slowest ticks to print.")] = 5,
+) -> None:
+    """Print tick duration statistics, the phase split and the slowest ticks of scheduler logs."""
+    if missing := [log for log in logs or [] if not log.is_file()]:
+        typer.echo(f"Error: log file not found: {missing[0]}", err=True)
+        raise typer.Exit(code=1)
+    ticks = parse_ticks(_read_lines(logs or []))
+    if not ticks:
+        typer.echo("Error: no scheduler tick lines found in the input.", err=True)
+        raise typer.Exit(code=1)
+    typer.echo(format_report(summarise(ticks), ticks, top))
+
+
+if __name__ == "__main__":
+    app()
