@@ -9,11 +9,16 @@ use Mojo::File qw(tempdir tempfile);
 use OpenQA::App;
 use OpenQA::Setup;
 use OpenQA::Log
-  qw(log_error log_warning log_fatal log_info log_debug log_trace add_log_channel remove_log_channel log_format_callback get_channel_handle setup_log format_settings);
+  qw(log_error log_warning log_fatal log_info log_debug log_trace add_log_channel remove_log_channel log_format_callback get_channel_handle setup_log setup_log_format format_settings redirect_warnings_to_log);
+use OpenQA::WebAPI;
+use OpenQA::LiveHandler;
+use OpenQA::Scheduler;
+use OpenQA::WebSockets;
+use Mojo::Log;
 use OpenQA::Worker::App;
 use File::Path qw(make_path remove_tree);
 use Test::MockModule qw(strict);
-use Test::Output qw(stdout_like stderr_like stdout_from stderr_from);
+use Test::Output qw(output_from stdout_is stdout_like stderr_like stdout_from stderr_from);
 use Sys::Hostname;
 use File::Spec::Functions 'catfile';
 use FindBin;
@@ -84,6 +89,96 @@ subtest 'Logging to stdout' => sub {
     is @matches / 2, 3, 'Worker log matches';
     for (my $i = 0; $i < @matches; $i += 2) {
         like $matches[$i], qr/$matches[$i + 1]/, "OK $matches[$i]";
+    }
+};
+
+subtest 'Logging to journal' => sub {
+    local $ENV{OPENQA_WORKER_LOGDIR};
+    local $ENV{OPENQA_LOGFILE};
+    my $app = OpenQA::Worker::App->new(mode => 'production', log_name => 'worker', log_dir => undef);
+    my ($dev, $ino) = stat STDOUT;
+
+    local $ENV{JOURNAL_STREAM} = "$dev:" . ($ino + 1);
+    setup_log($app, undef, undef, 'debug');
+    stdout_is { log_warning('no journal') } "[warn] [pid:$$] no journal\n",
+      'no prefix if stdout is not the journal stream';
+
+    $ENV{JOURNAL_STREAM} = "$dev:$ino";
+    setup_log($app, undef, undef, 'debug');
+    my $output = stdout_from {
+        log_debug('debug message');
+        log_info('info message');
+        log_warning("warn message\nsecond line");
+        log_error('error message');
+    };
+    # note: priorities from syslog.h, deliberately not those of Mojo::Log's short format
+    my @expected_lines = (
+        "<7>[debug] [pid:$$] debug message",
+        "<6>[info] [pid:$$] info message",
+        "<4>[warn] [pid:$$] warn message",
+        '<4>second line',
+        "<3>[error] [pid:$$] error message",
+    );
+    is $output, join("\n", @expected_lines, ''), 'journal priority prefixed to each line';
+    is OpenQA::Log::_journal_format_callback(0, 'trace', 'msg'), "<7>[trace] msg\n", 'trace priority';
+    is OpenQA::Log::_journal_format_callback(0, 'fatal', 'msg'), "<2>[fatal] msg\n", 'fatal priority';
+    is OpenQA::Log::_journal_format_callback(0, 'unknown', 'msg'), "<6>[unknown] msg\n", 'fallback priority';
+
+    subtest 'format for other handles' => sub {
+        my $file = tempfile;
+        my $handle = $file->open('>>');
+        my $log = Mojo::Log->new(handle => $handle);
+        my ($file_dev, $file_ino) = stat $handle;
+        local $ENV{JOURNAL_STREAM} = "$file_dev:$file_ino";
+        setup_log_format($log);
+        $log->info('info message');
+        $ENV{JOURNAL_STREAM} = "$dev:$ino";
+        setup_log_format($log);
+        $log->info('another info message');
+        $handle->close;
+        is $file->slurp, "<6>[info] info message\n[info] another info message\n", 'journal detected via log handle';
+    };
+};
+
+subtest 'Perl warnings redirected to log' => sub {
+    local $ENV{OPENQA_WORKER_LOGDIR};
+    local $ENV{OPENQA_LOGFILE};
+    my $app = OpenQA::Worker::App->new(mode => 'production', log_name => 'worker', log_dir => undef);
+    setup_log($app, undef, undef, 'info');
+
+    local $SIG{__WARN__};
+    redirect_warnings_to_log(Mojo::Log->new(handle => \*STDOUT, format => sub { "[$_[1]] $_[2]\n" }));
+    stdout_is { warn "foo\n" } "[warn] foo\n", 'warning logged via specified log';
+
+    my @previous_warnings;
+    local $SIG{__WARN__} = sub { push @previous_warnings, @_ };
+    redirect_warnings_to_log;
+    my $handler = $SIG{__WARN__};
+    redirect_warnings_to_log;
+    is $SIG{__WARN__}, $handler, 'handler only installed once';
+    stdout_is { warn "bar\n" } "[warn] bar\n", 'warning logged only once';
+    is_deeply \@previous_warnings, ["bar\n"], 'warning passed on to previously installed handler';
+
+    subtest 'Carp::Always' => sub {
+        require Carp::Always;
+        local $SIG{__WARN__};
+        local $SIG{__DIE__};
+        Carp::Always->import;
+        redirect_warnings_to_log;
+        my ($stdout, $stderr) = output_from { warn "baz\n" };
+        Carp::Always->unimport;
+        is $stdout, "[warn] baz\n", 'warning logged although Carp::Always was loaded before';
+        like $stderr, qr/baz/, 'warning still printed by Carp::Always';
+    };
+
+    for my $service (qw(WebAPI LiveHandler Scheduler WebSockets)) {
+        local $SIG{__WARN__};
+        my $mock = Test::MockModule->new("OpenQA::$service");
+        $mock->redefine(new => sub { shift });
+        $mock->redefine(start => 'started');
+        is "OpenQA::$service"->can('run')->(), 'started', "$service started";
+        stdout_is { warn qq{Argument "foo" isn't numeric\n} } qq{[warn] Argument "foo" isn't numeric\n},
+          "warning logged at warn level by $service";
     }
 };
 

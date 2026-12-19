@@ -5,6 +5,7 @@ package OpenQA::CacheService;
 use Mojo::Base 'Mojolicious', -signatures;
 
 use Time::Seconds;
+use OpenQA::Log qw(setup_log_format redirect_warnings_to_log);
 use OpenQA::Worker::Settings;
 use OpenQA::CacheService::DB;
 use OpenQA::CacheService::Model::Cache;
@@ -98,8 +99,9 @@ sub setup_workers (@args) {
 sub run (@args) {
     @args = setup_workers(@args);
 
-    local $ENV{MOJO_LOG_SHORT} = 1;
     my $app = __PACKAGE__->new;
+    setup_log_format($app->log);
+    redirect_warnings_to_log($app->log);
     $ENV{MOJO_INACTIVITY_TIMEOUT} //= ONE_MINUTE * 5;
     $app->log->debug("Starting cache service: $0 @args");
     $app->defaults->{service_pid} = $$;

@@ -48,7 +48,8 @@ use OpenQA::Constants
 use OpenQA::Client;
 use OpenQA::CacheService::Client;
 use OpenQA::CacheService::DB;
-use OpenQA::Log qw(log_error log_warning log_info log_debug add_log_channel remove_log_channel);
+use OpenQA::Log
+  qw(log_error log_warning log_info log_debug add_log_channel remove_log_channel redirect_warnings_to_log);
 use OpenQA::Utils qw(prjdir load_avg);
 use OpenQA::Worker::WebUIConnection;
 use OpenQA::Worker::Settings;
@@ -448,6 +449,7 @@ sub configure_cache_client ($self) {
 }
 
 sub exec ($self) {
+    redirect_warnings_to_log;
     my $return_code = $self->init;
     Mojo::IOLoop->singleton->start;
     return $$return_code;

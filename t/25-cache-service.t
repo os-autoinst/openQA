@@ -684,6 +684,7 @@ subtest 'OpenQA::CacheService::Task::Sync' => sub {
 };
 
 subtest 'CacheService::run exit code handling' => sub {
+    local $SIG{__WARN__} = $SIG{__WARN__};
     my $mock = Test::MockModule->new('OpenQA::CacheService');
     for my $case ([undef, 0, 'default undefined exit_code to 0'], [3, 3, 'preserve explicit non-zero exit_code'],) {
         my $app = OpenQA::CacheService->new;
@@ -692,6 +693,33 @@ subtest 'CacheService::run exit code handling' => sub {
         $mock->mock(start => sub { });
         is OpenQA::CacheService::run('daemon'), $case->[1], $case->[2];
     }
+
+    my @previous_warnings;
+    local $SIG{__WARN__} = sub { push @previous_warnings, @_ };
+    my $app = OpenQA::CacheService->new;
+    my @messages;
+    $app->log->on(message => sub ($log, $level, @lines) { push @messages, [$level, @lines] });
+    $mock->mock(new => sub { $app });
+    OpenQA::CacheService::run('daemon');
+    warn "foo\n";
+    is_deeply $messages[-1], [warn => 'foo'], 'Perl warnings logged at warn level';
+    is_deeply \@previous_warnings, ["foo\n"], 'Perl warnings passed on to previously installed handler';
+};
+
+subtest 'CacheService::run log format' => sub {
+    my $mock = Test::MockModule->new('OpenQA::CacheService');
+    $mock->mock(start => sub { });
+    local $SIG{__WARN__} = $SIG{__WARN__};
+    my $format_with_journal_stream = sub ($journal_stream) {
+        local $ENV{JOURNAL_STREAM} = $journal_stream;
+        my $app = OpenQA::CacheService->new;
+        $mock->mock(new => sub { $app });
+        OpenQA::CacheService::run('daemon');
+        return $app->log->format->(time, info => 'foo');
+    };
+    my ($dev, $ino) = stat STDERR;
+    is $format_with_journal_stream->("$dev:$ino"), "<6>[info] foo\n", 'log format with journal';
+    is $format_with_journal_stream->(undef), "[info] foo\n", 'log format without journal';
 };
 
 subtest 'API::status handling of retried or failed downloading_job' => sub {

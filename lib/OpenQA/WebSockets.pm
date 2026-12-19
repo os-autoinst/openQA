@@ -7,7 +7,7 @@ use Mojo::Base 'Mojolicious', -signatures;
 use Mojo::Server::Daemon;
 use Mojo::IOLoop;
 use OpenQA::Setup;
-use OpenQA::Log qw(log_debug log_warning log_info setup_log);
+use OpenQA::Log qw(log_debug log_warning log_info setup_log redirect_warnings_to_log);
 use OpenQA::WebSockets::Model::Status;
 use List::Util qw(max);
 
@@ -57,6 +57,7 @@ sub startup ($self) {
 
 sub run (@args) {
     local $RUNNING = 1;
+    redirect_warnings_to_log;
     __PACKAGE__->new->start;
 }
 
