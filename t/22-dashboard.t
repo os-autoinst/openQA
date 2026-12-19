@@ -881,7 +881,7 @@ subtest 'OpenQA::BuildResults::compute_build_results coverage' => sub {
     $res = OpenQA::BuildResults::compute_build_results($group, 10, undef, undef, [], undef);
     ok @{$res->{build_results}}, 'compute_build_results newest=1';
 
-    $res = OpenQA::BuildResults::compute_build_results($group, 10, undef, undef, [], undef, 1);
+    $res = OpenQA::BuildResults::compute_build_results($group, 10, undef, undef, [], undef, {max_jobs => 1});
     is $res->{limit_exceeded}, 1, 'limit exceeded';
 
     my $build = 'COVERAGE_BUILD';
