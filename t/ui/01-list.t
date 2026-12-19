@@ -425,6 +425,20 @@ subtest 'priority adjustment when logged in' => sub {
     wait_for_ajax;
     is $driver->find_element('#job_99928 .prio-value')->get_text(), '36', 'adjustment persists after reload';
     is $driver->find_element('#job_99927 .prio-value')->get_text(), '45', 'priority of other job not affected';
+
+    $driver->find_element('#job_99928 .prio-now')->click();
+    wait_for_ajax;
+    is $driver->find_element('#job_99928 .prio-value')->get_text(), '-1', 'priority set to -1 immediately';
+    $driver->find_element('#job_99928 .prio-down')->click();
+    wait_for_ajax;
+    is $driver->find_element('#job_99928 .prio-value')->get_text(), '-11', 'priority decreased past -1';
+    $driver->find_element('#job_99928 .prio-now')->click();
+    like $driver->find_element('#flash-messages')->get_text(),
+      qr/already has equal or higher priority \(-11\)/, 'already urgent priority not degraded';
+    is $driver->find_element('#job_99928 .prio-value')->get_text(), '-11', 'more urgent priority preserved';
+    $driver->get('/tests');
+    wait_for_ajax;
+    is $driver->find_element('#job_99928 .prio-value')->get_text(), '-11', 'immediate priority persists after reload';
 };
 
 ok $driver->get('/logout'), 'logout';
