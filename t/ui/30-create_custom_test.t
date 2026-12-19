@@ -114,5 +114,15 @@ subtest 'job with uploaded Python test module created' => sub {
     like $job->settings_hash->{SCHEDULE}, qr/\.py$/, 'Python test module scheduled with file extension';
 };
 
+subtest 'editor uses dark theme in dark mode' => sub {
+    $driver->get("$url/tests/create/custom_test");
+    $driver->execute_script("document.cookie = 'theme=dark; path=/'");
+    $driver->refresh();
+    my @editors = $driver->find_elements('#create-custom-test-form .ace_editor');
+    is scalar @editors, 1, 'editor shown';
+    like $editors[0]->get_attribute('class'), qr/\bace-tomorrow-night-bright\b/, 'editor uses dark theme';
+    $driver->execute_script("document.cookie = 'theme=; Max-Age=0; path=/'");
+};
+
 kill_driver;
 done_testing;
