@@ -519,6 +519,16 @@ real_ip_header X-Forwarded-For;
 set_real_ip_from <your-balancer-ip-or-subnet>;
 ```
 
+### Search engine crawlers
+
+The packaged `public/robots.txt` lets search engines index public test results
+and denies aggregate and listing pages, binary downloads, the JSON API and
+login-only areas.
+An upgrade replaces the packaged file, so do not edit it. Serve your own with
+`Alias /robots.txt /etc/openqa/robots.txt` (Apache) or `location = /robots.txt
+{ alias /etc/openqa/robots.txt; }` (NGINX). To keep an instance out of search
+indexes entirely, use a `User-agent: *` group with `Disallow: /`.
+
 ### TLS/SSL
 
 By default openQA expects to be run with HTTPS. The `openqa-ssl.conf.template`
