@@ -5,7 +5,7 @@ package OpenQA::Schema::Result::Jobs;
 
 use Mojo::Base 'DBIx::Class::Core', -signatures;
 use Fcntl;
-use OpenQA::Constants qw(WORKER_COMMAND_ABORT WORKER_COMMAND_CANCEL);
+use OpenQA::Constants qw(WORKER_COMMAND_ABORT WORKER_COMMAND_CANCEL WORKER_CLASS_LIMIT_REGEX);
 use OpenQA::Log qw(log_trace log_debug log_info log_warning log_error redact_settings);
 use OpenQA::Utils (
     qw(create_git_clone_list parse_assets_from_settings locate_asset archive_marker_error remove_tree_collecting_errors),
@@ -17,6 +17,7 @@ use OpenQA::Constants qw(DOWNLOAD_PERMISSION);
 use OpenQA::Jobs::Constants;
 use OpenQA::JobInvestigation qw(git_log_diff git_diff failure_investigation);
 use OpenQA::JobDependencies::Constants;
+use OpenQA::JobImpact;
 use OpenQA::Markdown 'markdown_to_html';
 use OpenQA::Setup;
 use OpenQA::ScreenshotDeletion;
@@ -200,6 +201,7 @@ __PACKAGE__->might_have(origin => 'OpenQA::Schema::Result::Jobs', 'clone_id', {c
 __PACKAGE__->might_have(
     developer_session => 'OpenQA::Schema::Result::DeveloperSessions',
     'job_id', {cascade_delete => 1});
+__PACKAGE__->might_have(impact => 'OpenQA::Schema::Result::JobImpacts', 'job_id');
 __PACKAGE__->has_many(jobs_assets => 'OpenQA::Schema::Result::JobsAssets', 'job_id');
 __PACKAGE__->many_to_many(assets => 'jobs_assets', 'asset');
 __PACKAGE__->has_many(last_use_assets => 'OpenQA::Schema::Result::Assets', 'last_use_job_id', {cascade_delete => 0});
@@ -2261,6 +2263,9 @@ sub done ($self, %args) {
     my $state = $self->state;
     $self->update(\%new_val);
     $self->unblock;
+
+    $self->_store_impact;
+
     my %finalize_opts = (lax => 1);
     $finalize_opts{parents} = [$self->enqueue_restart] if $restart || ($self->is_ok_to_retry && $self->handle_retry);
     # bugrefs are there to mark reasons of failure - the function checks itself though
@@ -2279,6 +2284,23 @@ sub done ($self, %args) {
     $self->enqueue_finalize_job_results([$carried_over, $state], \%finalize_opts);
 
     return $new_val{result} // $self->result;
+}
+
+sub _store_impact ($self) {
+    my $schema = $self->result_source->schema;
+    my $in_txn = $schema->storage->transaction_depth;
+    # a savepoint keeps a rejected impact row from aborting a transaction the caller started
+    try {
+        $schema->svp_begin('job_impact') if $in_txn;
+        $self->compute_impact;
+        $schema->svp_release('job_impact') if $in_txn;
+    }
+    catch ($e) {
+        # a failing rollback would die here and lose the job state this hook must not affect
+        my $rollback_ok = !$in_txn || eval { $schema->svp_rollback('job_impact'); 1 };
+        my $rollback_note = $rollback_ok ? '' : ' (savepoint rollback failed)';
+        log_warning 'Failed to compute job impact for job ' . $self->id . ": $e$rollback_note";
+    }
 }
 
 sub _compute_result_and_reason ($self, $new_val, $result, $reason, $restart) {
@@ -2321,12 +2343,81 @@ sub _compute_result_and_reason ($self, $new_val, $result, $reason, $restart) {
     }
 }
 
+# the classes the job requested and the worker that executed it advertises, in the requested order
+sub _executing_worker_class ($self, $job_settings) {
+    my $requested = $job_settings->{WORKER_CLASS} // '';
+    my $worker = $self->assigned_worker;
+    my $advertised = $worker ? $worker->get_property('WORKER_CLASS') : undef;
+    return $requested if !defined $advertised || $advertised eq '';
+
+    # a worker advertises every class it serves, so only the requested classes it actually covers count
+    my @advertised_classes = map { s/${\WORKER_CLASS_LIMIT_REGEX}/$1/r } grep { length } split /\s*,\s*/, $advertised;
+    my %advertised = map { $_ => 1 } @advertised_classes;
+    my @covered = grep { $advertised{$_} } split /\s*,\s*/, $requested;
+    my @classes = @covered ? @covered : @advertised_classes;
+    return join ',', @classes;
+}
+
+sub compute_impact ($self) {
+    my $app = eval { OpenQA::App->singleton };
+    my $cfg = $app ? ($app->config->{job_impact} // {}) : {};
+    return undef unless $cfg->{enabled};
+    return undef unless $self->t_started && $self->t_finished;
+
+    my $start_epoch
+      = (ref $self->t_started && $self->t_started->can('epoch')) ? $self->t_started->epoch : $self->t_started;
+    my $finish_epoch
+      = (ref $self->t_finished && $self->t_finished->can('epoch')) ? $self->t_finished->epoch : $self->t_finished;
+    return undef unless defined $start_epoch && defined $finish_epoch;
+    my $seconds = int($finish_epoch - $start_epoch);
+    $seconds = 0 if $seconds < 0;
+
+    my $job_settings = $self->settings_hash;
+    my $factors = OpenQA::JobImpact::resolve_factors(
+        config => $cfg,
+        by_class => $app->config->{job_impact_by_class} // {},
+        worker_class => $self->_executing_worker_class($job_settings),
+        job_settings => $job_settings,
+    );
+
+    my $resources = OpenQA::JobImpact::resources($job_settings, $factors);
+    my $power_w = OpenQA::JobImpact::power_w($resources, $factors);
+    my $assessment = OpenQA::JobImpact::assess(
+        seconds => $seconds,
+        resources => $resources,
+        factors => $factors,
+    );
+    return undef unless $assessment;
+
+    my %data = (
+        seconds => $assessment->{seconds},
+        vcpus => $resources->{vcpus},
+        ram_gb => $resources->{ram_gb},
+        power_w => $power_w,
+        energy_kwh => $assessment->{energy_kwh},
+        carbon_g => $assessment->{carbon_g},
+        cost_energy => $assessment->{cost}->{energy},
+        cost_hardware => $assessment->{cost}->{hardware},
+        cost_total => $assessment->{cost}->{total},
+        currency => $factors->{currency} // 'EUR',
+        model_version => $assessment->{model_version},
+        factors => $factors,
+    );
+
+    if (my $impact = $self->impact) {
+        $impact->update(\%data);
+        return $impact;
+    }
+    return $self->create_related('impact', \%data);
+}
+
 sub cancel ($self, $result, $reason = undef) {
     return undef if $self->result ne NONE;
     my %data = (state => CANCELLED, result => $result);
     $data{reason} = $reason if defined $reason;
     $self->release_networks;
     $self->update(\%data);
+    $self->_store_impact;
     $self->enqueue_finalize_job_results;
     my $count = 1;
     if (my $worker = $self->assigned_worker) {
