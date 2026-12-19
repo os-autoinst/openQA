@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+
+# Copyright SUSE LLC
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+"""Run an openQA service against a local development or test environment."""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+from typing import Annotated
+
+import typer
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+TEST_PG_PATH = Path(os.environ.get("TEST_PG_PATH", "/dev/shm/tpg"))
+
+app = typer.Typer()
+
+
+def _resolve_basedir(basedir: Path | None) -> Path:
+    if basedir is not None:
+        return basedir.resolve()
+    from_environment = os.environ.get("OPENQA_BASEDIR")
+    return Path(from_environment).resolve() if from_environment else REPO_ROOT / "t/data"
+
+
+def _ensure_test_database() -> None:
+    status = subprocess.run(["pg_ctl", "-D", str(TEST_PG_PATH), "-s", "status"], check=False, capture_output=True)
+    if status.returncode == 0:
+        return
+    typer.echo(f"Starting test database in {TEST_PG_PATH}")
+    if TEST_PG_PATH.is_dir():
+        subprocess.run(["pg_ctl", "-D", str(TEST_PG_PATH), "-s", "start"], check=True)
+    else:
+        subprocess.run([str(REPO_ROOT / "t/test_postgresql"), str(TEST_PG_PATH)], check=True)
+
+
+def _resolve_service(service: str) -> str:
+    """Resolve the service to run.
+
+    A file named like the service in the working directory wins over the `script/` directory of the
+    checkout, which wins over `PATH`, so `openqa-gru` runs `script/openqa-gru` unless the working
+    directory contains such a file.
+    """
+    path = Path(service)
+    if path.is_absolute() or path.is_file():
+        return str(path.resolve())
+    script = REPO_ROOT / "script" / service
+    return str(script) if script.is_file() else service
+
+
+def _exit_code(returncode: int) -> int:
+    return 128 - returncode if returncode < 0 else returncode
+
+
+def _configure_test_database(environment: dict[str, str]) -> None:
+    _ensure_test_database()
+    environment["TEST_PG"] = f"DBI:Pg:dbname=openqa_test;host={TEST_PG_PATH}"
+    environment["OPENQA_DATABASE"] = "test"
+    environment["OPENQA_WEBUI_MODE"] = "test"
+
+
+@app.command(context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
+def run(
+    ctx: typer.Context,
+    service: Annotated[str, typer.Argument(help="The openQA service to call, e.g. openqa-webui-daemon")],
+    *,
+    basedir: Annotated[
+        Path | None,
+        typer.Option("--basedir", "-b", help="Base directory for openQA data. Defaults to OPENQA_BASEDIR or t/data."),
+    ] = None,
+    test_db: Annotated[
+        bool,
+        typer.Option("--test-db", "-t", help="Use the test database in TEST_PG_PATH, starting it if needed."),
+    ] = False,
+) -> None:
+    """Run an openQA service with OPENQA_BASEDIR pointing to a local data directory."""
+    environment = os.environ.copy()
+    environment["OPENQA_BASEDIR"] = str(_resolve_basedir(basedir))
+    command = _resolve_service(service)
+    try:
+        if test_db:
+            _configure_test_database(environment)
+        returncode = subprocess.run([command, *ctx.args], check=False, env=environment).returncode
+    except FileNotFoundError as error:
+        typer.echo(f"Error: Command '{error.filename or command}' not found.", err=True)
+        sys.exit(127)
+    except subprocess.CalledProcessError as error:
+        typer.echo(f"Error: '{error.cmd[0]}' failed with exit code {_exit_code(error.returncode)}.", err=True)
+        sys.exit(_exit_code(error.returncode))
+    except KeyboardInterrupt:
+        sys.exit(130)
+    sys.exit(_exit_code(returncode))
+
+
+if __name__ == "__main__":
+    app()
