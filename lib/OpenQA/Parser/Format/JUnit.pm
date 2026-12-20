@@ -38,6 +38,7 @@ sub parse ($self, $xml) {
     my $dom = Mojo::DOM->new($xml);
     confess 'Failed parsing XML' if @{$dom->tree} <= 2;
 
+    my %status_map = (success => 'ok', skipped => 'missing', error => 'unknown', failure => 'fail');
     for my $ts ($dom->find('testsuite')->each) {
         my $ts_category = $ts->{package};
         my $script = $ts->{script} ? $ts->{script} : undef;
@@ -71,19 +72,17 @@ sub parse ($self, $xml) {
         };
 
         my $num = 1;
-        for my $tc ($ts, $ts->children('testcase')->each) {
+        my @children = $ts->children->each;
+        my @testcases = grep { $_->tag eq 'testcase' } @children;
+        my $has_system_output = grep { $_->tag =~ /^system-(?:out|err)$/ } @children;
+        for my $tc ($ts, @testcases) {
 
        # create extra entry for whole testsuite  if there is any system-out or system-err outside of particular testcase
-            next if ($tc->tag eq 'testsuite' && $tc->children('system-out, system-err')->size == 0);
+            next if ($tc->tag eq 'testsuite' && !$has_system_output);
 
             my $tc_result = $ts_result;    # use overall testsuite result as fallback
-            if (defined $tc->{status}) {
-                $tc_result = $tc->{status};
-                $tc_result =~ s/^success$/ok/;
-                $tc_result =~ s/^skipped$/missing/;
-                $tc_result =~ s/^error$/unknown/;    # error in the testsuite itself
-                $tc_result =~ s/^failure$/fail/;    # test failed
-                $tc_result =~ s/^softfail.*$/softfail/;    # test softfailed
+            if (defined(my $status = $tc->{status})) {
+                $tc_result = $status_map{$status} // ($status =~ /^softfail.*$/ ? 'softfail' : $status);
             }
 
             if ($tc_result eq 'fail') {
@@ -98,9 +97,8 @@ sub parse ($self, $xml) {
             $text_fn =~ s/[\/.]/_/g;
             $text_fn .= '.txt';
             my $content = "# $tc->{name}\n";
-            for my $out ($tc->children('system-out, system-err, failure, error, skipped')->each) {
-                $content .= '# ' . $out->tag . ": \n\n";
-                $content .= $out->text . "\n";
+            for my $out (grep { $_->tag =~ /^(?:system-out|system-err|failure|error|skipped)$/ } $tc->children->each) {
+                $content .= '# ' . $out->tag . ": \n\n" . $out->text . "\n";
             }
             $details->{text} = $text_fn;
             $details->{title} = $tc->{name};
