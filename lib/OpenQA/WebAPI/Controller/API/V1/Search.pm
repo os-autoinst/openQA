@@ -145,7 +145,7 @@ sub _search_job_templates ($self, $keywords, $limit) {
         {-or => ['me.name' => $like, 'me.description' => $like, 'test_suite.name' => $like]},
         {
             join => 'test_suite',
-            order_by => {-desc => 'group_id'}})->slice(0, $limit);
+            order_by => [{-desc => 'group_id'}, {-asc => 'me.id'}]})->slice(0, $limit);
     while (my $template = $templates->next) {
         my $template_name = $template->name ? $template->name : $template->test_suite->name;
         my $contents = $template_name . "\n" . $template->description;
