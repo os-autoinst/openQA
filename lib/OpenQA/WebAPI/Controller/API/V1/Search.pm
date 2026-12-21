@@ -10,6 +10,8 @@ use IPC::Run;
 use HTTP::Status qw(:constants);
 use Time::Seconds;
 
+use constant MIN_KEYWORDS_LENGTH => 3;
+
 =pod
 
 =head1 NAME
@@ -40,7 +42,8 @@ Renders an array of search results.
 
 =item q
 
-One or multiple keywords, treated as literal strings.
+One or multiple keywords, treated as literal strings. Leading and trailing
+whitespace is removed and at least 3 characters are required.
 
 =back
 
@@ -77,7 +80,7 @@ sub _search_perl_modules ($self, $keywords, $cap) {
         last if $cap < 1;
 
         # Contents of test modules
-        my @cmd = ('git', '-C', $distri, 'grep', '--line-number', '--no-index', '-F', $keywords, '--', '*.p[my]');
+        my @cmd = ('git', '-C', $distri, 'grep', '--line-number', '--no-index', '-F', '-e', $keywords, '--', '*.p[my]');
         my $stdout;
         my $stderr;
         IPC::Run::run(\@cmd, \undef, \$stdout, \$stderr);
@@ -106,10 +109,15 @@ sub _search_perl_modules ($self, $keywords, $cap) {
     return \@results;
 }
 
+sub _like ($keywords) {
+    $keywords =~ s/([\\%_])/\\$1/g;
+    return {like => "%${keywords}%"};
+}
+
 sub _search_job_modules ($self, $keywords, $limit) {
     my @results;
     my $last_job = -1;
-    my $like = {like => "%${keywords}%"};
+    my $like = _like($keywords);
     # Get job modules for distinct jobs (by the columns comprising the computed name)
     my $job_modules = $self->schema->resultset('JobModules')->search(
         {-or => {name => $like}},
@@ -134,7 +142,7 @@ sub _search_job_modules ($self, $keywords, $limit) {
 sub _search_job_templates ($self, $keywords, $limit) {
     my @results;
     my $last_group = -1;
-    my $like = {like => "%${keywords}%"};
+    my $like = _like($keywords);
 
     # Take into account names of test suites in cases where the job template itself has no name or description,
     # but is based off of a test suite
@@ -142,7 +150,7 @@ sub _search_job_templates ($self, $keywords, $limit) {
         {-or => ['me.name' => $like, 'me.description' => $like, 'test_suite.name' => $like]},
         {
             join => 'test_suite',
-            order_by => {-desc => 'group_id'}})->slice(0, $limit);
+            order_by => [{-desc => 'group_id'}, {-asc => 'me.id'}]})->slice(0, $limit);
     while (my $template = $templates->next) {
         my $template_name = $template->name ? $template->name : $template->test_suite->name;
         my $contents = $template_name . "\n" . $template->description;
@@ -159,7 +167,7 @@ sub _search_job_templates ($self, $keywords, $limit) {
 
 sub query ($self) {
     my $validation = $self->validation;
-    $validation->required('q');
+    $validation->required('q', 'trim')->size(MIN_KEYWORDS_LENGTH, undef);
     return $self->reply->validation_error({format => 'json'}) if $validation->has_error;
 
     # Allow n queries per minute, per user (if logged in)
