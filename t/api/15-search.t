@@ -29,7 +29,7 @@ $utils_mock->redefine(
     });
 
 my $t = Test::Mojo->new('OpenQA::WebAPI');
-$t->app->config->{rate_limits}->{search} = 10;
+$t->app->config->{rate_limits}->{search} = 20;
 
 subtest 'Perl modules' => sub {
     $t->get_ok('/api/v1/experimental/search?q=timezone', 'search successful');
@@ -95,6 +95,13 @@ subtest 'Job modules' => sub {
         '/data/total_count' => 1,
         'no additional job module found'
     );
+
+    for my $q ('%25%25%25', '___', '%5C%5C%5C') {
+        $t->get_ok("/api/v1/experimental/search?q=$q", 'search successful');
+        $t->json_is('/data/results/modules' => [], "SQL wildcards in '$q' are interpreted literally");
+    }
+    $t->get_ok('/api/v1/experimental/search?q=m_d', 'search successful');
+    $t->json_is('/data/results/modules/0/contents' => 'tests/lorem/ipsum_dolor.py', 'literal "_" matches');
 };
 
 subtest 'Job templates' => sub {

@@ -109,10 +109,15 @@ sub _search_perl_modules ($self, $keywords, $cap) {
     return \@results;
 }
 
+sub _like ($keywords) {
+    $keywords =~ s/([\\%_])/\\$1/g;
+    return {like => "%${keywords}%"};
+}
+
 sub _search_job_modules ($self, $keywords, $limit) {
     my @results;
     my $last_job = -1;
-    my $like = {like => "%${keywords}%"};
+    my $like = _like($keywords);
     # Get job modules for distinct jobs (by the columns comprising the computed name)
     my $job_modules = $self->schema->resultset('JobModules')->search(
         {-or => {name => $like}},
@@ -137,7 +142,7 @@ sub _search_job_modules ($self, $keywords, $limit) {
 sub _search_job_templates ($self, $keywords, $limit) {
     my @results;
     my $last_group = -1;
-    my $like = {like => "%${keywords}%"};
+    my $like = _like($keywords);
 
     # Take into account names of test suites in cases where the job template itself has no name or description,
     # but is based off of a test suite
