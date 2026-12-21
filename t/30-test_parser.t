@@ -563,6 +563,33 @@ subtest junit_parse => sub {
     is $_->{result}, 'softfail', 'All testcases are softfailing' for @{$parser->results->first->details};
 };
 
+subtest 'junit status mapping and testsuite system output' => sub {
+    my $parser = OpenQA::Parser::Format::JUnit->new;
+    $parser->parse(<<~'XML');
+<?xml version="1.0"?>
+<testsuites>
+ <testsuite package="foo.bar" tests="6">
+  <testcase name="ok" status="success"/>
+  <testcase name="skip" status="skipped"/>
+  <testcase name="error" status="error"/>
+  <testcase name="fail" status="failure"/>
+  <testcase name="soft" status="softfail-known"/>
+  <testcase name="other" status="running"/>
+ </testsuite>
+ <testsuite package="foo.system" name="system" tests="0">
+  <system-out>hello</system-out>
+ </testsuite>
+ <testsuite package="foo.other" tests="0"/>
+</testsuites>
+XML
+    is_deeply [map { $_->{result} } @{$parser->results->first->details}],
+      [qw(ok missing unknown fail softfail running)], 'status attributes map to openQA results';
+    is $parser->results->first->result, 'fail', 'testsuite result reflects failing testcase';
+    is $parser->results->size, 3, 'one result per testsuite';
+    is_deeply [map { $_->{result} } @{$parser->results->get(1)->details}], ['ok'],
+      'system output suite uses testsuite result';
+};
+
 sub test_tap_file ($p) {
     is $p->results->size, 1, 'Expected 1 results';
     $p->results->each(
