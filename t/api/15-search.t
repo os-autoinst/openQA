@@ -160,7 +160,12 @@ subtest 'Errors' => sub {
     $t->get_ok('/api/v1/experimental/search', 'Search succesful');
     $t->json_is('/error' => 'Erroneous parameters (q missing)', 'no search terms results in error');
 
-    $t->get_ok('/api/v1/experimental/search?q=*', 'wildcard is interpreted literally');
+    for my $q ('', '%20%20%20%20', 'ab', '%20ab%20') {
+        $t->get_ok("/api/v1/experimental/search?q=$q")->status_is(400, "too short query '$q' rejected");
+        $t->json_is('/error' => 'Erroneous parameters (q invalid)', "error for too short query '$q'");
+    }
+
+    $t->get_ok('/api/v1/experimental/search?q=import%20*', 'wildcard is interpreted literally');
     $t->json_is(
         '/data/results/code/0' => {
             occurrence => 'opensuse/tests/openQA/search.py',

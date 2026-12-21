@@ -10,6 +10,8 @@ use IPC::Run;
 use HTTP::Status qw(:constants);
 use Time::Seconds;
 
+use constant MIN_KEYWORDS_LENGTH => 3;
+
 =pod
 
 =head1 NAME
@@ -40,7 +42,8 @@ Renders an array of search results.
 
 =item q
 
-One or multiple keywords, treated as literal strings.
+One or multiple keywords, treated as literal strings. Leading and trailing
+whitespace is removed and at least 3 characters are required.
 
 =back
 
@@ -159,7 +162,7 @@ sub _search_job_templates ($self, $keywords, $limit) {
 
 sub query ($self) {
     my $validation = $self->validation;
-    $validation->required('q');
+    $validation->required('q', 'trim')->size(MIN_KEYWORDS_LENGTH, undef);
     return $self->reply->validation_error({format => 'json'}) if $validation->has_error;
 
     # Allow n queries per minute, per user (if logged in)
