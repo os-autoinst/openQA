@@ -80,7 +80,7 @@ sub _search_perl_modules ($self, $keywords, $cap) {
         last if $cap < 1;
 
         # Contents of test modules
-        my @cmd = ('git', '-C', $distri, 'grep', '--line-number', '--no-index', '-F', $keywords, '--', '*.p[my]');
+        my @cmd = ('git', '-C', $distri, 'grep', '--line-number', '--no-index', '-F', '-e', $keywords, '--', '*.p[my]');
         my $stdout;
         my $stderr;
         IPC::Run::run(\@cmd, \undef, \$stdout, \$stderr);

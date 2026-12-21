@@ -181,6 +181,9 @@ subtest 'Errors' => sub {
         '* finds literal *'
     );
 
+    $t->get_ok('/api/v1/experimental/search?q=--invert-match', 'search successful');
+    $t->json_is('/data/results/code' => [], 'keywords are not interpreted as git grep options');
+
     $t->app->config->{rate_limits}->{search} = 3;
     $t->get_ok('/api/v1/experimental/search?q=timezone', 'Search succesful') for (1 .. 3);
     $t->json_is('/error' => 'Rate limit exceeded', 'rate limit triggered');
