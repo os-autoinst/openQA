@@ -16,6 +16,7 @@ use Time::Moment;
 use File::Spec::Functions 'catfile';
 use Sys::Hostname;
 use Feature::Compat::Try;
+use Scalar::Util 'refaddr';
 
 our @EXPORT_OK = qw(
   log_debug
@@ -29,6 +30,8 @@ our @EXPORT_OK = qw(
   log_format_callback
   get_channel_handle
   setup_log
+  setup_log_format
+  redirect_warnings_to_log
   redact_settings
   redact_settings_in_file
   format_settings
@@ -159,6 +162,47 @@ sub add_log_channel ($channel, %options) {
 # The default format for logging
 sub log_format_callback ($time, $level, @lines) { '[' . Time::Moment->now . "] [$level] " . join(' ', @lines) . "\n" }
 
+sub _stdout_format_callback ($time, $level, @parts) { "[$level] " . join(' ', @parts) . "\n" }
+
+# see sd-daemon(3): journald assigns the priority given via a "<N>" prefix to each line
+# note: These are the levels from syslog.h; Mojo::Log's short format uses notice (5) for info and info (6) for debug
+#       instead which is why it is not used.
+my %JOURNAL_PRIORITIES = (trace => 7, debug => 7, info => 6, warn => 4, error => 3, fatal => 2);
+
+sub _journal_format_callback ($time, $level, @parts) {
+    my $prefix = '<' . ($JOURNAL_PRIORITIES{$level} // 6) . '>';
+    my $msg = _stdout_format_callback($time, $level, @parts);
+    $msg =~ s/^/$prefix/mg;
+    return $msg;
+}
+
+# see systemd.exec(5): JOURNAL_STREAM contains device and inode of the stream connected to journald
+sub _handle_is_journal ($handle) {
+    return 0 unless my $journal_stream = $ENV{JOURNAL_STREAM};
+    my ($dev, $ino) = stat $handle;
+    return defined $ino && $journal_stream eq "$dev:$ino";
+}
+
+# sets the format for logging to stdout/stderr, passing log levels as priorities if connected to journald
+sub setup_log_format ($log) {
+    $log->format(_handle_is_journal($log->handle) ? \&_journal_format_callback : \&_stdout_format_callback);
+}
+
+# log Perl warnings (which would otherwise end up on STDERR without any log level) as warnings and pass them on to
+# any previously installed handler (e.g. the one of Carp::Always or Test::Warnings)
+my $WARN_HANDLER;
+
+sub redirect_warnings_to_log ($log = undef) {
+    my $previous = $SIG{__WARN__};
+    return if ref $previous && $WARN_HANDLER && refaddr $previous == refaddr $WARN_HANDLER;
+    $WARN_HANDLER = $SIG{__WARN__} = sub (@args) {
+        my $msg = join '', @args;
+        chomp $msg;
+        $log ? _try_logging_to_channel(warn => $msg, $log) : log_warning($msg);
+        $previous->(@args) if ref $previous eq 'CODE';
+    };
+}
+
 # Removes a channel from defaults.
 sub _remove_channel_from_defaults ($channel) {
     $LOG_DEFAULTS{CHANNELS} = [grep { $_ ne $channel } @{$LOG_DEFAULTS{CHANNELS}}];
@@ -198,7 +242,7 @@ sub setup_log ($app, $logfile = undef, $logdir = undef, $level = undef) {
     }
     else {
         $log = Mojo::Log->new(%settings, handle => \*STDOUT);
-        $log->format(sub ($time, $level, @parts) { "[$level] " . join(' ', @parts) . "\n" });
+        setup_log_format($log);
     }
 
     $app->log($log);

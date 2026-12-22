@@ -9,7 +9,7 @@ use Mojo::Server::Daemon;
 use Scalar::Util qw(looks_like_number);
 use Time::Seconds;
 use OpenQA::App;
-use OpenQA::Log qw(log_debug setup_log);
+use OpenQA::Log qw(log_debug setup_log redirect_warnings_to_log);
 use OpenQA::Schema;
 use OpenQA::Scheduler::Model::Jobs;
 use OpenQA::Setup;
@@ -66,6 +66,7 @@ sub startup ($self) {
 
 sub run ($class = undef) {
     local $RUNNING = 1;
+    redirect_warnings_to_log;
     (__PACKAGE__ // $class)->new->start;
 }
 
