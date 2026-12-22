@@ -54,7 +54,16 @@ function responseErrorMessage(error) {
     let msg;
     try {
       const json = JSON.parse(text);
-      msg = json?.error ? json.error.split(/\n/)[0] : json?.error_status || fallback;
+      if (typeof json?.error === 'string' && json.error) {
+        msg = json.error.split(/\n/)[0];
+      } else if (
+        (typeof json?.error_status === 'number' || typeof json?.error_status === 'string') &&
+        json.error_status
+      ) {
+        msg = String(json.error_status);
+      } else {
+        msg = fallback;
+      }
     } catch {
       msg = text.trim() || fallback;
     }
@@ -71,7 +80,7 @@ function fetchJSON(url) {
 
 function flashSearchError(spinner, error) {
   spinner.style.display = 'none';
-  responseErrorMessage(error).then(msg => addFlash('danger', 'Search resulted in error: ' + msg));
+  responseErrorMessage(error).then(msg => addFlash('danger', 'Search resulted in error: ' + htmlEscape(msg)));
 }
 
 function makeFlashElement(text) {
@@ -483,7 +492,7 @@ function restartJob(ajaxUrl, jobIds, comment, options = {}) {
   const showError = function (reason) {
     let errorMessage = '<strong>Unable to restart job';
     if (reason) {
-      errorMessage += ':</strong> ' + reason;
+      errorMessage += ':</strong> ' + htmlEscape(reason);
     } else {
       errorMessage += '.</strong>';
     }
