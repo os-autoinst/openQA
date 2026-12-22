@@ -266,7 +266,8 @@ sub _retry_delay ($self, $is_webui_busy, $tx = undef) {
     my $settings = $self->worker->settings;
     my $host_specific_settings = $settings->webui_host_specific_settings->{$self->webui_host} // {};
     my $retry_after_delay = $self->ua->evaluate_retry_after($tx);
-    return $retry_after_delay if defined $retry_after_delay;
+    # treat Retry-After of 0 or a date in the past as if it was not specified
+    return $retry_after_delay if defined $retry_after_delay && $retry_after_delay > 0;
     my $delay = $host_specific_settings->{$key} // $settings->global_settings->{$key};
     # Only shorten the configured delay so the configured upper bound is still respected.
     return $delay * (1 - rand RETRY_DELAY_JITTER);

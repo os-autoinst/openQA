@@ -791,6 +791,12 @@ subtest 'registration failure when web UI is busy' => sub {
     $make_res->(429, 300);
     is $events[-1]->{retry_after}, 300, 'Retry-After header honored';
     like $events[-1]->{ws_error_message}, qr/Failed to register.*429 response: busy/, 'error message';
+    $make_res->(429, 0);
+    is $client->status, 'failed', 'client not disabled on 429 with invalid Retry-After';
+    $check_busy_delay->(90);
+    $make_res->(429, 'Wed, 21 Oct 2015 07:28:00 GMT');
+    is $client->status, 'failed', 'client not disabled on 429 with Retry-After date in the past';
+    $check_busy_delay->(90);
     $make_res->(403);
     is $client->status, 'disabled', 'client still disabled on other 4xx';
     ok !exists $events[-1]->{retry_after}, 'no retry delay on other 4xx';
