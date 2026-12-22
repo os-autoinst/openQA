@@ -439,6 +439,23 @@ subtest 'Repository download with rsync link-dest deduplication' => sub {
       'absolute link-dest is logged';
     $cache_log = '';
 
+    my $vanishing_baseline = $tempdir->child('repo', 'fixed', 'vanishing-baseline')->make_path;
+    my $real_realpath = \&OpenQA::Downloader::realpath;
+    my $realpath_mock = Test::MockModule->new('OpenQA::Downloader');
+    $realpath_mock->redefine(
+        realpath => sub ($path) {
+            return undef if $path eq $vanishing_baseline->to_string;
+            return $real_realpath->($path);
+        });
+    is $downloader->download($from, $repo_dir, {link_dest => 'vanishing-baseline'}), undef,
+      'rsync download succeeds when a link-dest vanishes before resolution';
+    is_deeply [grep { m{^--link-dest=} } @$called_cmd], [], 'link-dest that vanishes before resolution is ignored';
+    like $cache_log,
+      qr{Ignoring repository link destination "vanishing-baseline" not a usable directory below "[^"]+"},
+      'link-dest that vanishes before resolution is logged';
+    $realpath_mock->unmock('realpath');
+    $cache_log = '';
+
     my $symlinked_baseline = $tempdir->child('repo', 'fixed', 'escaped-baseline');
     symlink $outside_baseline, $symlinked_baseline or die "Unable to create symlink: $!";
     is $downloader->download($from, $repo_dir, {link_dest => 'escaped-baseline'}), undef,

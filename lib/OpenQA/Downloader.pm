@@ -13,6 +13,7 @@ use OpenQA::Utils qw(human_readable_size check_df is_repo_download redact_url_cr
 use Time::HiRes 'sleep';
 use Feature::Compat::Try;
 use HTTP::Status qw(:constants);
+use Cwd 'realpath';
 use File::Which qw(which);
 
 has attempts => 5;
@@ -147,11 +148,11 @@ sub _link_dest_path ($self, $target_dir, $name, $link_dest) {
         push @candidates, path($target_dir, 'fixed', "${prefix}-CURRENT"), path($target_dir, "${prefix}-CURRENT")
           if $prefix ne $name;
     }
-    my $resolved_target_dir = path($target_dir)->realpath->to_string;
+    my $resolved_target_dir = realpath($target_dir) // '';
     for my $candidate (@candidates) {
         next unless -d $candidate;
-        my $resolved = $candidate->realpath->to_string;
-        next unless index($resolved, "$resolved_target_dir/") == 0;
+        my $resolved = realpath($candidate->to_string);
+        next unless defined $resolved && index($resolved, "$resolved_target_dir/") == 0;
         return $candidate;
     }
     $self->log->warn(qq{Ignoring repository link destination "$link_dest" not a usable directory below "$target_dir"})
