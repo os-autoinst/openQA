@@ -367,35 +367,36 @@ sub _check_free_space ($self, $url, $target, $if_none_match, $options) {
     # extracted asset needs more space than the Content-Length of the compressed download
     my $ua = $self->ua;
     my $log = $self->log;
+    my $log_url = redact_url_credentials($url);
     # an unchanged asset transfers no body, so its size does not have to fit
     my $tx = $self->_conditional_request(HEAD => $url, $if_none_match);
     my $res = $ua->start($tx)->res;
     if (defined $res->code && $res->code == HTTP_NOT_MODIFIED) {
-        $log->info(qq{Skipping space check for "$url": asset unchanged});
+        $log->info(qq{Skipping space check for "$log_url": asset unchanged});
         return undef;
     }
     unless ($res->is_success) {    # the actual download reports problems with the URL
         my $reason = $res->code ? 'status ' . $res->code : $res->error->{message};
-        $log->info(qq{Skipping space check for "$url": HEAD request failed with $reason});
+        $log->info(qq{Skipping space check for "$log_url": HEAD request failed with $reason});
         return undef;
     }
     # free space is what check_df reports, so a copy the replacement frees is not part of the requirement
     my $length = $res->headers->content_length;
     unless ($length) {
-        $log->info(qq{Skipping space check for "$url": no Content-Length announced});
+        $log->info(qq{Skipping space check for "$log_url": no Content-Length announced});
         return undef;
     }
     my %checked_device;
     for my $dir ($ENV{MOJO_TMPDIR}, $target->dirname->to_string) {
         # the spool and the target usually share a filesystem, where one check and one reclaim suffice
         next if $checked_device{$self->_device($dir)}++;
-        my $available = $self->_available_space($dir, $url);
+        my $available = $self->_available_space($dir, $log_url);
         next unless defined $available;
         next if $available >= $length;
         # the caller may be able to free space for the announced size, e.g. the cache purging assets
         if ($options->{on_insufficient_space}) {
             $options->{on_insufficient_space}->($length);
-            $available = $self->_available_space($dir, $url);
+            $available = $self->_available_space($dir, $log_url);
             next unless defined $available;
             next if $available >= $length;
         }
