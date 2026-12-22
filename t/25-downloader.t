@@ -463,6 +463,19 @@ subtest 'Repository download with rsync link-dest deduplication' => sub {
     like $cache_log,
       qr{Ignoring repository link destination "vanishing-baseline" not a usable directory below "[^"]+"},
       'link-dest that vanishes before resolution is logged';
+    $cache_log = '';
+    $realpath_mock->redefine(
+        realpath => sub ($path) {
+            return undef if $path eq $tempdir->child('repo')->to_string;
+            return $real_realpath->($path);
+        });
+    is $downloader->download($from, $repo_dir, {link_dest => 'standard-CURRENT'}), undef,
+      'rsync download succeeds when the repository directory cannot be resolved';
+    is_deeply [grep { m{^--link-dest=} } @$called_cmd], [],
+      'link-dest is ignored when the repository directory cannot be resolved';
+    like $cache_log,
+      qr{Ignoring repository link destination "standard-CURRENT" not a usable directory below "[^"]+"},
+      'rejected link-dest is logged when the repository directory cannot be resolved';
     $realpath_mock->unmock('realpath');
     $cache_log = '';
 
