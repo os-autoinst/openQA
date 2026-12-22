@@ -18,6 +18,9 @@ use OpenQA::JobSettings::Lifecycle qw(
   parse_lifecycle_rules
   check_setting
   check_settings
+  format_matches
+  add_warnings
+  apply_test_suffix
   validate_settings_for_submission
   apply_lifecycle_prio
   lifecycle_matches
@@ -124,6 +127,40 @@ subtest 'check_settings' => sub {
     my @m_hash = check_settings({K1 => 'v1', K2 => 'something_else', K3 => 'safe'}, $rules);
     is scalar(@m_hash), 2, 'Found 2 matches in hash';
     is $m_hash[0]->{key}, 'K1', 'Matches are ordered by setting key';
+};
+
+subtest 'format_matches and add_warnings' => sub {
+    my $matches = [
+        {key => 'K1', value => 'v1', level => 'error', explanation => 'Exp 1'},
+        {key => 'K2', value => undef, level => 'info', explanation => 'Exp 2'},
+        {key => 'K3', value => 'v3', level => 'warning', explanation => 'Exp 3'},
+    ];
+    is_deeply [format_matches($matches)],
+      [
+        "Setting 'K1' with value 'v1' is rejected by a lifecycle rule: Exp 1",
+        "Setting 'K2' with value '' has a lifecycle notice: Exp 2",
+        "Setting 'K3' with value 'v3' has a lifecycle notice: Exp 3",
+      ],
+      'Formats error and non-error matches including missing values';
+    my $warnings = ["Setting 'K3' with value 'v3' has a lifecycle notice: Exp 3"];
+    add_warnings($matches, $warnings);
+    is_deeply $warnings,
+      [
+        "Setting 'K3' with value 'v3' has a lifecycle notice: Exp 3",
+        "Setting 'K2' with value '' has a lifecycle notice: Exp 2",
+      ],
+      'Adds only new non-error warnings';
+    add_warnings([], $warnings);
+    add_warnings($matches, undef);
+    is scalar(@$warnings), 2, 'Empty matches or missing warning list leaves warnings unchanged';
+};
+
+subtest 'apply_test_suffix' => sub {
+    my $settings = {TEST => 'foo', 'TEST+' => ':suffix'};
+    apply_test_suffix($settings, delete $settings->{'TEST+'});
+    is_deeply $settings, {TEST => 'foo:suffix'}, 'Appends suffix and removes TEST+';
+    apply_test_suffix($settings, undef);
+    is $settings->{TEST}, 'foo:suffix', 'Missing suffix leaves TEST unchanged';
 };
 
 subtest 'validate_settings_for_submission' => sub {

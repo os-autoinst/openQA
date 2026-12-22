@@ -125,6 +125,22 @@ subtest 'instance defaults from config' => sub {
       ->json_is('/settings/desktop' => undef, 'lower case key of the same name ignored');
 };
 
+subtest 'lifecycle rules reject custom test jobs' => sub {
+    local $t->app->config->{job_settings_lifecycle}
+      = {rule_error => 'BAD_SETTING:=~foo:error:BAD_SETTING is not allowed'};
+    delete $t->app->config->{misc_limits}->{job_settings_lifecycle_rules};
+    $t->post_ok(
+        $url,
+        form => {
+            HDD_1 => 'foo.qcow2',
+            CUSTOM_TEST_URL => 'https://example.org/r',
+            BAD_SETTING => 'foo_val',
+        }
+    )->status_is(400, 'error-level setting rejected')
+      ->json_like('/error' => qr/Setting 'BAD_SETTING' with value 'foo_val' is rejected by a lifecycle rule/);
+    delete $t->app->config->{misc_limits}->{job_settings_lifecycle_rules};
+};
+
 subtest 'job with generic test module created' => sub {
     $t->post_ok($url, form => {HDD_1 => 'foo.qcow2', CUSTOM_TEST_URL => 'https://example.org/r', schedule => 'boot'})
       ->status_is(200, 'custom test job created')->json_is('/test_module' => $generic_module);

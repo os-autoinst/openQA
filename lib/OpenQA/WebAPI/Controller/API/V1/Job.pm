@@ -7,7 +7,7 @@ use Mojo::Base 'Mojolicious::Controller', -signatures;
 use OpenQA::App;
 use OpenQA::Utils qw(:DEFAULT assetdir temp_chunk_folder_name);
 use OpenQA::JobSettings;
-use OpenQA::JobSettings::Lifecycle qw(validate_settings_for_submission);
+use OpenQA::JobSettings::Lifecycle qw(add_warnings validate_settings_for_submission);
 use OpenQA::Jobs::Constants;
 use OpenQA::JobDependencies::Constants qw(CHAINED PARALLEL DIRECTLY_CHAINED);
 use OpenQA::Resource::Jobs;
@@ -327,6 +327,10 @@ sub _create_job ($self, $global_params, $job_suffix, $job_specific_params, $mini
     else {
         OpenQA::JobSettings::parse_url_settings($job_settings);
     }
+    my @matches = $self->lifecycle_matches($job_settings);
+    if (grep { $_->{level} ne 'error' } @matches) {
+        add_warnings(\@matches, $self->{_json}->{warnings} //= []);
+    }
     my $downloads = create_downloads_list($job_settings);
     $self->_eval_dependency($job_suffix, $job_settings, _START_AFTER => CHAINED);
     $self->_eval_dependency($job_suffix, $job_settings, _START_DIRECTLY_AFTER => DIRECTLY_CHAINED);
@@ -429,6 +433,7 @@ sub create ($self) {
         $json->{error} = $e;
         delete $json->{id};
         delete $json->{ids};
+        delete $json->{warnings};
         $gru->obsolete_minion_jobs(\@minion_ids);
     }
 
