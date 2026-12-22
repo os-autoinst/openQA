@@ -402,11 +402,11 @@ subtest 'Repository download with rsync link-dest deduplication' => sub {
         });
     is $downloader->download($from, $repo_dir), undef, 'rsync download succeeds with auto link-dest';
     ok -d $repo_dir, 'Repository directory created';
-    ok + (grep { $_ eq "--link-dest=$baseline" } @$called_cmd), 'auto link-dest passed to rsync';
+    ok +(grep { $_ eq "--link-dest=$baseline" } @$called_cmd), 'auto link-dest passed to rsync';
 
     is $downloader->download($from, $repo_dir, {link_dest => 'standard-CURRENT'}), undef,
       'rsync download succeeds with explicit link-dest';
-    ok + (grep { $_ eq "--link-dest=$baseline" } @$called_cmd), 'explicit link-dest passed to rsync';
+    ok +(grep { $_ eq "--link-dest=$baseline" } @$called_cmd), 'explicit link-dest passed to rsync';
 
     is $downloader->download($from, $repo_dir, {link_dest => '../../etc'}), undef,
       'rsync download succeeds with a link-dest escaping the asset directory';
@@ -437,7 +437,7 @@ subtest 'Repository download with rsync link-dest deduplication' => sub {
     my $relative_baseline = $tempdir->child('repo', 'custom-baseline')->make_path;
     is $downloader->download($from, $repo_dir, {link_dest => 'custom-baseline'}), undef,
       'rsync download succeeds with a link-dest below the asset directory';
-    ok + (grep { $_ eq "--link-dest=$relative_baseline" } @$called_cmd),
+    ok +(grep { $_ eq "--link-dest=$relative_baseline" } @$called_cmd),
       'link-dest below the asset directory is passed to rsync';
 
     my $outside_baseline = $tempdir->child('outside-baseline')->make_path->to_string;
@@ -516,7 +516,7 @@ subtest 'Repository download with rsync password file' => sub {
     );
     is $auth_downloader->download($from, $repo_dir), undef, 'rsync download succeeds with password file';
     ok -d $repo_dir, 'Repository directory created';
-    ok + (grep { $_ eq "--password-file=$pwd_file" } @$called_cmd), 'password-file passed to rsync';
+    ok +(grep { $_ eq "--password-file=$pwd_file" } @$called_cmd), 'password-file passed to rsync';
     $cache_log = '';
 };
 
@@ -591,7 +591,7 @@ subtest 'Repository download keeps credentials out of the command line and the l
 
     is $downloader->download('rsync://user:s3cret@example.com/repos/standard', $repo_dir), undef,
       'rsync download with credentials succeeds';
-    ok + (grep { m{^--password-file=} } @$called_cmd), 'rsync reads the password from a file';
+    ok +(grep { m{^--password-file=} } @$called_cmd), 'rsync reads the password from a file';
     is_deeply [grep { m{^rsync://} } @$called_cmd], ['rsync://user@example.com/repos/standard/'],
       'rsync URL keeps the user but not the password';
     is $credentials_content, 's3cret', 'rsync password file contains the password only';
