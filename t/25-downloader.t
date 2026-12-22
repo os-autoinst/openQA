@@ -416,12 +416,22 @@ subtest 'Repository download with rsync link-dest deduplication' => sub {
     $cache_log = '';
 
     is $downloader->download($from, $repo_dir, {link_dest => '../fixed/standard-CURRENT'}), undef,
-      'rsync download succeeds with a link-dest containing .. inside the asset directory';
+      'rsync download succeeds with a leading .. component inside the asset directory';
     is_deeply [grep { m{^--link-dest=} } @$called_cmd], [],
-      'link-dest containing .. inside the asset directory is ignored';
+      'link-dest with a leading .. component inside the asset directory is ignored';
     like $cache_log,
       qr{Ignoring repository link destination "\.\./fixed/standard-CURRENT" absolute or containing "\.\."},
-      'link-dest containing .. inside the asset directory is logged';
+      'link-dest with a leading .. component inside the asset directory is logged';
+    $cache_log = '';
+
+    $tempdir->child('repo', 'fixed', 'subdir')->make_path;
+    is $downloader->download($from, $repo_dir, {link_dest => 'subdir/../standard-CURRENT'}), undef,
+      'rsync download succeeds with a non-leading .. component inside the asset directory';
+    is_deeply [grep { m{^--link-dest=} } @$called_cmd], [],
+      'link-dest with a non-leading .. component inside the asset directory is ignored';
+    like $cache_log,
+      qr{Ignoring repository link destination "subdir/\.\./standard-CURRENT" absolute or containing "\.\."},
+      'link-dest with a non-leading .. component inside the asset directory is logged';
     $cache_log = '';
 
     my $relative_baseline = $tempdir->child('repo', 'custom-baseline')->make_path;
@@ -462,14 +472,16 @@ subtest 'Repository download with rsync link-dest deduplication' => sub {
       'rsync download succeeds with a symlinked link-dest escaping the asset directory';
     is_deeply [grep { m{^--link-dest=} } @$called_cmd], [],
       'symlinked link-dest escaping the asset directory is ignored';
-    like $cache_log, qr{Ignoring repository link destination "escaped-baseline" not a usable directory below},
+    like $cache_log,
+      qr{Ignoring repository link destination "escaped-baseline" not a usable directory below "[^"]+"},
       'symlinked link-dest escaping the asset directory is logged';
     $cache_log = '';
 
     is $downloader->download($from, $repo_dir, {link_dest => 'missing-baseline'}), undef,
       'rsync download succeeds with a missing link-dest';
     is_deeply [grep { m{^--link-dest=} } @$called_cmd], [], 'missing link-dest is ignored';
-    like $cache_log, qr{Ignoring repository link destination "missing-baseline" not a usable directory below},
+    like $cache_log,
+      qr{Ignoring repository link destination "missing-baseline" not a usable directory below "[^"]+"},
       'missing link-dest is logged';
     $cache_log = '';
 
@@ -477,7 +489,8 @@ subtest 'Repository download with rsync link-dest deduplication' => sub {
     is $downloader->download($from, $repo_dir, {link_dest => 'file-baseline'}), undef,
       'rsync download succeeds with a non-directory link-dest';
     is_deeply [grep { m{^--link-dest=} } @$called_cmd], [], 'non-directory link-dest is ignored';
-    like $cache_log, qr{Ignoring repository link destination "file-baseline" not a usable directory below},
+    like $cache_log,
+      qr{Ignoring repository link destination "file-baseline" not a usable directory below "[^"]+"},
       'non-directory link-dest is logged';
     $cache_log = '';
 };
@@ -851,6 +864,10 @@ subtest 'Repository download restores its own backup when the target is missing'
     is $downloader->download($from, $repo_dir, {is_repo => 1}), undef, 'Empty remote keeps own restored backup';
     is $repo_dir->child('previous')->slurp, 'own', 'Own backup restored as the repository';
     ok !-e $own_backup, 'Own backup no longer left behind';
+    $own_backup->make_path->child('leftover')->spurt('stale');
+    is $downloader->download($from, $repo_dir, {is_repo => 1}), undef,
+      'Empty remote keeps the repository when its own backup is left behind';
+    ok !-e $own_backup, 'Own backup removed once the target exists';
     $cache_log = '';
 };
 
