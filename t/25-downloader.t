@@ -454,7 +454,7 @@ subtest 'Repository download with rsync link-dest deduplication' => sub {
     my $realpath_mock = Test::MockModule->new('OpenQA::Downloader');
     $realpath_mock->redefine(
         realpath => sub ($path) {
-            return undef if $path eq $vanishing_baseline->to_string;
+            $vanishing_baseline->remove_tree if $path eq $vanishing_baseline->to_string;
             return $real_realpath->($path);
         });
     is $downloader->download($from, $repo_dir, {link_dest => 'vanishing-baseline'}), undef,

@@ -148,11 +148,14 @@ sub _link_dest_path ($self, $target_dir, $name, $link_dest) {
         push @candidates, path($target_dir, 'fixed', "${prefix}-CURRENT"), path($target_dir, "${prefix}-CURRENT")
           if $prefix ne $name;
     }
-    my $resolved_target_dir = realpath($target_dir) // '';
+    my $resolved_target_dir = realpath($target_dir);
     for my $candidate (@candidates) {
         next unless -d $candidate;
         my $resolved = realpath($candidate->to_string);
-        next unless defined $resolved && index($resolved, "$resolved_target_dir/") == 0;
+        next unless defined $resolved_target_dir
+          && defined $resolved
+          && -d $resolved
+          && index($resolved, "$resolved_target_dir/") == 0;
         return $candidate;
     }
     $self->log->warn(qq{Ignoring repository link destination "$link_dest" not a usable directory below "$target_dir"})
