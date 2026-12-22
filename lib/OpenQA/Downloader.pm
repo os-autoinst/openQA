@@ -152,7 +152,8 @@ sub _link_dest_path ($self, $target_dir, $name, $link_dest) {
     for my $candidate (@candidates) {
         next unless -d $candidate;
         my $resolved = realpath($candidate->to_string);
-        next unless defined $resolved_target_dir
+        next
+          unless defined $resolved_target_dir
           && defined $resolved
           && -d $resolved
           && index($resolved, "$resolved_target_dir/") == 0;
@@ -353,7 +354,10 @@ sub _available_space ($self, $dir, $url) {
     my $log = $self->log;
     my $available;
     try { $available = (check_df($dir))[0] }
-    catch ($e) { chomp $e; $log->info(qq{Skipping space check for "$url": $e}) }
+    catch ($e) {
+        chomp $e;
+        $log->info('Skipping space check for "' . redact_url_credentials($url) . '": ' . $e);
+    }
     return $available;
 }
 
@@ -393,13 +397,13 @@ sub _check_free_space ($self, $url, $target, $if_none_match, $options) {
     for my $dir ($ENV{MOJO_TMPDIR}, $target->dirname->to_string) {
         # the spool and the target usually share a filesystem, where one check and one reclaim suffice
         next if $checked_device{$self->_device($dir)}++;
-        my $available = $self->_available_space($dir, $log_url);
+        my $available = $self->_available_space($dir, $url);
         next unless defined $available;
         next if $available >= $length;
         # the caller may be able to free space for the announced size, e.g. the cache purging assets
         if ($options->{on_insufficient_space}) {
             $options->{on_insufficient_space}->($length);
-            $available = $self->_available_space($dir, $log_url);
+            $available = $self->_available_space($dir, $url);
             next unless defined $available;
             next if $available >= $length;
         }

@@ -1121,6 +1121,45 @@ subtest 'Download log has URL credentials redacted' => sub {
     $cache_log = '';
 };
 
+subtest 'Space check logs have URL credentials redacted' => sub {
+    my $credential_host = $host =~ s{://}{://user:s3cret\@}r;
+    my $redacted_host = $host =~ s{://}{://user:***\@}r;
+    my $asset_url = qq{$credential_host/tests/922756/asset/hdd/sle-12-SP3-x86_64-0368-200\@64bit.qcow2};
+    is $downloader->download($asset_url, $to), undef, 'Download with credentials succeeds';
+    unlike $cache_log, qr/s3cret/, 'download log redacts the URL password';
+    $cache_log = '';
+    is $downloader->download($asset_url, $to, {etag => 'andi $a3, $t1, 41399'}), undef, 'Unchanged asset succeeds';
+    like $cache_log, qr{Skipping space check for "\Q$redacted_host\E[^"]*": asset unchanged},
+      'unchanged space check logs the redacted URL';
+    unlike $cache_log, qr/s3cret/, 'unchanged space check log redacts the URL password';
+    $cache_log = '';
+
+    my $no_head_url = qq{$credential_host/tests/922756/asset/hdd/sle-12-SP3-x86_64-0368-200_no_head\@64bit.qcow2};
+    is $downloader->download($no_head_url, $to), undef, 'Download without HEAD succeeds';
+    like $cache_log, qr{Skipping space check for "\Q$redacted_host\E[^"]*": HEAD request failed},
+      'failed HEAD space check logs the redacted URL';
+    unlike $cache_log, qr/s3cret/, 'failed HEAD space check log redacts the URL password';
+    $cache_log = '';
+
+    my $no_length_url
+      = qq{$credential_host/tests/922756/asset/hdd/sle-12-SP3-x86_64-0368-200_no_content_length\@64bit.qcow2};
+    is $downloader->download($no_length_url, $to), undef, 'Download without Content-Length succeeds';
+    like $cache_log, qr{Skipping space check for "\Q$redacted_host\E[^"]*": no Content-Length announced},
+      'missing Content-Length space check logs the redacted URL';
+    unlike $cache_log, qr/s3cret/, 'missing Content-Length space check log redacts the URL password';
+    $cache_log = '';
+    unlink $to;
+
+    my $mock = Test::MockModule->new('OpenQA::Downloader');
+    $mock->redefine(check_df => sub { die "Unable to determine storage usage of '$_[0]'\n" });
+    is $downloader->download($asset_url, $to), undef, 'Download proceeds when storage usage is unknown';
+    like $cache_log,
+      qr{Skipping space check for "\Q$redacted_host\E[^"]*": Unable to determine storage usage},
+      'storage usage space check logs the redacted URL';
+    unlike $cache_log, qr/s3cret/, 'storage usage space check log redacts the URL password';
+    unlink $to;
+};
+
 stop_server;
 
 done_testing();
