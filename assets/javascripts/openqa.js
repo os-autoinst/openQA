@@ -170,7 +170,9 @@ function updateQueryParams(params) {
       }
     });
   });
-  history.replaceState({}, document.title, `?${search.join('&')}${hash}`);
+  const searchString = search.length > 0 ? '?' + search.join('&') : '';
+  const url = window.location.pathname + searchString + hash;
+  history.replaceState({}, document.title, url);
 }
 
 function setupTablePersistence(table, options = {}) {
@@ -306,7 +308,8 @@ function makeUrlPort(servicePortDelta) {
     // don't put a port in the URL if there's no explicit port
     port = '';
   } else {
-    if (port !== 80 || port !== 443) port += servicePortDelta;
+    const delta = Number.parseInt(servicePortDelta) || 0;
+    port += delta;
     port = ':' + port;
   }
   return port;
@@ -321,14 +324,14 @@ function makeUrlAbsolute(url, servicePortDelta) {
 // returns an absolute "ws://" URL for the specified URL which might be relative
 function makeWsUrlAbsolute(url, servicePortDelta) {
   // don't adjust URLs which are already absolute
-  if (url.indexOf('ws:') === 0) {
+  if (url.indexOf('ws:') === 0 || url.indexOf('wss:') === 0) {
     return url;
   }
 
   const location = window.location;
   const port = makeUrlPort(servicePortDelta);
   return (
-    (location.protocol == 'https:' ? 'wss://' : 'ws:/') +
+    (location.protocol == 'https:' ? 'wss://' : 'ws://') +
     location.hostname +
     port +
     (url.indexOf('/') !== 0 ? '/' : '') +

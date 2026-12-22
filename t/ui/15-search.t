@@ -101,5 +101,30 @@ subtest 'Restart error responses' => sub {
         'window.fetch = window._restartTestOriginalFetch; delete window._restartTestOriginalFetch;');
 };
 
+subtest 'URL and port helpers' => sub {
+    $driver->get('/search');
+    ok $driver->execute_script('return makeUrlPort(5) === (location.port ? ":" + (Number(location.port) + 5) : "");'),
+      'port delta applied to explicit port only';
+    ok $driver->execute_script('return makeUrlPort() === (location.port ? ":" + location.port : "");'),
+      'missing port delta leaves explicit port unchanged';
+    ok $driver->execute_script('return makeUrlPort("5") === (location.port ? ":" + (Number(location.port) + 5) : "");'),
+      'string port delta is parsed as a number';
+    ok $driver->execute_script('return makeUrlPort("nonsense") === (location.port ? ":" + location.port : "");'),
+      'non-numeric port delta leaves explicit port unchanged';
+    ok $driver->execute_script('return makeWsUrlAbsolute("/ws", 0) === "ws://" + location.hostname'
+          . ' + (location.port ? ":" + location.port : "") + "/ws";'),
+      'websocket URL uses ws scheme and current port';
+    ok $driver->execute_script('return makeWsUrlAbsolute("wss://example.com/ws", 0) === "wss://example.com/ws";'),
+      'absolute wss URL is returned unchanged';
+    ok $driver->execute_script('history.replaceState({}, "", "/search#results");'
+          . 'updateQueryParams({q: ["timezone"]});'
+          . 'if (location.pathname !== "/search" || location.search !== "?q=timezone"'
+          . ' || location.hash !== "#results") return false;'
+          . 'updateQueryParams({});'
+          . 'return location.pathname === "/search" && location.hash === "#results"'
+          . ' && location.search === "" && !location.href.includes("?");'),
+      'query updates preserve path and hash while empty parameters omit question mark';
+};
+
 END { kill_driver() }
 done_testing();
