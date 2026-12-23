@@ -9,14 +9,21 @@ JavaScript (Bootstrap).
   locally (e.g. `prettier`, `eslint`).
 - `make tidy`: Must pass before committing (runs `perltidy` +
   `eslint/prettier`).
-- `make test-checkstyle`: Must pass before committing.
+- `make test-checkstyle`: Must pass before committing. Runs
+  `test-checkstyle-standalone` (shellcheck, yaml, shfmt, gitlint, python,
+  markdown, docs, containers) plus `test-author` (`xt/*.t`: tidy, perlcritic,
+  pod); the standalone target alone does not catch those.
 - `make test-unit-and-integration TESTS=t/your_test.t`: Run specific tests.
+- `COVERAGE=1 KEEP_DB=1 TEST_PG_PATH=/dev/shm/tpg-<id> make test-with-database
+TESTS=t/your_test.t`: Run DB tests; they skip with `NOTESTS` without `TEST_PG`,
+  and `test-with-database` starts a private PostgreSQL instance.
 - `COVERAGE=1 make test-unit-and-integration TESTS=t/your_test.t`: Run
   specific tests with statement coverage enabled.
 - `make check-line-coverage`: Check for uncovered lines in current cover_db.
-- `cover -report text -select_re 'path/to/modified_file'`: Generate and view a
-  fast text-based coverage report restricted to the specific file you changed
-  (run this after generating the coverage database).
+- `DEVEL_COVER_DB_FORMAT=JSON cover -report text -select_re
+'path/to/modified_file'`: Generate and view a fast text-based coverage report
+  restricted to the specific file you changed (run this after generating the
+  coverage database; the env var matches the JSON format `COVERAGE=1` writes).
 - `make test-gitlint`: Must pass after creating or amending git commits.
 - `make test-python`: Run the Python static checks (ruff, conventions, ty,
   vulture) and the Python unit tests with the 100% statement+branch coverage
