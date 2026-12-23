@@ -161,6 +161,20 @@ subtest 'Limits' => sub {
     $t->app->config->{global}->{search_results_limit} = 1;
     $t->get_ok('/api/v1/experimental/search?q=test', 'Extensive search with limit')->status_is(200);
     $t->json_is('/data/results/templates/1' => undef, 'capped at one match');
+
+    $t->app->config->{global}->{search_results_limit} = 50000;
+    $t->app->config->{global}->{search_row_limit} = 1;
+    $t->get_ok('/api/v1/experimental/search?q=fancy-example', 'search with row limit')->status_is(200);
+    $t->json_is(
+        '/data/results/templates/0' => {occurrence => 'Cool Group', contents => "fancy-example\nVery posh"},
+        'only one row fetched from the database'
+    );
+
+    $t->app->config->{global}->{search_row_limit} = 0;
+    $t->get_ok('/api/v1/experimental/search?q=fancy-example', 'search with zero row limit')->status_is(200);
+    $t->json_is('/data/results/modules' => [], 'no job module rows fetched');
+    $t->json_is('/data/results/templates' => [], 'no job template rows fetched');
+    $t->app->config->{global}->{search_row_limit} = 1000;
 };
 
 subtest 'Errors' => sub {
