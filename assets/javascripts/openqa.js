@@ -52,7 +52,7 @@ function handleJSONResponseOrThrow(response) {
 function makeFlashElement(text) {
   if (typeof text === 'string') {
     const span = document.createElement('span');
-    span.innerHTML = text;
+    span.textContent = text;
     return span;
   }
   return text;
