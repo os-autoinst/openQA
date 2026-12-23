@@ -109,7 +109,10 @@ sub verify_parent_skip_ok_button (%args) {
 subtest 'restart job from info panel in test results' => sub {
     subtest 'parent job shows options for advanced restart' => sub {
         $driver->get_ok('/tests/99900', 'go to job 99900');
-        is @{$driver->find_elements('//a[contains(@class, "restart")]', 'xpath')}, 4, 'multiple restart actions found';
+        is @{$driver->find_elements('//a[contains(@class, "restart")]', 'xpath')}, 5, 'multiple restart actions found';
+        my $restart_now = $driver->find_element('#restart-result-now');
+        $restart_now->attribute_like('href', qr/prio=-1/, 'restart now URL sets prio');
+        $restart_now->attribute_like('href', qr/preserve_higher_prio=1/, 'restart now preserves higher prio');
         ok !$driver->find_element('.restart-result-skip-parents')->is_displayed, 'advanced restart entries present';
         $driver->find_element('.restart-button-options')->click;
         my $restart_parent = $driver->find_element('.restart-result-skip-parents');
@@ -133,7 +136,8 @@ subtest 'restart job from info panel in test results' => sub {
     };
     subtest 'assets missing; there is no parent' => sub {
         is $driver->get('/tests/99939'), 1, 'go to job 99939';
-        is @{$driver->find_elements('//a[contains(@id, "restart")]', 'xpath')}, 1, 'only one restart action found';
+        is @{$driver->find_elements('//a[contains(@id, "restart")]', 'xpath')}, 2,
+          'restart and restart-now actions found';
         $driver->find_element('#restart-result')->click();
         wait_for_ajax(msg => 'fail to start job with missing asset and no parent');
         like $driver->get_current_url, qr|tests/99939|, 'no auto refresh when there are errors/warnings';
@@ -209,6 +213,19 @@ subtest 'restart job from info panel in test results' => sub {
         my $path = $driver->execute_script($test);
         is $path, '/api/v1/jobs/123/restart?skip_ok_result_children=1&force=1',
           'advanced restarting parameter preserved when adding force parameter';
+    };
+    subtest 'restart now sets priority to -1' => sub {
+        update_last_job_id;
+        my $expected_clone_id = $last_job_id + 1;
+        my $cleanup = scope_guard sub {
+            $jobs->search({id => 99946})->update({clone_id => undef});
+            $jobs->search({id => $expected_clone_id})->delete;
+            $schema->storage->dbh->do("ALTER SEQUENCE jobs_id_seq RESTART WITH $expected_clone_id");
+        };
+        is $driver->get('/tests/99946'), 1, 'go to job 99946';
+        $driver->find_element('#restart-result-now')->click;
+        wait_until(sub { $driver->get_current_url =~ expected_job_id_regex }, 'auto refresh to restarted job');
+        is $driver->find_element('#info_box .prio-value')->get_text(), '-1', 'restarted job priority set to -1';
     };
     subtest 'successful restart' => sub {
         is $driver->get('/tests/99946'), 1, 'go to job 99946';

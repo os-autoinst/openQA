@@ -327,6 +327,24 @@ subtest 'Validation of worker timeout' => sub {
     };
 };
 
+subtest 'Validation of immediate_job_priority' => sub {
+    my %config = (misc_limits => {immediate_job_priority => undef});
+    my $app = Mojolicious->new(config => \%config, log => $quiet_log);
+    my $prio = \$app->config->{misc_limits}->{immediate_job_priority};
+    OpenQA::Setup::_validate_immediate_job_priority($app);
+    is $$prio, undef, 'undefined value remains disabled';
+    $$prio = '';
+    OpenQA::Setup::_validate_immediate_job_priority($app);
+    is $$prio, undef, 'empty string disables immediate priority action';
+    $$prio = '5';
+    OpenQA::Setup::_validate_immediate_job_priority($app);
+    is $$prio, 5, 'numeric value is parsed as integer';
+    $$prio = 'invalid';
+    combined_like { OpenQA::Setup::_validate_immediate_job_priority($app) } qr/Invalid immediate_job_priority/,
+      'warning logged for invalid value';
+    is $$prio, undef, 'invalid value disables immediate priority action';
+};
+
 subtest 'Validation of worker reservation config' => sub {
     my $defaults = OpenQA::Setup::WORKER_RESERVATION_DURATION_DEFAULTS;
     my %config = (worker_reservation => {%$defaults, comment_required => 1});

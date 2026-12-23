@@ -1494,11 +1494,13 @@ paths:
       description: >
         Restart job(s). Use force=1 to force the restart (e.g. despite missing
         assets). Use prio=X to set the priority of the new jobs. Use
-        skip_aborting_jobs=1 to prevent aborting the old jobs if they would
-        still be running. Use skip_parents=1 to prevent restarting parent jobs.
-        Use skip_children=1 to prevent restarting child jobs. Use
-        skip_ok_result_children=1 to prevent restarting passed/softfailed child
-        jobs. Used for both apiv1_restart and apiv1_restart_jobs
+        preserve_higher_prio=1 to keep a job's existing priority if it is
+        already lower (higher urgency) than prio. Use skip_aborting_jobs=1 to
+        prevent aborting the old jobs if they would still be running. Use
+        skip_parents=1 to prevent restarting parent jobs. Use skip_children=1
+        to prevent restarting child jobs. Use skip_ok_result_children=1 to
+        prevent restarting passed/softfailed child jobs. Used for both
+        apiv1_restart and apiv1_restart_jobs
       operationId: restartJobs
       requestBody:
         content:
@@ -1515,6 +1517,8 @@ paths:
                   type: integer
                 jobs:
                   type: string
+                preserve_higher_prio:
+                  type: integer
                 prio:
                   type: integer
                 set:
@@ -1959,11 +1963,13 @@ paths:
       description: >
         Restart job(s). Use force=1 to force the restart (e.g. despite missing
         assets). Use prio=X to set the priority of the new jobs. Use
-        skip_aborting_jobs=1 to prevent aborting the old jobs if they would
-        still be running. Use skip_parents=1 to prevent restarting parent jobs.
-        Use skip_children=1 to prevent restarting child jobs. Use
-        skip_ok_result_children=1 to prevent restarting passed/softfailed child
-        jobs. Used for both apiv1_restart and apiv1_restart_jobs
+        preserve_higher_prio=1 to keep a job's existing priority if it is
+        already lower (higher urgency) than prio. Use skip_aborting_jobs=1 to
+        prevent aborting the old jobs if they would still be running. Use
+        skip_parents=1 to prevent restarting parent jobs. Use skip_children=1
+        to prevent restarting child jobs. Use skip_ok_result_children=1 to
+        prevent restarting passed/softfailed child jobs. Used for both
+        apiv1_restart and apiv1_restart_jobs
       operationId: restartJob
       parameters:
         - in: path
@@ -1979,6 +1985,8 @@ paths:
                 clone:
                   type: integer
                 force:
+                  type: integer
+                preserve_higher_prio:
                   type: integer
                 prio:
                   type: integer

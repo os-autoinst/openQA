@@ -16,6 +16,7 @@ use Mojo::JSON qw(decode_json encode_json);
 use Mojo::File qw(path);
 use Mojo::IOLoop;
 use Mojo::URL;
+use Mojo::Util 'scope_guard';
 use OpenQA::Test::TimeLimit '60';
 use OpenQA::Test::Case;
 use OpenQA::Test::Utils qw(prepare_clean_needles_dir prepare_default_needle wait_for);
@@ -834,6 +835,41 @@ subtest 'infopanel class' => sub {
       ->element_exists('#info_box.card.border-success', 'passed job gets border-success');
     $t->get_ok('/tests/99928')->status_is(200)
       ->element_exists('#info_box.card.border-info', 'blocked job gets border-info');
+};
+
+subtest 'immediate priority actions require admin and respect config' => sub {
+    my $limits = $t->app->config->{misc_limits};
+    my $orig_prio = $limits->{immediate_job_priority};
+    my $cleanup = scope_guard sub {
+        $limits->{immediate_job_priority} = $orig_prio;
+        $t->get_ok('/logout');
+    };
+
+    $test_case->login($t, 'percival');
+    $t->get_ok('/tests/99946')->status_is(200)
+      ->element_exists('#restart-result', 'regular operator sees standard restart button')
+      ->element_exists_not('#restart-result-now', 'non-admin operator does not see restart-now button');
+    $t->get_ok('/tests/99927')->status_is(200)
+      ->element_exists('.prio-down', 'regular operator sees incremental prio controls')
+      ->element_exists_not('.prio-now', 'non-admin operator does not see prio-now button');
+
+    $test_case->login($t, 'arthur');
+    $t->get_ok('/tests/99946')->status_is(200)
+      ->element_exists('#restart-result-now[href*="prio=-1"]', 'admin sees restart-now')
+      ->element_exists('#restart-result-now[href*="preserve_higher_prio=1"]', 'restart-now preserves prio');
+    $t->get_ok('/tests/99927')->status_is(200)->element_exists('.prio-now', 'admin sees prio-now button');
+
+    $limits->{immediate_job_priority} = 10;
+    $t->get_ok('/tests/99946')->status_is(200)
+      ->element_exists('#restart-result-now[href*="prio=10"]', 'restart-now uses custom prio')
+      ->element_exists('#restart-result-now[href*="preserve_higher_prio=1"]', 'custom restart-now preserves prio');
+    $t->get_ok('/tests/99927')->status_is(200)
+      ->element_exists('.prio-now[onclick*="10"]', 'prio-now passes custom configured prio');
+
+    $limits->{immediate_job_priority} = undef;
+    $t->get_ok('/tests/99946')->status_is(200)
+      ->element_exists_not('#restart-result-now', 'restart-now hidden when disabled');
+    $t->get_ok('/tests/99927')->status_is(200)->element_exists_not('.prio-now', 'prio-now hidden when disabled');
 };
 
 subtest 'GRU dependency shown in infopanel' => sub {
