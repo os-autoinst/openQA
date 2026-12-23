@@ -141,11 +141,15 @@ sub _is_timestamp_valid ($self, $our_timestamp, $remote_timestamp) {
     my $tolerance = $self->config->{api_hmac_time_tolerance}
       // ONE_MINUTE * 5;    # make extra sure this value is never empty to avoid security issues
 
+    unless (defined $remote_timestamp) {
+        $log->debug('Missing X-API-Microtime header');
+        return (0, 'missing X-API-Microtime header');
+    }
     return (1, undef) if (abs($our_timestamp - $remote_timestamp) <= $tolerance);
     $log->debug(
 qq{Timestamp mismatch over ${tolerance}s; our_timestamp: $our_timestamp, X-API-Microtime (from worker): $remote_timestamp}
     );
-    my $tolerance_str = defined $tolerance ? "${tolerance}s" : 'unknown';
+    my $tolerance_str = "${tolerance}s";
     my $client_ip = $self->tx ? $self->tx->remote_address : 'unknown';
     my $reason = 'timestamp mismatch - check whether clocks on the local host and the web UI host are in sync'
       . " (local host IP: $client_ip, server time: $our_timestamp, client time: $remote_timestamp, tolerance: $tolerance_str)";

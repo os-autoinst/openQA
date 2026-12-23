@@ -402,6 +402,26 @@ subtest 'Auth::check validation including localhost fallback and API key verific
       'API key authentication succeeds for a query signed as the client re-serializes it';
 };
 
+subtest 'missing X-API-Microtime header' => sub {
+    my $c = OpenQA::Shared::Controller::Auth->new(app => $t->app);
+    my $tx = Mojo::Transaction::HTTP->new;
+    $c->tx($tx);
+
+    my ($valid, $reason) = $c->_is_timestamp_valid(time, undef);
+    is $valid, 0, 'timestamp validation fails for an uninitialized remote timestamp';
+    is $reason, 'missing X-API-Microtime header', 'explicit reason given for the missing timestamp header';
+    my ($valid_result) = $c->_is_timestamp_valid(time, time);
+    is $valid_result, 1, 'current timestamp is still accepted';
+
+    my $tx_mock = Test::MockModule->new('Mojo::Transaction::HTTP');
+    $tx_mock->redefine(remote_address => sub { '1.2.3.4' });
+    $c->req->url->base(Mojo::URL->new('http://localhost'));
+    $c->req->headers->host('localhost');
+    $c->req->headers->header('X-API-Key' => 'ARTHURKEY01');
+    $t->app->config->{no_localhost_auth} = 1;
+    ok !$c->check, 'API check fails for a request without X-API-Microtime header';
+};
+
 subtest 'API key role scoping limits user roles' => sub {
     my $arthur = $t->app->schema->resultset('Users')->find({username => 'arthur'});
     my $admin_key = $arthur->api_keys->create(
