@@ -1,7 +1,8 @@
 function setupHostPreviousJobs() {
-  if (!$('#previous_host_jobs').length) return;
-  const table = $('#previous_host_jobs').DataTable({
-    ajax: $('#previous_host_jobs').data('ajax-url'),
+  const previousHostJobs = document.getElementById('previous_host_jobs');
+  if (!previousHostJobs) return;
+  const table = new DataTable('#previous_host_jobs', {
+    ajax: previousHostJobs.dataset.ajaxUrl,
     deferRender: true,
     columns: [{data: 'name'}, {data: 'worker'}, {data: 'result_stats'}, {data: 'finished'}],
     processing: true,
@@ -22,7 +23,8 @@ function setupHostPreviousJobs() {
     ]
   });
   table.on('draw.dt', setupTestButtons);
-  $('#previous_host_jobs_filter').hide();
+  const filter = document.getElementById('previous_host_jobs_filter');
+  if (filter) filter.style.display = 'none';
 }
 
 function setupWorkerNeedles() {
