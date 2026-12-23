@@ -4,7 +4,7 @@ let editor;
 function toggleEdit() {
   const properties = document.getElementById('properties');
   if (properties) {
-    properties.style.display = properties.style.display === 'none' ? '' : 'none';
+    properties.style.display = getComputedStyle(properties).display === 'none' ? '' : 'none';
   }
   validateJobGroupForm(document.getElementById('group_properties_form'));
   if ((window.groupPropertiesEditorVisisble = !window.groupPropertiesEditorVisisble)) {
@@ -16,14 +16,20 @@ function toggleEdit() {
   }
 }
 
+function toggleTemplateEditorButtons(visible) {
+  const buttons = document.getElementById('editor-form-buttons');
+  if (buttons) buttons.style.display = visible ? '' : 'none';
+}
+
 function setupTemplateEditor() {
   const form = document.getElementById('editor-form');
   if (!form) {
     return;
   }
   form.style.display = '';
-  form.querySelector('.buttons').style.display = 'none';
-  form.querySelector('.progress-indication').style.display = '';
+  toggleTemplateEditorButtons(false);
+  const progress = form.querySelector('.progress-indication');
+  if (progress) progress.style.display = '';
   if (editor === undefined) {
     editor = ace.edit('editor-template', {
       mode: 'ace/mode/yaml',
@@ -53,16 +59,29 @@ function setupTemplateEditor() {
     };
   }
   fetch(form.dataset.putUrl, {headers: {Accept: 'application/json'}})
-    .then(response => response.json())
-    .then(prepareTemplateEditor);
+    .then(response => {
+      if (!response.ok) throw `Server returned ${response.status}: ${response.statusText}`;
+      return response.json();
+    })
+    .then(prepareTemplateEditor)
+    .catch(error => showTemplateEditorError(form, error));
+}
+
+function showTemplateEditorError(form, error) {
+  toggleTemplateEditorButtons(true);
+  const progress = form.querySelector('.progress-indication');
+  if (progress) progress.style.display = 'none';
+  const result = form.querySelector('.result');
+  if (result) result.textContent = `There was a problem loading the templates: ${error}`;
 }
 
 function prepareTemplateEditor(data) {
   editor.setValue(data, -1);
   const form = document.getElementById('editor-form');
   if (form) {
-    form.querySelector('.progress-indication').style.display = 'none';
-    form.querySelector('.buttons').style.display = '';
+    const progress = form.querySelector('.progress-indication');
+    if (progress) progress.style.display = 'none';
+    toggleTemplateEditorButtons(true);
   }
   if (!user_is_admin) {
     return;
@@ -76,8 +95,9 @@ function submitTemplateEditor(button) {
   if (!form) {
     return;
   }
-  form.querySelector('.buttons').style.display = 'none';
-  form.querySelector('.progress-indication').style.display = '';
+  toggleTemplateEditorButtons(false);
+  const progress = form.querySelector('.progress-indication');
+  if (progress) progress.style.display = '';
   const result = form.querySelector('.result');
   result.textContent = 'Applying changes...';
 
@@ -172,8 +192,9 @@ function submitTemplateEditor(button) {
       result.appendChild(p);
     })
     .finally(() => {
-      form.querySelector('.buttons').style.display = '';
-      form.querySelector('.progress-indication').style.display = 'none';
+      toggleTemplateEditorButtons(true);
+      const progress = form.querySelector('.progress-indication');
+      if (progress) progress.style.display = 'none';
     });
 }
 
@@ -246,9 +267,10 @@ function showAdvancedFieldsIfJsonRefersToThem(response) {
 }
 
 function submitProperties(form) {
-  form.querySelector('.buttons').style.display = 'none';
+  const buttons = form.querySelector('.buttons');
+  if (buttons) buttons.style.display = 'none';
   const progress = form.querySelector('.properties-progress-indication');
-  if (progress) progress.style.display = '';
+  if (progress) progress.style.display = 'block';
   fetchWithCSRF(form.dataset.putUrl, {method: 'PUT', body: new FormData(form)})
     .then(handleJSONResponseOrThrow)
     .then(({response, json}) => {
@@ -271,10 +293,7 @@ function submitProperties(form) {
 
       // show new name
       const newJobName = document.getElementById('editor-name').value;
-      const jobGroupNameEl = document.getElementById('job-group-name');
-      if (jobGroupNameEl) {
-        jobGroupNameEl.textContent = newJobName;
-      }
+      document.getElementById('job-group-name').textContent = newJobName;
       document.title = document.title.substr(0, 17) + newJobName;
       // update initial value for default priority (used when adding new job template)
       const defaultPrioInput = document.getElementById('editor-default-priority');
@@ -291,8 +310,10 @@ function submitProperties(form) {
       );
     })
     .finally(() => {
-      form.querySelector('.buttons').style.display = '';
-      form.querySelector('.progress-indication').style.display = 'none';
+      const buttons = form.querySelector('.buttons');
+      if (buttons) buttons.style.display = '';
+      const progress = form.querySelector('.properties-progress-indication');
+      if (progress) progress.style.display = 'none';
     });
 
   return false;
