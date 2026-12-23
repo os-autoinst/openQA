@@ -13,6 +13,7 @@ require OpenQA::Test::Database;
 use OpenQA::Test::Utils 'setup_mojo_app_with_default_worker_timeout';
 use OpenQA::WebAPI::Controller::API::V1::Worker;
 use Test::Mojo;
+use Test::Output qw(combined_from);
 use Test::Warnings ':report_warnings';
 use Test::MockModule;
 use Test::MockObject;
@@ -202,6 +203,31 @@ $job = $sent->{$w9_id}->{job}->to_hash;
 is $job->{id}, $jobI->id, 'this worker can do jobI, child - client';
 
 # job G is not grabbed because there is no worker with class 'special'
+
+subtest 'tick statistics' => sub {
+    my $workers = $schema->resultset('Workers');
+    my $worker = $workers->find($w9_id);
+    my $t_seen = $worker->t_seen;
+    $worker->update({t_seen => '2000-01-01 00:00:00'});
+    my $conf = OpenQA::App->singleton->config->{scheduler};
+
+    my $plain_log = combined_from { schedule() };
+    like $plain_log, qr/Scheduler took [\d.]+s to perform operations and allocated \d+ jobs\n/,
+      'summary line keeps the existing prefix without phase timings by default';
+    unlike $plain_log, qr/\(online workers:/, 'no row counts logged by default';
+
+    {
+        local $conf->{tick_phase_timing_enabled} = 1;
+        my $log = combined_from { schedule() };
+        like $log, qr/Scheduler took [\d.]+s to perform operations and allocated \d+ jobs/,
+          'existing prefix with tick duration and allocation count kept';
+        like $log, qr/\(online workers: 8, scheduled jobs: 1,/,
+          'row counts drop the stale worker and count the remaining scheduled job';
+        like $log, qr/load: [\d.]+s, scan: [\d.]+s, allocate: [\d.]+s, reasons: [\d.]+s, assign: [\d.]+s\)/,
+          'phase timings logged when enabled';
+    }
+    $worker->update({t_seen => $t_seen});
+};
 
 subtest 'auto_worker_class' => sub {
     my $mock_app = Test::MockModule->new('OpenQA::App', no_auto => 1);
