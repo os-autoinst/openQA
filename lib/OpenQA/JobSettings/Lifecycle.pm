@@ -18,6 +18,7 @@ our @EXPORT_OK = qw(
   change_prio_returning_sign
   lifecycle_matches
   worst_level
+  worst_matches_by_key
   level_styles
 );
 
@@ -26,7 +27,9 @@ use constant LEVEL_STYLES => {
     warning => {badge => 'bg-warning text-dark', alert => 'alert-warning'},
     info => {badge => 'bg-info text-dark', alert => 'alert-info'},
 };
-use constant ALLOWED_LEVELS => {map { $_ => 1 } keys %{+LEVEL_STYLES}};
+use constant LEVEL_ORDER => [qw(info warning error)];
+use constant LEVEL_RANK => {map { LEVEL_ORDER->[$_] => $_ + 1 } 0 .. $#{+LEVEL_ORDER}};
+use constant ALLOWED_LEVELS => {map { $_ => 1 } @{+LEVEL_ORDER}};
 
 sub _parse_rule ($rule_id, $rule_str) {
     my @parts = split /(?<!\\):/, $rule_str, 4;
@@ -127,9 +130,26 @@ sub lifecycle_matches ($config, $settings) {
 
 sub level_styles ($level) { LEVEL_STYLES->{$level} }
 
+sub _level_rank ($level) { LEVEL_RANK->{$level} // 0 }
+
 sub worst_level ($matches) {
-    my %levels = map { $_->{level} => 1 } @$matches;
-    return $levels{error} ? 'error' : $levels{warning} ? 'warning' : $levels{info} ? 'info' : undef;
+    my ($worst, $worst_rank);
+    for my $match (@$matches) {
+        my $rank = _level_rank($match->{level}) or next;
+        ($worst, $worst_rank) = ($match->{level}, $rank) if !$worst_rank || $rank > $worst_rank;
+    }
+    return $worst;
+}
+
+sub worst_matches_by_key ($matches) {
+    my %by_key;
+    for my $match (@$matches) {
+        my $rank = _level_rank($match->{level}) or next;
+        my $key = $match->{key};
+        my $current = $by_key{$key};
+        $by_key{$key} = $match if !$current || $rank > _level_rank($current->{level});
+    }
+    return \%by_key;
 }
 
 1;

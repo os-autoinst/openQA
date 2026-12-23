@@ -10,6 +10,7 @@ use FindBin;
 use lib "$FindBin::Bin/lib", "$FindBin::Bin/../external/os-autoinst-common/lib";
 
 use OpenQA::Schema::ResultSet::Jobs;
+use OpenQA::Jobs::Constants qw(DEFAULT_JOB_PRIORITY);
 use OpenQA::Test::Case;
 use OpenQA::Test::TimeLimit '18';
 use Test::Mojo;
@@ -21,6 +22,7 @@ use OpenQA::JobSettings::Lifecycle qw(
   apply_lifecycle_prio
   lifecycle_matches
   worst_level
+  worst_matches_by_key
   level_styles
 );
 
@@ -182,6 +184,32 @@ subtest 'Jobs::_apply_prio_throttling' => sub {
     delete $config->{misc_limits}->{job_settings_lifecycle_rules};
 };
 
+subtest 'create_from_settings applies lifecycle rules to column-backed settings' => sub {
+    my $config = $t->app->config;
+    local $config->{job_settings_lifecycle}
+      = {r_machine => 'MACHINE:=~ovmf-unsupported:warning:-7:Use the current image',};
+    local $config->{misc_limits}->{job_settings_lifecycle_rules} = undef;
+    local $config->{misc_limits}->{prio_throttling_data} = undef;
+    local $config->{misc_limits}->{throttle_failing_job_threshold} = 0;
+    local $config->{misc_limits}->{prio_group_data} = undef;
+
+    my $job = $t->app->schema->resultset('Jobs')->create_from_settings(
+        {
+            TEST => 'lifecycle_prio',
+            DISTRI => 'opensuse',
+            VERSION => '15.5',
+            FLAVOR => 'Server-DVD',
+            ARCH => 'x86_64',
+            MACHINE => 'ovmf-unsupported',
+            BUILD => '1',
+        });
+
+    is $job->priority, DEFAULT_JOB_PRIORITY - 7, 'main setting rule adjusts job priority';
+    like $job->settings->single({key => '_PRIORITY_EXPLANATION'})->value,
+      qr/MACHINE \[-7: value ovmf-unsupported\]/, 'priority explanation names the main setting rule';
+    is $job->settings->find({key => 'MACHINE'}), undef, 'column-backed setting is not duplicated as a job setting';
+};
+
 subtest 'lifecycle_matches' => sub {
     my $config = {
         job_settings_lifecycle => {
@@ -227,6 +255,29 @@ subtest 'worst_level data-driven' => sub {
         my $res = worst_level($case->{matches});
         is $res, $case->{expected}, $case->{desc};
     }
+};
+
+subtest 'worst_matches_by_key' => sub {
+    my $matches = [
+        {key => 'A', level => 'info', explanation => 'info first'},
+        {key => 'A', level => 'warning', explanation => 'warning second'},
+        {key => 'B', level => 'error', explanation => 'error first'},
+        {key => 'B', level => 'warning', explanation => 'warning second'},
+        {key => 'C', level => 'info', explanation => 'info only'},
+    ];
+    my $by_key = worst_matches_by_key($matches);
+    is_deeply [sort keys %$by_key], [qw(A B C)], 'matches are grouped by setting key';
+    is $by_key->{A}{level}, 'warning', 'higher severity wins regardless of rule order';
+    is $by_key->{B}{level}, 'error', 'error is kept over a later warning';
+    is $by_key->{C}{level}, 'info', 'single info match is kept';
+    my $unknown_first = worst_matches_by_key(
+        [
+            {key => 'D', level => 'unknown', explanation => 'unranked first'},
+            {key => 'D', level => 'info', explanation => 'ranked second'},
+        ]);
+    is $unknown_first->{D}{level}, 'info', 'ranked level replaces an unranked match';
+    is_deeply worst_matches_by_key([{key => 'E', level => 'unknown', explanation => 'unranked only'}]), {},
+      'unranked level is skipped like worst_level';
 };
 
 subtest 'level_styles' => sub {
@@ -306,14 +357,51 @@ subtest 'settings and details pages show lifecycle notices' => sub {
     $t->get_ok('/tests/99963/settings_ajax')->status_is(200)
       ->content_unlike(qr/Settings with lifecycle notices/, 'no alert without lifecycle notices');
 
-    $t->get_ok('/tests/99981')->status_is(200)
-      ->element_exists('span.bg-warning[title="Settings with lifecycle notices"]', 'warning badge on test details');
-    $t->get_ok('/tests/99961')->status_is(200)
-      ->element_exists('span.bg-danger[title="Settings with lifecycle notices"]', 'error badge on test details');
-    $t->get_ok('/tests/99962')->status_is(200)
-      ->element_exists('span.bg-info[title="Settings with lifecycle notices"]', 'info badge on test details');
-    $t->get_ok('/tests/99963')->status_is(200)
-      ->element_exists_not('span[title="Settings with lifecycle notices"]', 'no badge without lifecycle notices');
+    my @queries;
+    my $dbh = $t->app->schema->storage->dbh;
+    local $dbh->{Callbacks} = {%{$dbh->{Callbacks} // {}}, prepare => sub { push @queries, $_[1]; return }};
+    my $reset_queries = sub { @queries = (); $dbh->{CachedKids} = {} };
+
+    for my $case (
+        [99981, 'span.bg-warning[title="Settings with lifecycle notices"]', 'warning badge on test details'],
+        [99961, 'span.bg-danger[title="Settings with lifecycle notices"]', 'error badge on test details'],
+        [99962, 'span.bg-info[title="Settings with lifecycle notices"]', 'info badge on test details'],
+        [99963, undef, 'no badge without lifecycle notices'],
+      )
+    {
+        my ($id, $selector, $desc) = @$case;
+        $reset_queries->();
+        my $page = $t->get_ok("/tests/$id")->status_is(200);
+        $selector
+          ? $page->element_exists($selector, $desc)
+          : $page->element_exists_not('span[title="Settings with lifecycle notices"]', $desc);
+        is scalar(grep { /JOIN job_settings settings/ } @queries), 1, "test details prefetch settings for job $id";
+        is scalar(grep { /FROM job_settings/ } @queries), 0,
+          "test details issue no separate settings query for job $id";
+    }
+
+    $reset_queries->();
+    $t->get_ok('/tests/latest?distri=opensuse&version=13.1&flavor=GNOME-Live&arch=i686&test=RAID0&machine=32bit')
+      ->status_is(200)->element_exists('span.bg-warning[title="Settings with lifecycle notices"]',
+        'warning badge on latest test details');
+    is scalar(grep { /JOIN job_settings settings/ } @queries), 1,
+      'latest test details prefetch settings in the job query';
+    is scalar(grep { /FROM job_settings/ } @queries), 0, 'latest test details issue no separate settings query';
+};
+
+subtest 'settings page picks worst matching level per setting' => sub {
+    my $config = $t->app->config;
+    local $config->{job_settings_lifecycle} = {
+        r_multi_info => 'MULTI_KEY:=~multi_val:info:Info first',
+        r_multi_warn => 'MULTI_KEY:=~multi_val:warning:Warning second',
+    };
+    local $config->{misc_limits}->{job_settings_lifecycle_rules} = undef;
+    $t->app->schema->resultset('Jobs')->find(99963)->settings->create({key => 'MULTI_KEY', value => 'multi_val'});
+
+    $t->get_ok('/tests/99963/settings_ajax')->status_is(200)
+      ->text_is('.alert-warning span.badge' => 'Warning', 'alert badge uses worst matching level')
+      ->element_exists('span.bg-warning[title="Warning second"]', 'per-setting badge uses worst matching level')
+      ->element_exists_not('span.bg-info[title="Info first"]', 'lower-severity match is not shown per setting');
 };
 
 done_testing();

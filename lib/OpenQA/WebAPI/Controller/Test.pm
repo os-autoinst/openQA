@@ -5,7 +5,7 @@ package OpenQA::WebAPI::Controller::Test;
 use Mojo::Base 'Mojolicious::Controller', -signatures;
 use Feature::Compat::Try;
 
-use OpenQA::JobSettings::Lifecycle qw(worst_level);
+use OpenQA::JobSettings::Lifecycle qw(worst_level worst_matches_by_key);
 use OpenQA::App;
 use OpenQA::CustomTest qw(normalize_schedule);
 use OpenQA::Utils;
@@ -525,13 +525,8 @@ sub downloads ($self) {
 sub settings ($self) {
     my $job = $self->_stash_job({prefetch => 'settings'}) or return $self->reply->not_found;
     my @matches = $self->lifecycle_matches($job->settings_hash);
-    my %deprecated_by_key;
-    for my $match (@matches) {
-        my $k = $match->{key};
-        $deprecated_by_key{$k} = $match if !$deprecated_by_key{$k} || $match->{level} eq 'error';
-    }
     $self->stash(
-        deprecated_settings => \%deprecated_by_key,
+        deprecated_settings => worst_matches_by_key(\@matches),
         has_deprecated_settings => @matches ? 1 : 0,
         deprecated_level => worst_level(\@matches),
     );
@@ -630,12 +625,12 @@ sub infopanel ($self) {
     $self->render('test/infopanel');
 }
 
-sub _get_current_job ($self, $with_assets = 0) {
+sub _get_current_job ($self, @prefetch) {
     return undef unless defined(my $testid = $self->param('testid'));
-    return $self->schema->resultset('Jobs')->find($testid, {$with_assets ? (prefetch => qw(jobs_assets)) : ()});
+    return $self->schema->resultset('Jobs')->find($testid, {@prefetch ? (prefetch => \@prefetch) : ()});
 }
 
-sub show ($self) { $self->_show($self->_get_current_job(1)) }
+sub show ($self) { $self->_show($self->_get_current_job('settings')) }
 
 sub _show ($self, $job = undef) {
     return $self->reply->not_found unless $job;
@@ -665,7 +660,7 @@ sub _show ($self, $job = undef) {
     $self->render('test/result');
 }
 
-sub badge ($self) { $self->_badge($self->_get_current_job(1)) }
+sub badge ($self) { $self->_badge($self->_get_current_job) }
 
 sub _badge ($self, $job) {
     my $badge_text = 'Error 404: Job not found!';
@@ -1114,18 +1109,19 @@ sub overview ($self) {
     $self->respond_to(json => {json => \%stash}, html => {template => 'test/overview'});
 }
 
-sub _get_latest_job ($self) {
+sub _get_latest_job ($self, @prefetch) {
     my %search_args = (limit => 1);
     for my $arg (OpenQA::Schema::Result::Jobs::SCENARIO_WITH_MACHINE_KEYS, keys %{META_MAPPING()}) {
         my $key = lc $arg;
         next unless defined $self->param($key);
         $search_args{$key} = $self->param($key);
     }
+    $search_args{prefetch} = \@prefetch if @prefetch;
     return $self->schema->resultset('Jobs')->complex_query(%search_args)->first;
 }
 
 sub latest ($self) {
-    my $job = $self->_get_latest_job();
+    my $job = $self->_get_latest_job('settings');
     return $self->render(text => 'No matching job found', status => HTTP_NOT_FOUND) unless $job;
     $self->stash(testid => $job->id);
     return $self->_show($job);
