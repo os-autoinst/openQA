@@ -814,6 +814,19 @@ subtest '_construct_isotovideo_cmd' => sub {
             $podman_runroot, $pause_pid_file, $boot_id_file);
     };
 
+    my $start_fake_pause_process = sub {
+        my $dir = tempdir;
+        my $bin = $dir->child('catatonit');
+        symlink '/bin/sleep', $bin or die "Unable to link fake pause process: $!\n";
+        my $pid = fork // die "Unable to fork fake pause process: $!\n";
+        if (!$pid) {
+            exec $bin, '30';
+            exit 1;
+        }
+        sleep 1 until -e "/proc/$pid/comm" && path("/proc/$pid/comm")->slurp =~ /catatonit/;
+        return ($pid, $dir);
+    };
+
     subtest 'podman runroot cleanup based on the pause pid' => sub {
         my ($settings, $podman_runroot, $pause_pid_file, $boot_id_file) = $prepare_stale_podman_runroot->();
         local $OpenQA::Worker::Engines::isotovideo::BOOT_ID_FILE = $boot_id_file->to_string;
@@ -840,8 +853,9 @@ subtest '_construct_isotovideo_cmd' => sub {
         ok -e $stale_file, 'other runroot files preserved when the pause process is gone';
         ok -d $podman_runroot, 'runroot preserved';
 
+        my ($live_pause_pid, $live_pause_dir) = $start_fake_pause_process->();
         $pause_pid_file->dirname->make_path;
-        $pause_pid_file->spurt("$$\n");
+        $pause_pid_file->spurt("$live_pause_pid\n");
         my $alive_file = path("$podman_runroot/libpod/tmp/alive");
         $alive_file->spurt("$matching_boot_id\n");
         my $valid_file = path("$podman_runroot/containers/valid.lock");
@@ -864,7 +878,7 @@ subtest '_construct_isotovideo_cmd' => sub {
             ok -e $unexpected_file, 'runroot preserved when the pause pid content is unexpected';
         }
 
-        $pause_pid_file->spurt("$$\n");
+        $pause_pid_file->spurt("$live_pause_pid\n");
         my $live_without_alive_file = path("$podman_runroot/containers/live-without-alive.lock");
         $live_without_alive_file->spurt('lock');
 
@@ -872,6 +886,24 @@ subtest '_construct_isotovideo_cmd' => sub {
         qr/Podman pause process \d+ is alive but .*alive is missing, keeping/,
           'live pause process without alive file logged';
         ok -e $live_without_alive_file, 'runroot preserved when the pause process is alive without alive file';
+        kill 'TERM', $live_pause_pid;
+        waitpid $live_pause_pid, 0;
+        path($podman_runroot)->remove_tree;
+    };
+
+    subtest 'removes stale pause pid when the pid was reused by another process' => sub {
+        my ($settings, $podman_runroot, $pause_pid_file, $boot_id_file) = $prepare_stale_podman_runroot->();
+        local $OpenQA::Worker::Engines::isotovideo::BOOT_ID_FILE = $boot_id_file->to_string;
+        my $kept_file = path("$podman_runroot/containers/reused.lock");
+        $kept_file->dirname->make_path;
+        $kept_file->spurt('lock');
+        $pause_pid_file->spurt("$$\n");
+
+        combined_like { OpenQA::Worker::Engines::isotovideo::_construct_isotovideo_cmd($settings, $isotovideo) }
+        qr/Podman pause process \d+ was replaced by a non-pause process, removing stale podman pause pid file/,
+          'reused pause pid cleanup logged';
+        ok !-e $pause_pid_file, 'stale pause pid removed when the pid was reused';
+        ok -e $kept_file, 'other runroot files preserved when the pid was reused';
         path($podman_runroot)->remove_tree;
     };
 

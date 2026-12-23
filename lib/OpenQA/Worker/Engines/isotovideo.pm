@@ -562,20 +562,32 @@ sub _remove_stale_podman_runroot ($podman_runroot) {
         log_warning "Ignoring unexpected podman pause pid '$pause_pid' in $pause_pid_file";
         return;
     }
+    my $remove_stale_pid_file = sub ($reason) {
+        # re-read before removing: the flock only serialises the cleanup, not a peer's podman run,
+        # so a job that started meanwhile would have replaced pause.pid
+        my $current_pause_pid = $read_file->($pause_pid_file) // return;
+        if ($current_pause_pid eq $pause_pid) {
+            log_info "Podman pause process $pause_pid $reason, removing stale podman pause pid file $pause_pid_file";
+            unlink $pause_pid_file or log_warning "Failed to remove $pause_pid_file: $!";
+            return;
+        }
+        log_debug "Podman pause pid $pause_pid changed concurrently, keeping $podman_runroot";
+    };
     if (-d "/proc/$pause_pid") {
-        log_debug "Podman pause process $pause_pid is alive but $alive_file is missing, keeping $podman_runroot"
-          unless -f $alive_file;
-        return;
+        if (_is_podman_pause_process($pause_pid, $read_file)) {
+            log_debug "Podman pause process $pause_pid is alive but $alive_file is missing, keeping $podman_runroot"
+              unless -f $alive_file;
+            return;
+        }
+        return $remove_stale_pid_file->('was replaced by a non-pause process');
     }
-    # re-read before removing: the flock only serialises the cleanup, not a peer's podman run,
-    # so a job that started meanwhile would have replaced pause.pid
-    my $current_pause_pid = $read_file->($pause_pid_file) // return;
-    if ($current_pause_pid eq $pause_pid) {
-        log_info "Podman pause process $pause_pid was gone, removing stale podman pause pid file $pause_pid_file";
-        unlink $pause_pid_file or log_warning "Failed to remove $pause_pid_file: $!";
-        return;
-    }
-    log_debug "Podman pause pid $pause_pid changed concurrently, keeping $podman_runroot";
+    $remove_stale_pid_file->('was gone');
+}
+
+sub _is_podman_pause_process ($pause_pid, $read_file) {
+    my $comm = $read_file->("/proc/$pause_pid/comm") // '';
+    # podman's rootless pause helper is catatonit; older versions started the podman binary itself
+    return $comm =~ /^(?:catatonit|podman|pause)$/ ? 1 : 0;
 }
 
 sub _construct_isotovideo_cmd ($job_settings, $isotovideo) {
