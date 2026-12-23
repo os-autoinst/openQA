@@ -214,7 +214,8 @@ subcommands:
         follow|f          --Use the newest clone of each monitored job
       - &poll_intervall
         poll-interval|i=i --Specifies the poll interval used with --monitor
-      - require-jobs      --Fail when the scheduled product creates no jobs (requires --monitor)
+      - &require_jobs
+        require-jobs      --Fail when the scheduled product creates no jobs (requires --monitor)
     parameters:
       - name: parameters
         summary: Query parameters (DISTRI=… VERSION=… FLAVOR=… ARCH=… [ISO=… …])
@@ -234,7 +235,7 @@ subcommands:
     options:
       - *poll_intervall
       - *follow
-      - require-jobs             --Fail when the scheduled product creates no jobs (requires --scheduled-product-id)
+      - *require_jobs
       - scheduled-product-id|S=i --Monitor jobs scheduled under this scheduled product ID
     parameters:
       - name: job_id
