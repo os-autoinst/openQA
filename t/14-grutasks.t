@@ -692,6 +692,7 @@ subtest 'archiving and labeling jobs to be considered important' => sub {
                     result => PASSED,
                     t_created => time2str('%Y-%m-%d %H:%M:%S', time - ONE_DAY * 3, 'UTC'),
                     logs_present => 1,
+                    result_size => 4096,
                     archived => 0,
                 });
             $job->discard_changes;
@@ -716,10 +717,14 @@ subtest 'archiving and labeling jobs to be considered important' => sub {
                     return {bavail => ($df_call_count++ == 0 ? 15 : 25), blocks => 100};
                 });
 
-            run_gru_job($app, 'limit_results_and_logs');
+            my $cleanup_job = run_gru_job($app, 'limit_results_and_logs');
             $job->discard_changes;
             is $job->archived, 1, 'job was archived upfront because results storage was full';
             ok -e path($job->result_dir, path($filename)->basename), 'results exist under archive path';
+            my $notes = $cleanup_job->{notes};
+            is $notes->{candidates_examined}, 1, 'one candidate examined';
+            is $notes->{candidates_without_results}, 0, 'candidate had results';
+            is $notes->{archived_result_size}, 4096, 'result sizes of the archived jobs noted';
         };
     };
 };

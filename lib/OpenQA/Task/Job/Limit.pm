@@ -404,15 +404,20 @@ sub _dirs_on_same_device ($dir_a, $dir_b) {
 sub _archive_important_jobs_upfront (%args) {
     my ($job, $cfg, $min_free, $keep_free, $max_dur) = @args{qw(job archiving_cfg min_free keep_free max_dur)};
     return if !$cfg->{archive_preserved_important_jobs} || $min_free <= 0;
-    if (my $marker_error = archive_marker_error($job->app)) {
+    my $note_no_candidates = sub ($reason) {
         $job->note(archived_jobs => 0);
-        $job->note(archiving_stopped => $marker_error);
+        $job->note(archived_result_size => 0);
+        $job->note(candidates_examined => 0);
+        $job->note(candidates_without_results => 0);
+        $job->note(archiving_stopped => $reason);
+    };
+    if (my $marker_error = archive_marker_error($job->app)) {
+        $note_no_candidates->($marker_error);
         log_info "Upfront archiving skipped: $marker_error";
         return;
     }
     if (_dirs_on_same_device(resultdir(), archivedir())) {
-        $job->note(archived_jobs => 0);
-        $job->note(archiving_stopped => 'resultdir and archivedir are on the same device');
+        $note_no_candidates->('resultdir and archivedir are on the same device');
         return;
     }
 
@@ -425,6 +430,9 @@ sub _archive_important_jobs_upfront (%args) {
     my $archive_jobs_count = 0;
     my $archiving_stopped_reason = '';
     my @skipped_ids;
+    my $candidates_examined = 0;
+    my $candidates_without_results = 0;
+    my $archived_result_size = 0;
 
     while (1) {
         if ($max_dur > 0 && (time - $start_time) >= $max_dur) {
@@ -466,19 +474,33 @@ sub _archive_important_jobs_upfront (%args) {
             last;
         }
         my $job_id = $candidate->id;
+        $candidates_examined++;
         my $guard = $app->minion->guard("process_job_results_for_$job_id", ONE_DAY);
         if (!$guard) {
             push @skipped_ids, $job_id;
             next;
         }
         log_info "Archiving important job $job_id";
-        my $archived_path;
-        try { $archived_path = $candidate->archive($signal_guard); }
-        catch ($e) { log_warning "Failed to archive job $job_id: $e" }
-        if ($archived_path) { $archive_jobs_count++ }
-        else { push @skipped_ids, $job_id }
+        my ($archived_path, $archive_error);
+        try { $archived_path = $candidate->archive($signal_guard) }
+        catch ($e) {
+            $archive_error = $e;
+            log_warning "Failed to archive job $job_id: $e";
+        }
+        if ($archive_error) { push @skipped_ids, $job_id }
+        elsif ($archived_path) {
+            $archive_jobs_count++;
+            $archived_result_size += $candidate->result_size // 0;
+        }
+        else {
+            $candidates_without_results++;
+            push @skipped_ids, $job_id;
+        }
     }
     $job->note(archived_jobs => $archive_jobs_count);
+    $job->note(archived_result_size => $archived_result_size);
+    $job->note(candidates_examined => $candidates_examined);
+    $job->note(candidates_without_results => $candidates_without_results);
     $job->note(archiving_stopped => $archiving_stopped_reason);
 }
 
