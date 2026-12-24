@@ -183,4 +183,130 @@ subtest 'handling failed job cancellation' => sub {
     $schema->txn_rollback;
 };
 
+subtest 'settings equivalence and reused result mapping' => sub {
+    my %params = (
+        DISTRI => 'openSUSE',
+        VERSION => '15.1',
+        FLAVOR => 'DVD',
+        ARCH => 'x86_64',
+        BUILD => 'equivalent',
+        TEST => 'foo',
+        _PRIORITY => '50',
+        __CI_JOB_URL => 'https://ci.example/1',
+    );
+    my %columns = (
+        distri => $params{DISTRI},
+        version => $params{VERSION},
+        flavor => $params{FLAVOR},
+        arch => $params{ARCH},
+        build => $params{BUILD},
+    );
+    my $create = sub {
+        my ($settings, %extra) = @_;
+        return $scheduled_products->create({%columns, settings => $settings, user_id => $user->id, %extra});
+    };
+
+    my $row = $create->(\%params);
+    ok $row->settings_equivalent_to(
+        {
+            %params,
+            __CI_JOB_URL => 'https://ci.example/2',
+            _OBSOLETE => 1,
+            _ONLY_OBSOLETE_SAME_BUILD => 1,
+            _FAIL_IF_NO_JOBS => 1,
+            _DEPRIORITIZEBUILD => 1,
+            _DEPRIORITIZE_LIMIT => '3',
+            _SKIP_CHAINED_DEPS => 1,
+            _INCLUDE_CHILDREN => 1,
+            _FORCE_DEPRIORITIZEBUILD => 1,
+            _FORCE_OBSOLETE => 1,
+            _RETURN_OR_SCHEDULE => 1,
+        }
+      ),
+      'volatile and control settings are ignored';
+    ok !$row->settings_equivalent_to({%params, _PRIORITY => '51'}), 'changed job setting is not equivalent';
+    ok !$row->settings_equivalent_to({%params, EXTRA => 'value'}), 'extra setting is not equivalent';
+    my %missing = %params;
+    delete $missing{TEST};
+    ok !$row->settings_equivalent_to(\%missing), 'missing setting is not equivalent';
+
+    my $newer = $create->({%params, _FAIL_IF_NO_JOBS => 1}, status => FATAL_ERROR);
+    my $different = $create->({%params, _PRIORITY => '51'});
+    is $scheduled_products->find_equivalent_scheduled_product({%params, _OBSOLETE => 1})->id, $newer->id,
+      'newest equivalent product returned regardless of status';
+    is $scheduled_products->find_equivalent_scheduled_product({%params, _PRIORITY => '51'})->id, $different->id,
+      'newer product with different settings is not selected for the original settings';
+
+    my $success = $create->(
+        {%params, BUILD => 'mapping-success'},
+        status => SCHEDULED,
+        results => {successful_job_ids => [1, 2], failed_job_info => [{job_id => 3}]});
+    my ($json, $status) = $success->scheduling_result_response($success->results, HTTP_BAD_REQUEST);
+    is_deeply $json,
+      {scheduled_product_id => $success->id, count => 2, ids => [1, 2], failed => [{job_id => 3}]},
+      'successful stored results mapped to create response';
+    is $status, HTTP_OK, 'successful result keeps HTTP 200';
+
+    my $error = $create->(
+        {%params, BUILD => 'mapping-error'},
+        status => FATAL_ERROR,
+        results => {error => 'no templates found', error_code => HTTP_NOT_FOUND});
+    ($json, $status) = $error->scheduling_result_response($error->results, HTTP_BAD_REQUEST);
+    is_deeply $json,
+      {scheduled_product_id => $error->id, error => 'no templates found', count => 0, ids => [], failed => {}},
+      'stored error mapped to create response';
+    is $status, HTTP_BAD_REQUEST, 'reused error is returned with HTTP 400';
+    ($json, $status) = $error->scheduling_result_response($error->results);
+    is $status, HTTP_NOT_FOUND, 'normal create keeps the stored error code';
+    ($json, $status) = $error->scheduling_result_response({error => 'without code'});
+    is $status, undef, 'normal error without stored code keeps the existing status';
+
+    my $pending = $create->({%params, BUILD => 'mapping-pending'}, status => ADDED);
+    ($json, $status) = $pending->scheduling_result_response({}, HTTP_BAD_REQUEST);
+    is_deeply $json, {scheduled_product_id => $pending->id, count => 0, ids => [], failed => []},
+      'pending product without results mapped to empty response';
+    is $status, HTTP_OK, 'pending product keeps HTTP 200';
+};
+
+subtest 'equivalence lock' => sub {
+    my %params = (DISTRI => 'openSUSE', VERSION => '15.1', FLAVOR => 'DVD', ARCH => 'x86_64', BUILD => 'lock');
+    my $key = $scheduled_products->_settings_equivalence_key(\%params);
+    ok $key, 'lock key generated';
+    unlike $key, qr/\0/, 'lock key contains no NUL byte';
+    isnt $key, $scheduled_products->_settings_equivalence_key({%params, BUILD => 'lock-other'}),
+      'different build uses a different lock key';
+    isnt $key, $scheduled_products->_settings_equivalence_key({%params, _PRIORITY => '51'}),
+      'different job setting uses a different lock key';
+  SKIP: {
+        skip 'PostgreSQL advisory lock requires PostgreSQL', 1
+          unless (($schema->storage->dbh->{Driver}{Name} // '') eq 'Pg');
+        my $locked;
+        $schema->txn_do(sub { $locked = $scheduled_products->_acquire_equivalence_lock($key) });
+        ok $locked, 'PostgreSQL advisory transaction lock acquired';
+    }
+    my $storage_class = ref $schema->storage;
+    my $dbh_mock = Test::MockModule->new($storage_class);
+    $dbh_mock->redefine(dbh => sub { {Driver => {Name => 'SQLite'}} });
+    is $scheduled_products->_acquire_equivalence_lock($key), 0, 'lock skipped for non-PostgreSQL driver';
+};
+
+subtest 'find_or_create_with_event without advisory lock' => sub {
+    my %params = (
+        DISTRI => 'openSUSE',
+        VERSION => '15.1',
+        FLAVOR => 'DVD',
+        ARCH => 'x86_64',
+        BUILD => 'fallback',
+        TEST => 'foo',
+    );
+    my $rs_mock = Test::MockModule->new('OpenQA::Schema::ResultSet::ScheduledProducts');
+    $rs_mock->redefine(_acquire_equivalence_lock => 0);
+    my ($created, $reused) = $scheduled_products->find_or_create_with_event(\%params, $user);
+    ok $created->id, 'product created without advisory lock';
+    is $reused, 0, 'creation reports not reused';
+    my ($found, $reused_again) = $scheduled_products->find_or_create_with_event(\%params, $user);
+    is $found->id, $created->id, 'equivalent request returns created product';
+    is $reused_again, 1, 'second request reports reused';
+};
+
 done_testing();
