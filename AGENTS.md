@@ -44,6 +44,10 @@ JavaScript (Bootstrap).
   content. Say what changed and why in simple words. Avoid fancy or marketing
   language.
 - Documentation: Markdown (`.md`).
+- **CLI Applications**: Prefer Python with Typer for new command-line
+  applications under `tools/` and `script/`, using `argparse` when minimal
+  dependencies matter. Every CLI application MUST provide `--help`;
+  `tests/test_helptext.py` checks all Python CLI applications.
 - **Frontend / JavaScript**: Modern ES6+ syntax (`const`, `let`, arrow
   functions) is REQUIRED for all new JS development.
 - **No Inline Scripts**: NEVER write inline JavaScript code inside `<script>`
