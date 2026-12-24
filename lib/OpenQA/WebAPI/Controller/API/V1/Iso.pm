@@ -9,6 +9,7 @@ use OpenQA::Utils;
 use DBIx::Class::Timestamps 'now';
 use OpenQA::Schema::Result::JobDependencies;
 use HTTP::Status qw(:constants);
+use Mojo::JSON;
 
 use constant MANDATORY_PARAMETERS => qw(DISTRI VERSION FLAVOR ARCH);
 use constant RESERVED_API_KEYS_RE => qr/^(?:async|scheduled_product_clone_id)$/;
@@ -171,6 +172,18 @@ Supports an optional C<_FAIL_IF_NO_JOBS> parameter. When set to C<1>, the reques
 a C<400 Bad Request> if no jobs are scheduled (unless C<async=1> is used). In either case, the
 scheduled product status is set to C<fatal_error>.
 
+Supports an optional C<_RETURN_OR_SCHEDULE> parameter. When set to C<1>, an existing scheduled
+product with the same C<DISTRI>, C<VERSION>, C<FLAVOR>, C<ARCH>, C<BUILD> and equivalent settings is
+returned instead of creating a new product or scheduling jobs. Settings with a C<__> prefix and the
+control arguments consumed by C<_schedule_iso> (including C<_FAIL_IF_NO_JOBS> and this flag) are
+ignored for this comparison; job-affecting settings such as C<_PRIORITY> and C<TEST> must match.
+The newest matching product is returned regardless of status with C<scheduled_product_id>, C<reused>
+set to C<true>, its stored C<status>, C<count>, C<ids> and C<failed>; a stored C<error> is returned
+with C<400 Bad Request>. Matching requests with C<async=1> are answered synchronously without
+enqueueing a Minion job. On PostgreSQL the lookup and creation are serialized with an advisory transaction lock;
+on other databases the transaction is best-effort. Older servers store C<_RETURN_OR_SCHEDULE> as an
+ordinary job setting, so clients should only send it when the server supports it.
+
 =back
 
 =cut
@@ -183,6 +196,12 @@ sub create ($self) {
     my $async = delete $params->{async};    # whether to run the operation as a Minion job
     my $scheduled_product_clone_id
       = delete $params->{scheduled_product_clone_id};    # ID of a previous product to clone settings from
+    $validation->optional('_RETURN_OR_SCHEDULE')->in(0, 1);
+    if ($validation->has_error('_RETURN_OR_SCHEDULE')) {
+        $self->reply->validation_error({format => 'json'});
+        return undef;
+    }
+    my $return_or_schedule = $validation->param('_RETURN_OR_SCHEDULE') // 0;
     my $log = $self->app->log;
     my $scheduled_products = $self->schema->resultset('ScheduledProducts');
 
@@ -227,8 +246,22 @@ sub create ($self) {
     $params{$_} = ($params->{$_} =~ s@%2F@/@gr) for keys %$params;
     return undef unless $self->validate_download_parameters(\%params);
 
-    # add entry to ScheduledProducts table and log event
-    my $scheduled_product = $scheduled_products->create_with_event(\%params, $self->current_user);
+    # add entry to ScheduledProducts table and log event, reusing an equivalent product if requested
+    my $scheduled_product;
+    if ($return_or_schedule) {
+        my $reused;
+        ($scheduled_product, $reused) = $scheduled_products->find_or_create_with_event(\%params, $self->current_user);
+        if ($reused) {
+            my ($response, $status)
+              = $scheduled_product->scheduling_result_response($scheduled_product->results // {}, HTTP_BAD_REQUEST);
+            $response->{reused} = Mojo::JSON->true;
+            $response->{status} = $scheduled_product->status;
+            return $self->render(json => $response, status => $status);
+        }
+    }
+    else {
+        $scheduled_product = $scheduled_products->create_with_event(\%params, $self->current_user);
+    }
     my $scheduled_product_id = $scheduled_product->id;
 
     # only spawn Minion job and return IDs if async flag has been passed
@@ -236,35 +269,17 @@ sub create ($self) {
 
     # schedule jobs synchronously (hopefully within the timeout)
     my $scheduled_jobs = $scheduled_product->schedule_iso(\%params, undef);
-    my $error = $scheduled_jobs->{error};
-    return $self->render(
-        json => {
-            scheduled_product_id => $scheduled_product_id,
-            error => $error,
-            count => 0,
-            ids => [],
-            failed => {},
-        },
-        status => $scheduled_jobs->{error_code},
-    ) if $error;
+    my ($response, $status) = $scheduled_product->scheduling_result_response($scheduled_jobs);
+    return $self->render(json => $response, status => $status) if $scheduled_jobs->{error};
 
-    my $successful_job_ids = $scheduled_jobs->{successful_job_ids};
-    my $failed_job_info = $scheduled_jobs->{failed_job_info};
-    my $created_job_count = scalar @$successful_job_ids;
-
+    my $created_job_count = $response->{count};
     my $debug_message = "Created $created_job_count jobs";
-    if (my $failed_job_count = scalar @$failed_job_info) {
+    if (my $failed_job_count = scalar @{$response->{failed}}) {
         $debug_message .= " but failed to create $failed_job_count jobs";
     }
     $log->debug($debug_message);
 
-    $self->render(
-        json => {
-            scheduled_product_id => $scheduled_product_id,
-            count => $created_job_count,
-            ids => $successful_job_ids,
-            failed => $failed_job_info,
-        });
+    $self->render(json => $response);
 }
 
 =over 4
