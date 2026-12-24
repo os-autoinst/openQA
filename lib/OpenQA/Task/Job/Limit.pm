@@ -24,6 +24,7 @@ use constant DEFAULT_SCREENSHOTS_PER_BATCH => 200000;
 use constant DEFAULT_BATCHES_PER_MINION_JOB => 450;
 use constant PROCESS_LOCK_WAIT_ATTEMPTS => 60;
 use constant PROCESS_LOCK_WAIT_INTERVAL_SECONDS => 5;
+use constant CANDIDATE_BATCH_SIZE => 200;
 
 sub register ($self, $app, @args) {
     my $minion = $app->minion;
@@ -433,6 +434,20 @@ sub _archive_important_jobs_upfront (%args) {
     my $candidates_examined = 0;
     my $candidates_without_results = 0;
     my $archived_result_size = 0;
+    my @candidate_batch;
+    my $next_candidate = sub {
+        unless (@candidate_batch) {
+            @candidate_batch = $jobs_rs->search(
+                {
+                    @$important_cond,
+                    archived => 0,
+                    state => {-in => [FINAL_STATES]},
+                    (@skipped_ids ? (id => {-not_in => \@skipped_ids}) : ()),
+                },
+                {order_by => {-asc => 'id'}, rows => CANDIDATE_BATCH_SIZE})->all;
+        }
+        return shift @candidate_batch;
+    };
 
     while (1) {
         if ($max_dur > 0 && (time - $start_time) >= $max_dur) {
@@ -461,14 +476,7 @@ sub _archive_important_jobs_upfront (%args) {
             $archiving_stopped_reason = 'archive floor reached';
             last;
         }
-        my $candidate = $jobs_rs->search(
-            {
-                @$important_cond,
-                archived => 0,
-                state => {-in => [FINAL_STATES]},
-                (@skipped_ids ? (id => {-not_in => \@skipped_ids}) : ()),
-            },
-            {order_by => {-asc => 'id'}, rows => 1})->first;
+        my $candidate = $next_candidate->();
         if (!$candidate) {
             $archiving_stopped_reason = 'no candidates left';
             last;
