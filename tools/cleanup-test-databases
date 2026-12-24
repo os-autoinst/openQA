@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+
+# Copyright SUSE LLC
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+"""Stop and remove abandoned per-session PostgreSQL test clusters."""
+
+import shutil
+import subprocess
+import time
+from pathlib import Path
+from typing import Annotated
+
+import typer
+
+DEFAULT_ROOT = Path("/dev/shm")
+DEFAULT_MIN_AGE_SECONDS = 24 * 60 * 60
+CLIENT_QUERY = "select count(*) from pg_stat_activity where backend_type = 'client backend' and pid <> pg_backend_pid()"
+
+app = typer.Typer(help="Stop and remove stale per-session PostgreSQL test clusters.")
+
+
+def _run(command: list[str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(command, capture_output=True, text=True, check=False)
+
+
+def _client_connections(path: Path) -> str:
+    result = _run(["psql", "-h", str(path), "-d", "postgres", "-Atc", CLIENT_QUERY])
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
+def _stop_cluster(path: Path) -> bool:
+    for mode in ("fast", "immediate"):
+        result = _run(["pg_ctl", "-D", str(path), "-s", "-m", mode, "-w", "-t", "30", "stop"])
+        if result.returncode == 0:
+            return True
+    return False
+
+
+def _cluster_running(path: Path) -> bool:
+    return _run(["pg_ctl", "-D", str(path), "-s", "status"]).returncode == 0
+
+
+def cleanup(root: Path, min_age_seconds: int) -> None:
+    """Stop and remove stale per-session test clusters below root."""
+    if not root.is_dir():
+        return
+    now = time.time()
+    for path in sorted(root.glob("tpg-*")):
+        if not path.is_dir():
+            continue
+        running = (path / "postmaster.pid").is_file() and _cluster_running(path)
+        if running:
+            clients = _client_connections(path)
+            if clients != "0":
+                typer.echo(f"Skipping {path}: client connections: {clients or 'unknown'}", err=True)
+                continue
+        if now - path.stat().st_mtime < min_age_seconds:
+            continue
+        if running and not _stop_cluster(path):
+            typer.echo(f"Failed to stop {path}", err=True)
+            continue
+        shutil.rmtree(path)
+
+
+@app.command()
+def main(
+    root: Annotated[
+        Path,
+        typer.Option("--root", help="Directory containing per-session test clusters.", envvar="TEST_DB_ROOT"),
+    ] = DEFAULT_ROOT,
+    min_age_seconds: Annotated[
+        int,
+        typer.Option(
+            "--min-age-seconds",
+            help="Minimum cluster age in seconds.",
+            envvar="MIN_AGE_SECONDS",
+            min=0,
+        ),
+    ] = DEFAULT_MIN_AGE_SECONDS,
+) -> None:
+    """Stop and remove stale per-session PostgreSQL test clusters without client connections."""
+    cleanup(root, min_age_seconds)
+
+
+if __name__ == "__main__":
+    app()
