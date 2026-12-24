@@ -25,7 +25,7 @@
   },
   "dependencies": {
     "ace-builds": "^1.43.4",
-    "anser": "^2.3.5",
+    "anser": "^2.4.0",
     "bootstrap": "^5.3.8",
     "chosen-js": "^1.8.7",
     "d3": "^7.9.0",
