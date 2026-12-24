@@ -4844,7 +4844,9 @@ timeouts by performing the task in background. This is recommended on
 big instances but means that the results (and possible errors) need to
 be polled via <code>openqa-cli api isos/$scheduled_product_id</code>.
 <code>openqa-cli monitor --scheduled-product-id $scheduled_product_id</code>
-does that polling and then monitors the jobs the product created.</p>
+does that polling and then monitors the jobs the product created. A
+product that created no jobs is reported and exits with zero; pass
+<code>--require-jobs</code> to fail instead.</p>
 <p><a id="statistical_investigation"></a></p>
 <h5 data-number="3.6.3.3.1" id="statistical-investigation"><span class="header-section-number">3.6.3.3.1</span> Statistical
 investigation</h5>
