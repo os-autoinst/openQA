@@ -28,6 +28,8 @@ JavaScript (Bootstrap).
   image is authoritative: reproduce a CI-only failure inside it instead of
   downgrading a local tool or adding a suppression.
 - `make test`: Full test suite.
+- `make cleanup-test-databases`: Stop and remove stale per-session test
+  PostgreSQL clusters without client connections.
 
 ## Conventions
 
@@ -50,6 +52,12 @@ JavaScript (Bootstrap).
   ESLint/Prettier validation via `make tidy`. Only tiny initializers (e.g.
   function calls inside `ready_function` helper blocks) are permitted in
   templates.
+- **Test Database Cleanup**: Stop any non-default `TEST_PG_PATH` cluster before
+  finishing, including after failed or timed-out runs. Never leave a running
+  non-default `/dev/shm/tpg-*` cluster unattended. `KEEP_DB=1` is only for
+  active same-session debugging. Run `make cleanup-test-databases` to stop and
+  remove stale per-session test clusters without client connections; it
+  intentionally preserves the default `/dev/shm/tpg`.
 - **Parameter Validation**: Every new webserver or API route MUST validate
   all request parameters (query, body and path/stash values) it consumes via
   Mojolicious validation. Declare each expected parameter with
