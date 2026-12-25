@@ -64,6 +64,7 @@ client_requires:
   curl:
   git-core:
   jq:
+  perl(Exception::Class):
   perl(Getopt::Long::Descriptive):
   perl(IO::Interactive):
   perl(IO::Socket::SSL): '>= 2.009'
