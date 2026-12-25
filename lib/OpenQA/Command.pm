@@ -27,6 +27,7 @@ has [qw(apikey apisecret host)];
 has name => 'openqa-cli';
 has host => 'http://localhost';
 has options => undef;
+has suppress_output => 0;
 
 sub client ($self, $url) {
     my $client = OpenQA::Client->new(apikey => $self->apikey, apisecret => $self->apisecret, api => $url->host)
@@ -63,7 +64,7 @@ sub handle_result ($self, $tx, $orig_tx = undef) {
         }
     }
 
-    if ($options->{verbose} && !$is_connection_error) {
+    if ($options->{verbose} && !$is_connection_error && !$self->suppress_output) {
         my $version = $res->version;
         my $code = $res->code;
         my $msg = $res->message;
@@ -77,8 +78,10 @@ sub handle_result ($self, $tx, $orig_tx = undef) {
         print STDERR colored(['red'], "$code$msg", "\n");
     }
 
-    if ($options->{pretty} && $is_json) { print $JSON->encode($res->json) }
-    elsif (length(my $body = $res->body)) { say $body }
+    my $body = $res->body;
+    if ($options->{pretty} && $is_json && !$self->suppress_output) { print $JSON->encode($res->json) }
+    elsif (!$self->suppress_output && length $body) { say $body }
+    elsif ($self->suppress_output && $err && length $body) { print STDERR $body, "\n" }
 
     $orig_tx->res($tx->res) if $orig_tx;
     return $err ? 1 : 0;
