@@ -4,13 +4,11 @@
 package OpenQA::Task::Iso::Schedule;
 use Mojo::Base 'Mojolicious::Plugin', -signatures;
 
-use OpenQA::Utils 'format_tx_error';
+use OpenQA::Utils qw(format_tx_error SCENARIO_DEFS_YAML_MAX_REDIRECTS SCENARIO_DEFS_YAML_MAX_SIZE);
 use OpenQA::Task::SignalGuard;
 use Mojo::URL;
 use Mojo::UserAgent;
 
-use constant SCENARIO_DEFS_YAML_MAX_REDIRECTS => $ENV{OPENQA_SCENARIO_DEFINITIONS_YAML_MAX_REDIRECTS} // 2;
-use constant SCENARIO_DEFS_YAML_MAX_SIZE => $ENV{OPENQA_SCENARIO_DEFINITIONS_YAML_MAX_SIZE} // (512 * 1024);
 use constant SCENARIO_DEFS_YAML_UA_ARGS =>
   (max_redirects => SCENARIO_DEFS_YAML_MAX_REDIRECTS, max_response_size => SCENARIO_DEFS_YAML_MAX_SIZE);
 
