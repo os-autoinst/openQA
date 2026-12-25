@@ -1584,7 +1584,9 @@ job ID to its result. With `--all-products`, `--json` prints
 `{"products": [...]}` with one entry per product handled so far carrying
 `name`, `scheduled_product_id`, `job_ids` once the jobs are known and, with
 `--monitor`, `results`; when scheduling, waiting or monitoring fails, the
-object covers only the products and results handled before the failure.
+object covers the products handled so far and the results collected before
+the failure. A product whose response reports failed jobs is included when the
+response carries a scheduled product ID; its known created job IDs are kept.
 
 <a id="statistical_investigation"></a>
 

@@ -981,10 +981,14 @@ EOF
     my $failed_jobs_data = decode_json($failed_jobs_output);
     is $res, 1, 'non-zero return-code when a product response reports failed jobs with --json';
     like $failed_jobs_stderr, qr/partial failure/, 'failed jobs error is reported on stderr with --json';
-    is scalar @{$failed_jobs_data->{products}}, 1,
-      'partial JSON excludes the product whose response reports failed jobs';
+    is scalar @{$failed_jobs_data->{products}}, 2,
+      'partial JSON includes the product whose response reports failed jobs';
     is $failed_jobs_data->{products}[0]{name}, 'sle-offline-x86_64-*',
       'partial JSON keeps earlier products when a later response reports failed jobs';
+    is $failed_jobs_data->{products}[1]{name}, 'sle-online-aarch64-*',
+      'partial JSON names the product whose response reports failed jobs';
+    is_deeply $failed_jobs_data->{products}[1]{job_ids}, [1002],
+      'partial JSON includes the created job IDs of the product whose response reports failed jobs';
 
     @post_responses = ({scheduled_product_id => 5002, ids => [1002]}, undef);
     my ($no_response_output, $no_response_stderr) = capture {

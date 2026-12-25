@@ -178,8 +178,9 @@ sub _schedule_all_products ($self, $client, $args, $options, $data, $poll_interv
         my $result = {%{$self->_product_result($json)}, name => $product->{name}};
         my $error = $self->_error_from_json($json);
         if ($error) {
-            $self->_print_created_product_jobs([@results, $result]);
-            $self->_print_partial_products_json($options, \@results);
+            my @handled_results = (@results, $result);
+            $self->_print_created_product_jobs(\@handled_results);
+            $self->_print_partial_products_json($options, \@handled_results);
             return $self->_report_error($error);
         }
         push @results, $result;
