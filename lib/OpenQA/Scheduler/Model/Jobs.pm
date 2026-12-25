@@ -408,8 +408,11 @@ sub schedule ($self) {
     }
 
     my $elapsed_rounded = sprintf '%.5f', (time - $start_time);
-    log_debug "Scheduler took ${elapsed_rounded}s to perform operations and allocated "
-      . scalar(@successfully_allocated) . ' jobs';
+    my $summary
+      = "took ${elapsed_rounded}s to perform operations and allocated " . scalar(@successfully_allocated) . ' jobs';
+    log_debug "Scheduler $summary";
+    my $slow_tick_threshold = OpenQA::App->singleton->config->{scheduler}->{slow_tick_threshold} // 10;
+    log_info "Slow scheduler iteration $summary" if $elapsed_rounded >= $slow_tick_threshold;
     log_debug 'Allocated: ' . pp($_) for @successfully_allocated;
     $self->emit('conclude');
 
