@@ -37,8 +37,10 @@ JavaScript (Bootstrap).
   fancy or marketing language. Include motivation and details for "feat"
   commits. Atomic commits are REQUIRED: split refactorings, bug fixes, and
   features into separate commits.
-- Pull requests: Write short, plain descriptions. Say what changed and why in
-  simple words. Avoid fancy or marketing language.
+- Pull requests: Write short, plain descriptions with the `## Summary`,
+  `## Benefits`, `## Evidence` and `## Merge Danger` headers where each adds
+  content. Say what changed and why in simple words. Avoid fancy or marketing
+  language.
 - Documentation: Markdown (`.md`).
 - **Frontend / JavaScript**: Modern ES6+ syntax (`const`, `let`, arrow
   functions) is REQUIRED for all new JS development.
