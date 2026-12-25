@@ -5,8 +5,10 @@ package OpenQA::Command;
 use Mojo::Base 'Mojolicious::Command', -signatures;
 
 use Cpanel::JSON::XS ();
+use Feature::Compat::Try;
 use IO::Interactive qw(is_interactive);
 use IO::Select;
+use OpenQA::Command::Exception;
 use OpenQA::Client;
 use OpenQA::Utils qw(parse_duration);
 use Mojo::IOLoop;
@@ -121,7 +123,17 @@ sub run ($self, @args) {
     $self->host('http://openqa.suse.de') if $options{osd};
     $self->host('https://openqa.debian.net') if $options{odn};
 
-    return $self->options(\%options)->command(@args);
+    try {
+        return $self->options(\%options)->command(@args);
+    }
+    catch ($e) {
+        if ((ref $e) =~ 'OpenQA::Command::Exception::') {
+            my $error = $e->error;
+            print STDERR colored(['red'], $error, "\n") if length $error;
+            return $e->code;
+        }
+        die $e;
+    }
 }
 
 sub url_for ($self, $path) {
@@ -156,6 +168,10 @@ sub retry_tx ($self, $client, $tx, $retries = undef, $delay = undef) {
         sleep $sleep_duration;
         $delay *= $factor;
     }
+}
+
+sub report_error ($self, $msg, $code = 1) {
+    OpenQA::Command::Exception::General->throw(error => $msg, code => $code);
 }
 
 1;
