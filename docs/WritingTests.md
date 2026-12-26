@@ -825,6 +825,15 @@ _Note_: Running `os-autoinst` in a rootless container requires that the
 and `/etc/subgid`. If they are missing, you can configure them by running:
 `usermod --add-subuids 100000-165535 --add-subgids 100000-165535 _openqa-worker`.
 Additionally, AppArmor must allow `podman` to run unconfined (e.g. `pux`).
+If podman still fails with `cannot re-exec process to join the existing user
+namespace` after the subuid/subgid ranges above are set, this can be caused by
+a stale podman runtime directory under `$OPENQA_BASEDIR/openqa/cache/podman/run`
+(`.../run/containers` is passed as `--runroot`; for example
+`/var/lib/openqa/cache/podman/run` on a packaged worker) that still records the
+PID of a pause process that no longer exists. Current workers remove that stale
+PID file automatically at job start when the recorded pause process is gone; on
+older workers, stop all worker instances on the host and delete the directory;
+the next job run recreates it.
 
 ### Automatic retries of jobs
 
