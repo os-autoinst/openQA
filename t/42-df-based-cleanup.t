@@ -624,6 +624,9 @@ subtest 'upfront archiving in limit_results_and_logs' => sub {
 
         is_deeply \@archived_ids, [], 'nothing archived when results and archive share a device';
         is $minion_job->{notes}->{archived_jobs}, 0, 'notes 0 archived jobs';
+        is $minion_job->{notes}->{archived_result_size}, 0, 'notes 0 archived result size';
+        is $minion_job->{notes}->{candidates_examined}, 0, 'notes 0 candidates examined';
+        is $minion_job->{notes}->{candidates_without_results}, 0, 'notes 0 candidates without results';
         is $minion_job->{notes}->{archiving_stopped}, 'resultdir and archivedir are on the same device',
           'notes correct stopping reason';
     };
@@ -816,6 +819,9 @@ subtest 'upfront archiving in limit_results_and_logs' => sub {
         qr/Upfront archiving skipped: The archive is not available/, 'logs missing archive marker';
         is_deeply \@archived_ids, [], 'no jobs archived when archive marker is missing';
         is $minion_job->{notes}->{archived_jobs}, 0, 'notes 0 archived jobs';
+        is $minion_job->{notes}->{archived_result_size}, 0, 'notes 0 archived result size';
+        is $minion_job->{notes}->{candidates_examined}, 0, 'notes 0 candidates examined';
+        is $minion_job->{notes}->{candidates_without_results}, 0, 'notes 0 candidates without results';
         like $minion_job->{notes}->{archiving_stopped},
           qr/The archive is not available \(marker '.*\.test-archive-marker' does not exist\)/,
           'notes missing archive marker';
