@@ -7,12 +7,17 @@ function setupFilterForm(options) {
     cardHeader.addEventListener('click', function () {
       const cardBody = document.querySelector('#filter-panel .card-body');
       if (cardBody) {
+        // Toggle visibility using direct style manipulation (synchronous)
         if (cardBody.style.display === 'none' || cardBody.style.display === '') {
           cardBody.style.display = 'block';
         } else {
           cardBody.style.display = 'none';
         }
-        if (document.getElementById('filter-panel').classList.contains('filter-panel-bottom')) {
+        // Scroll to bottom if the filter panel is at the bottom and we just opened it
+        if (
+          cardBody.style.display === 'block' &&
+          document.getElementById('filter-panel').classList.contains('filter-panel-bottom')
+        ) {
           window.scrollTo({top: document.documentElement.scrollHeight, behavior: 'smooth'});
         }
       }
@@ -103,11 +108,8 @@ function setupFilterForm(options) {
         input.checked = false;
         input.indeterminate = false;
       });
-      filterForm.querySelectorAll('select').forEach(select => {
-        Array.from(select.options).forEach(opt => (opt.selected = false));
-        if (typeof jQuery !== 'undefined' && typeof jQuery.fn.chosen === 'function') {
-          $(select).trigger('chosen:updated');
-        }
+      filterForm.querySelectorAll('select option').forEach(opt => {
+        opt.selected = false;
       });
       const headerSpan = document.querySelector('#filter-panel .card-header span');
       if (headerSpan) {
