@@ -8,7 +8,7 @@ has description => 'Schedules a set of jobs (via "isos post" creating a schedule
 has usage => sub { OpenQA::CLI->_help('schedule') };
 has post_url => sub { shift->url_for('isos') };
 
-sub _create_jobs ($self, $client, $args, $options, $job_ids, $deadline = undef) {
+sub _create_jobs ($self, $client, $args, $options, $job_ids) {
     my $params = $self->parse_params($args, $options->{'param-file'});
     my $tx = $client->build_tx(POST => $self->post_url, {}, form => $params);
     my $res = $self->retry_tx($client, $tx);
@@ -25,7 +25,7 @@ sub _create_jobs ($self, $client, $args, $options, $job_ids, $deadline = undef) 
     my $error = $self->_error_from_json($json);
     $self->report_error($error) if $error;
     return 0 if @$job_ids || !$options->{monitor};
-    $self->_wait_for_jobs($client, $options->{'poll-interval'}, $scheduled_product_id, $job_ids, $deadline);
+    $self->_wait_for_jobs($client, $options->{'poll-interval'}, $scheduled_product_id, $job_ids);
     $self->report_error("Scheduled product $scheduled_product_id scheduled no jobs")
       if $options->{'require-jobs'} && !@$job_ids;
     return 0;
@@ -34,16 +34,16 @@ sub _create_jobs ($self, $client, $args, $options, $job_ids, $deadline = undef) 
 sub command ($self, @args) {
     die $self->usage unless OpenQA::CLI::get_opt(schedule => \@args, [], \my %options);
     die $self->usage if ($options{'require-jobs'} || defined $options{timeout}) && !$options{monitor};
-    my $deadline = $self->_timeout_deadline($options{timeout});
+    $self->_setup_deadline($options{timeout});
 
     @args = $self->decode_args(@args);
     my $client = $self->client($self->post_url);
 
     my @job_ids;
     my $poll_interval = ($options{'poll-interval'} //= 1);
-    $self->_create_jobs($client, \@args, \%options, \@job_ids, $deadline);
+    $self->_create_jobs($client, \@args, \%options, \@job_ids);
     return 0 unless $options{monitor};
-    $self->_monitor_and_return($client, $options{follow}, $poll_interval, \@job_ids, $deadline);
+    $self->_monitor_and_return($client, $options{follow}, $poll_interval, \@job_ids);
     return 0;
 }
 

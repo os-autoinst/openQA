@@ -10,6 +10,7 @@ use Mojo::Util qw(encode);
 
 has description => 'Monitors a set of jobs';
 has usage => sub { OpenQA::CLI->_help('monitor') };
+has 'deadline';
 
 sub _error_from_json ($self, $json) {
     return $json->{error} if defined $json->{error};
@@ -24,19 +25,13 @@ sub _populate_job_ids ($self, $results, $job_ids) {
     push @$job_ids, @$ids;
 }
 
-sub _timeout_deadline ($self, $timeout = undef) {
-    return undef unless defined $timeout;
-    return time + $self->parse_duration_or_die($timeout);
-}
-
-sub _wait_for_jobs ($self, $client, $poll_interval, $scheduled_product_id, $job_ids, $deadline = undef) {
+sub _wait_for_jobs ($self, $client, $poll_interval, $scheduled_product_id, $job_ids) {
     return undef unless $scheduled_product_id;
     my %pending_statuses = (added => 1, scheduling => 1);
     my $status = 'added';
     my $polls = 0;
     while (exists $pending_statuses{$status}) {
-        $self->report_error("Timed out waiting for scheduled product $scheduled_product_id")
-          if defined $deadline && $polls++ && time >= $deadline;
+        $self->check_deadline("Timed out waiting for scheduled product $scheduled_product_id") if $polls++;
         my $tx = $client->build_tx(GET => $self->url_for("isos/$scheduled_product_id"));
         my $res = $self->retry_tx($client, $tx);
         $self->report_error('') if $res;
@@ -46,21 +41,19 @@ sub _wait_for_jobs ($self, $client, $poll_interval, $scheduled_product_id, $job_
         my $error = $self->_error_from_json($results // $json);
         $self->report_error($error) if $error;
         return $self->_populate_job_ids($results, $job_ids) if $status eq 'scheduled';
-        $self->report_error("Timed out waiting for scheduled product $scheduled_product_id")
-          if defined $deadline && time >= $deadline;
-        my $sleep = defined $deadline ? max(0, min($poll_interval, $deadline - time)) : $poll_interval;
+        $self->check_deadline("Timed out waiting for scheduled product $scheduled_product_id");
+        my $sleep = defined $self->deadline ? max(0, min($poll_interval, $self->deadline - time)) : $poll_interval;
         sleep $sleep;
     }
     $self->report_error("Scheduled product $scheduled_product_id ended up $status");
 }
 
-sub _monitor_jobs ($self, $client, $follow, $poll_interval, $job_ids, $job_results, $deadline = undef) {
+sub _monitor_jobs ($self, $client, $follow, $poll_interval, $job_ids, $job_results) {
     my $start = time;
     for my $job_id (@$job_ids) {
         my $polls = 0;
         while (1) {
-            $self->report_error('Timed out waiting for jobs')
-              if defined $deadline && $polls++ && time >= $deadline;
+            $self->check_deadline('Timed out waiting for jobs') if $polls++;
             my $url = $self->url_for("experimental/jobs/$job_id/status");
             $url->query(follow => 1) if $follow;
             my $tx = $client->build_tx(GET => $url);
@@ -75,15 +68,15 @@ sub _monitor_jobs ($self, $client, $follow, $poll_interval, $job_ids, $job_resul
             my $waited = time - $start;
             print encode('UTF-8',
                 "Job state of job ID $job_id: $job_state, waiting … (delay: $poll_interval; waited ${waited}s)\n");
-            $self->report_error('Timed out waiting for jobs') if defined $deadline && time >= $deadline;
-            my $sleep = defined $deadline ? max(0, min($poll_interval, $deadline - time)) : $poll_interval;
+            $self->check_deadline('Timed out waiting for jobs');
+            my $sleep = defined $self->deadline ? max(0, min($poll_interval, $self->deadline - time)) : $poll_interval;
             sleep $sleep;
         }
     }
 }
 
-sub _monitor_and_return ($self, $client, $follow, $poll_interval, $job_ids, $deadline = undef) {
-    $self->_monitor_jobs($client, $follow, $poll_interval, $job_ids, \my @job_results, $deadline);
+sub _monitor_and_return ($self, $client, $follow, $poll_interval, $job_ids) {
+    $self->_monitor_jobs($client, $follow, $poll_interval, $job_ids, \my @job_results);
     $self->report_error('', 2)
       unless all { OpenQA::Jobs::Constants::is_ok_result($_) } @job_results;
 }
@@ -93,14 +86,14 @@ sub command ($self, @args) {
 
     @args = $self->decode_args(@args);
     die $self->usage if $options{'require-jobs'} && !$options{'scheduled-product-id'};
-    my $deadline = $self->_timeout_deadline($options{timeout});
+    $self->_setup_deadline($options{timeout});
     my $client = $self->client($self->url_for('tests'));
     my $poll_interval = $options{'poll-interval'} // 10;
     my @job_ids = @args;
 
     if (my $sp_id = $options{'scheduled-product-id'}) {
         my $initial_job_count = @job_ids;
-        $self->_wait_for_jobs($client, $poll_interval, $sp_id, \@job_ids, $deadline);
+        $self->_wait_for_jobs($client, $poll_interval, $sp_id, \@job_ids);
         $self->report_error("Scheduled product $sp_id scheduled no jobs")
           if $options{'require-jobs'} && @job_ids == $initial_job_count;
         unless (@job_ids) {
@@ -110,8 +103,17 @@ sub command ($self, @args) {
     }
 
     die $self->usage unless @job_ids;
-    $self->_monitor_and_return($client, $options{follow}, $poll_interval, \@job_ids, $deadline);
+    $self->_monitor_and_return($client, $options{follow}, $poll_interval, \@job_ids);
     return 0;
+}
+
+sub _setup_deadline ($self, $timeout) {
+    return unless defined $timeout;
+    $self->deadline(time + $self->parse_duration_or_die($timeout));
+}
+
+sub check_deadline ($self, $msg) {
+    $self->report_error($msg) if defined $self->deadline && time >= $self->deadline;
 }
 
 1;
