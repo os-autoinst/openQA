@@ -11,7 +11,7 @@ use FindBin;
 use lib "$FindBin::Bin/lib", "$FindBin::Bin/../external/os-autoinst-common/lib";
 use OpenQA::Scheduler::Model::Jobs;
 use OpenQA::Test::Database;
-use Test::Output 'combined_like';
+use Test::Output qw(combined_like combined_unlike);
 use Test::Mojo;
 use Test::Warnings ':report_warnings';
 use Mojo::Base -signatures;
@@ -469,6 +469,23 @@ subtest 'scheduling reason for parallel cluster when sub-job has no worker class
     is $test_mocked_jobs{31}->{current_reason},
       'no matching worker is free in parallel cluster',
       'cluster child without worker classes receives generic parallel cluster reason';
+};
+
+subtest 'slow scheduler iterations are logged at info level' => sub {
+    my $scheduler = OpenQA::Scheduler::Model::Jobs->singleton;
+    my $config = $t->app->config->{scheduler};
+    my $original_threshold = $config->{slow_tick_threshold};
+
+    $config->{slow_tick_threshold} = 1000;
+    combined_unlike { $scheduler->schedule() }
+    qr/Slow scheduler iteration/, 'fast iteration not logged as slow';
+
+    $config->{slow_tick_threshold} = 0;
+    combined_like { $scheduler->schedule() }
+    qr/Slow scheduler iteration took \d+\.\d+s to perform operations and allocated 0 jobs/,
+      'slow iteration logged at info level';
+
+    $config->{slow_tick_threshold} = $original_threshold;
 };
 
 done_testing();
