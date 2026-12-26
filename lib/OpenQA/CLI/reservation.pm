@@ -85,8 +85,8 @@ sub command ($self, @args) {
     if ($options{'wait-idle'}) {
         my $wait = $self->_wait_idle($host, $idle_timeout, $poll_interval);
         if ($wait // 1) {
-            print STDERR "The reservation of $host is still active; release it with --worker-host=$host --release\n";
-            return 1;
+            $self->report_error(
+                "The reservation of $host is still active; release it with --worker-host=$host --release");
         }
         say "$host is idle";
     }

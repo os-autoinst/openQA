@@ -31,6 +31,7 @@ requires 'DateTime';
 requires 'DateTime::Duration';
 requires 'DateTime::Format::Pg';
 requires 'Digest::MD5';
+requires 'Exception::Class';
 requires 'Exporter';
 requires 'Fcntl';
 requires 'Feature::Compat::Try';
