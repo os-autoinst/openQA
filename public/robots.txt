@@ -1,2 +1,98 @@
+# robots.txt - openQA default
+#
+# openQA test-result pages are public and should be discoverable by search
+# engines, so this file allows the public, indexable pages and excludes only
+# heavy, machine-only or login-only paths. Instances with different needs can
+# override this file at their web server.
+#
+# robots.txt guides well-behaved crawlers only (RFC 9309) and is not a
+# security control; enforcement belongs to the instance (rate limiting,
+# proof-of-work proxies such as Anubis):
+# https://developers.google.com/search/docs/crawling-indexing/robots/intro
+
+# All crawlers - allowed paths are implicit; denied below. AI search bots
+# (OAI-SearchBot, PerplexityBot, Claude-SearchBot) and user-initiated agents
+# (ChatGPT-User, Claude-User, Perplexity-User) are NOT denied: they fall
+# through to this group with the same path restrictions, so results appear in
+# AI search answers and assistants can fetch pages on explicit user request.
+# Aggregated and listing pages are denied because each hit runs a query over
+# many jobs, and an overview URL exists per distri/version/build/group
+# permutation, so a crawler would walk a whole build history; single results
+# stay indexable at /tests/<id>. These prefixes also cover the badge and RSS
+# variants of the denied pages.
 User-agent: *
+Disallow: /admin/
+Disallow: /api/
+Disallow: /archives/
+Disallow: /assets/
+Disallow: /dashboard_build_results
+Disallow: /group_overview/
+Disallow: /health
+Disallow: /image/
+Disallow: /liveviewhandler/
+Disallow: /needles/
+Disallow: /parent_group_overview/
+Disallow: /search
+Disallow: /tests/latest
+Disallow: /tests/list_ajax
+Disallow: /tests/list_running_ajax
+Disallow: /tests/list_scheduled_ajax
+Disallow: /tests/overview
+Disallow: /tests/*/asset/
+Disallow: /tests/*/developer/
+Disallow: /tests/*/file/
+Disallow: /tests/*/images/
+Disallow: /tests/*/liveterminal
+Disallow: /tests/*/livelog
+Disallow: /tests/*/logfile
+Disallow: /tests/*/video
+
+# AI / LLM crawlers - explicit opt-out for TRAINING bots only. Deployments
+# running a bot-blocking proxy (e.g. Anubis) enforce this at the proxy too;
+# some training opt-outs (notably Google-Extended) only work via robots.txt.
+# Tokens: https://github.com/ai-robots-txt/ai.robots.txt
+
+# OpenAI - training (https://platform.openai.com/docs/bots);
+# OAI-SearchBot and ChatGPT-User intentionally allowed
+User-agent: GPTBot
+Disallow: /
+
+# Anthropic - training; ai.robots.txt classifies anthropic-ai as "Scrapes
+# data to train LLMs and AI products offered by Anthropic". Claude-SearchBot
+# and Claude-User intentionally allowed: Anthropic documents both tokens at
+# support.claude.com/en/articles/8896518, which warns disabling them may
+# reduce visibility in search and user-directed answers. Claude-Web is
+# denied belt-and-braces although ai.robots.txt lists it as undocumented.
+User-agent: ClaudeBot
+Disallow: /
+User-agent: anthropic-ai
+Disallow: /
+User-agent: Claude-Web
+Disallow: /
+
+# Perplexity - PerplexityBot (search surfacing; per vendor docs "not used to
+# crawl content for AI foundation models") and Perplexity-User (user-initiated)
+# intentionally allowed; no Perplexity token denied here.
+
+# Google AI-training / Vertex (NOT Googlebot/Search; Google AI Overviews and
+# AI Mode index via Googlebot, which stays allowed). Google-Agent
+# deliberately omitted: user-triggered, ignores robots.txt anyway, Google's
+# docs advise allowing it.
+User-agent: Google-Extended
+User-agent: GoogleOther
+User-agent: Google-CloudVertexBot
+Disallow: /
+
+# Other AI/aggressive scrapers. Meta-ExternalAgent trains on crawled content,
+# so it is denied; ai.robots.txt describes meta-webindexer as Meta AI search
+# and meta-externalfetcher as user-initiated, so both stay allowed.
+User-agent: CCBot
+Disallow: /
+User-agent: Bytespider
+Disallow: /
+User-agent: Amazonbot
+Disallow: /
+User-agent: meta-externalagent
+Disallow: /
+User-agent: Scrapy
 Disallow: /
