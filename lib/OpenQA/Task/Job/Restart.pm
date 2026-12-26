@@ -17,7 +17,8 @@ sub restart_delay () { $ENV{OPENQA_JOB_RESTART_DELAY} // 5 }
 
 sub restart_openqa_job ($minion_job, $openqa_job) {
     my $cloned_job_or_error = $openqa_job->auto_duplicate;
-    my $is_ok = ref $cloned_job_or_error || $cloned_job_or_error =~ qr/(already.*clone|direct parent)/i;
+    my $is_ok = ref $cloned_job_or_error
+      || $cloned_job_or_error =~ qr/(already.*clone|direct parent|rejected by a lifecycle rule)/i;
     if (ref $cloned_job_or_error) {
         my %event_data = (id => $openqa_job->id, result => $cloned_job_or_error->{cluster_cloned}, auto => 1);
         OpenQA::Events->singleton->emit_event('openqa_job_restart', data => \%event_data);

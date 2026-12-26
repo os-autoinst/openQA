@@ -58,6 +58,15 @@ sub handle_result ($self, $tx, $orig_tx = undef) {
     my $is_connection_error = $err && !$err->{code};
 
     my $options = $self->options;
+    my $json = $is_json ? $res->json : undef;
+    if (  !$options->{quiet}
+        && $is_json
+        && ref $json eq 'HASH'
+        && ref $json->{warnings} eq 'ARRAY'
+        && @{$json->{warnings}})
+    {
+        print STDERR colored(['yellow'], join("\n", map { "Warning: $_" } @{$json->{warnings}}), "\n");
+    }
     if ($options->{links}) {
         my $links = $res->headers->links;
         for my $rel (sort keys %$links) {

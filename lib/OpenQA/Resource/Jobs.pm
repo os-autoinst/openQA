@@ -5,6 +5,8 @@ package OpenQA::Resource::Jobs;
 
 use Mojo::Base -strict, -signatures;
 
+use OpenQA::App;
+use OpenQA::JobSettings::Lifecycle qw(add_warnings apply_test_suffix format_matches lifecycle_matches);
 use OpenQA::Jobs::Constants;
 use OpenQA::Schema;
 use Exporter 'import';
@@ -48,10 +50,22 @@ sub job_restart ($jobids, %args) {
     my %duplication_args = map { ($_ => $args{$_}) } @DUPLICATION_ARG_KEYS;
     my $schema = OpenQA::Schema->singleton;
     my $jobs_rs = $schema->resultset('Jobs');
+    my $config = OpenQA::App->singleton->config;
+    my $settings_override = $args{settings} // {};
     my $jobs = $jobs_rs->search({id => $jobids, state => {'not in' => [PRISTINE_STATES]}});
     $duplication_args{no_directly_chained_parent} = 1 unless $force;
     while (my $job = $jobs->next) {
         my $job_id = $job->id;
+        my %base_settings = %{$job->settings_hash};
+        delete @base_settings{qw(NAME JOBTOKEN)};
+        my $settings = {%base_settings, %$settings_override};
+        apply_test_suffix($settings, delete $settings->{'TEST+'});
+        my @matches = lifecycle_matches($config, $settings);
+        if (my @matched_errors = grep { $_->{level} eq 'error' } @matches) {
+            my $error_msg = join "\n", format_matches(\@matched_errors);
+            push @errors, "Job $job_id: $error_msg";
+            next;
+        }
         my $missing_assets = $job->missing_assets;
         if (@$missing_assets) {
             my $message = "Job $job_id misses the following mandatory assets: " . (join ', ', @$missing_assets);
@@ -79,6 +93,7 @@ sub job_restart ($jobids, %args) {
         if (ref $cloned_job_or_error) {
             push @duplicates, $cloned_job_or_error->{cluster_cloned};
             push @comments, @{$cloned_job_or_error->{comments_created}};
+            add_warnings(\@matches, \@warnings);
         }
         else {
             $res{enforceable} = 1 if index($cloned_job_or_error, 'Direct parent ') == 0;

@@ -8,6 +8,7 @@ use FindBin;
 use lib "$FindBin::Bin/lib", "$FindBin::Bin/../external/os-autoinst-common/lib";
 use OpenQA::Test::TimeLimit '6';
 use Mojo::Base -signatures;
+use Capture::Tiny qw(capture);
 use Test::Output qw(combined_like combined_unlike output_from);
 use Test::MockObject;
 use Test::MockModule;
@@ -644,6 +645,28 @@ subtest 'badge output' => sub {
     combined_like { OpenQA::Script::CloneJob::handle_tx($tx, \%url_handler, $options, $jobs) }
     qr|^\* \[!\[testjob\]\(https://base-url/tests/43/badge\?label=testjob\)\]\(https://base-url/tests/43\)$|m,
       'badge output format';
+};
+
+subtest 'warnings output on clone_job response' => sub {
+    my $clone_mock = Test::MockModule->new('OpenQA::Script::CloneJob');
+    $clone_mock->unmock_all;
+    my $res = Test::MockObject->new->set_always(
+        json => {
+            ids => {42 => 43},
+            warnings =>
+              ['Setting \'BAD_SETTING\' with value \'bar_val\' has a lifecycle notice: BAD_SETTING is deprecated']});
+    my $tx = Test::MockObject->new->set_false('error')->set_always(res => $res);
+    my %url_handler = (local_url => Mojo::URL->new('https://base-url/foo/bar'));
+    my $options = {};
+    my $jobs = {42 => {name => 'testjob'}};
+    my ($stdout, $stderr) = capture {
+        local $SIG{__WARN__} = sub { print STDERR @_ };
+        OpenQA::Script::CloneJob::handle_tx($tx, \%url_handler, $options, $jobs);
+    };
+    like $stderr,
+      qr/Warnings:\s+-\s+Setting 'BAD_SETTING' with value 'bar_val' has a lifecycle notice: BAD_SETTING is deprecated/,
+      'warning is printed to stderr when present in JSON response';
+    unlike $stdout, qr/BAD_SETTING/, 'warning is not printed to stdout';
 };
 
 done_testing();
