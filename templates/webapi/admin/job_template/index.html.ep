@@ -9,9 +9,11 @@
 % content_for 'ready_function' => begin
     user_is_admin = <%= is_admin_js %>;
     setupTemplateEditor();
-    $('#expand-template').click(function() { submitTemplateEditor('expand'); });
-    $('#preview-template').click(function() { submitTemplateEditor('preview'); });
-    $('#save-template').click(function() { submitTemplateEditor('save'); });
+% if (is_admin) {
+    document.getElementById('expand-template').onclick = function () { submitTemplateEditor('expand'); };
+    document.getElementById('preview-template').onclick = function () { submitTemplateEditor('preview'); };
+    document.getElementById('save-template').onclick = function () { submitTemplateEditor('save'); };
+% }
 % end
 
         <form action="<%= url_for('admin_groups') %>" class="corner-buttons">
@@ -138,7 +140,7 @@ scenarios:
                     </p>
                 </div>
                 <div class="editor-container col-sm-12">
-                    <p class="buttons">
+                    <p class="buttons" id="editor-form-buttons">
                         <button id="toggle-yaml-guide" type="button" class="btn btn-light"><i class="fa-solid fa-circle-question"></i><span>Show YAML guide</span></button>
                     % if (is_admin) {
                         <button id="expand-template" type="button" class="btn btn-light"><i class="fa-solid fa-expand"></i><span>Show expanded version</span></button>
