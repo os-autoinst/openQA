@@ -145,6 +145,12 @@ max-complexity = 9
     "S404", # suspicious-subprocess-import: runs the resolved git executable for check-ignore
     "S603", # subprocess-without-shell-equals-true
 ]
+"tools/openqa-run" = [
+    "S108", # hardcoded-temp-file: /dev/shm/tpg is the TEST_PG_PATH default of t/test_postgresql
+    "S404", # suspicious-subprocess-import: runs the requested service and the test database helpers
+    "S603", # subprocess-without-shell-equals-true
+    "S607", # start-process-with-partial-path: pg_ctl and the service name are looked up in PATH on purpose
+]
 "tests/*" = [
     "PLR2004", # magic-value-comparison
     "ANN401", # any-type
