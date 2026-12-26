@@ -324,8 +324,10 @@ test-fullstack-unstable: node_modules ## Run unstable fullstack tests with retri
 # only works with one and Fedora's build system only works with the other
 .PHONY: test-with-database
 test-with-database: node_modules setup-database ## Set up the test database and run tests
+	@cleanup() { status=$$?; if [ "$(KEEP_DB)" != 1 ]; then pg_ctl -D "$(TEST_PG_PATH)" -s -m fast -w -t 30 stop || true; fi; exit $$status; }; \
+	trap cleanup EXIT; \
+	trap 'exit 130' INT TERM; \
 	$(MAKE) test-unit-and-integration TEST_PG="DBI:Pg:dbname=openqa_test;host=$(TEST_PG_PATH)"
-	-[ $(KEEP_DB) = 1 ] || pg_ctl -D $(TEST_PG_PATH) stop
 
 .PHONY: test-unit-and-integration
 test-unit-and-integration: node_modules ## Run unit and integration tests (low level)
@@ -337,6 +339,10 @@ test-unit-and-integration: node_modules ## Run unit and integration tests (low l
 .PHONY: setup-database
 setup-database: ## Set up the test database
 	test -d $(TEST_PG_PATH) && (pg_ctl -D $(TEST_PG_PATH) -s status >&/dev/null || pg_ctl -D $(TEST_PG_PATH) -s start) || ./t/test_postgresql $(TEST_PG_PATH)
+
+.PHONY: cleanup-test-databases
+cleanup-test-databases: ## Stop and remove stale test PostgreSQL clusters
+	tools/cleanup-test-databases
 
 define RUN_SERVICE_TEST_ENV
 	OPENQA_BASEDIR="$(CURDIR)/t/data" \
