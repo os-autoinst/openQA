@@ -346,7 +346,10 @@ subtest 'None authentication provider fallback and admin auto-login' => sub {
     ok $user->is_admin && $user->is_operator, 'admin user has admin and operator flags restored';
 
     $t_none->post_ok('/login')->status_is(302, 'explicit login redirects');
+    $user->update({is_admin => 0, is_operator => 0});
     $t_none->get_ok($t_none->tx->res->headers->location)->status_is(200, 'redirected page accessible after login');
+    $user->discard_changes;
+    ok $user->is_admin && $user->is_operator, 'session-based admin request restores admin and operator flags';
 
     $t_none->app->routes->find('api_ensure_admin')->put('/admin_plugin_none' => sub { shift->render(text => 'ok') });
     $t_none->put_ok('/api/v1/admin_plugin_none' => {'X-API-Microtime' => time})
@@ -359,6 +362,20 @@ subtest 'None authentication provider fallback and admin auto-login' => sub {
     my $api_key = $t_none->app->schema->resultset('ApiKeys')->create({user_id => $user->id});
     $t_none->get_ok('/check_fallback' => {'X-API-Key' => $api_key->key, 'X-API-Microtime' => 1})
       ->status_is(403, 'an existing key with an invalid timestamp is rejected instead of falling back to admin');
+
+    $user->anonymize;
+    my $t_anon = Test::Mojo->new($t_none->app);
+    $t_anon->put_ok('/api/v1/admin_plugin_none' => {'X-API-Microtime' => time})->status_is(200)
+      ->content_is('ok', 'Auth::auth fallback recreates missing admin user');
+    my $recreated = $t_none->app->schema->resultset('Users')->find({username => 'admin'});
+    ok $recreated && $recreated->is_admin && $recreated->is_operator,
+      'recreated unauthenticated admin user has admin and operator roles';
+    $recreated->anonymize;
+    $t_anon->get_ok('/check_fallback' => {'X-API-Microtime' => time})
+      ->status_is(200, 'Auth::check fallback recreates missing admin user');
+    my $recheck = $t_none->app->schema->resultset('Users')->find({username => 'admin'});
+    ok $recheck && $recheck->is_admin && $recheck->is_operator,
+      'check-recreated unauthenticated admin user has admin and operator roles';
 };
 
 subtest 'Auth::check validation including localhost fallback and API key verification' => sub {
