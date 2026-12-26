@@ -1633,7 +1633,8 @@ the openQA instance.
 ### Automatic cloning of incomplete jobs
 
 By default, when a worker reports an incomplete job due to a cache service
-related problem, the job is automatically cloned. It is possible to extend the
+problem or backend connection drop (VNC, SSH, hypervisor connection refused or
+unreachable), the job is automatically cloned. It is possible to extend the
 regex to cover other types of incompletes as well by adjusting
 `auto_clone_regex` in the `global` section of the config file. It is also
 possible to assign `0` to prevent the automatic cloning.
