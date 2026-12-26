@@ -58,6 +58,13 @@ JavaScript (Bootstrap).
   with `$c->reply->validation_error({format => 'json'})` (or the route's
   native format) when `has_error` is true before using any parameter. No route
   may read untrusted parameters without a corresponding validation rule.
+- **No Inline Shell Logic**: NEVER put multi-command or conditional shell logic
+  in a workflow `run:` block. A `run:` block is not a file, so `make
+  test-shellcheck` and `make test-shfmt` never see it. Put the logic in a
+  `tools/` script (the `shellfiles` glob in the `Makefile` lints every shell
+  script there) and keep `run:` to a single command call plus an optional
+  `>> "$GITHUB_OUTPUT"`. Bash conditions use `[[ … ]]` only; never mix `[` or
+  `test` into the same script.
 
 ## Agent Guidelines
 
