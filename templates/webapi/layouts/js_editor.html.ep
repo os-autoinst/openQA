@@ -9,6 +9,7 @@
       mode: mode,
       maxLines: Infinity,
       readOnly: true,
+      theme: getAceTheme(),
   });
   editor.session.setUseWrapMode(true);
 })();

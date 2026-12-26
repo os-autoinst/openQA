@@ -682,6 +682,12 @@ subtest 'misc details: title, favicon, go back, go to source view, go to log vie
       'on src page for installer_timezone test';
     is @{$driver->find_elements('.ace_comment')}[0]->get_text, '#!/usr/bin/env perl', 'shebang rendered as comment';
 
+    $driver->execute_script("document.cookie = 'theme=dark; path=/'");
+    $driver->refresh();
+    like wait_for_element(selector => '#script', description => 'source view in dark mode')->get_attribute('class'),
+      qr/\bace-tomorrow-night-bright\b/, 'source view uses dark theme in dark mode';
+    $driver->execute_script("document.cookie = 'theme=; Max-Age=0; path=/'");
+
     # load "Logs & Assets" tab contents directly because accessing the tab within the whole page in a straight forward
     # way lead to unstability (see poo#94060)
     $driver->get('/tests/99946/downloads_ajax');

@@ -15,6 +15,10 @@ function getCookie(cname) {
   return false;
 }
 
+function getAceTheme() {
+  return document.documentElement.dataset.bsTheme === 'dark' ? 'ace/theme/tomorrow_night_bright' : 'ace/theme/textmate';
+}
+
 function setupForAll() {
   updateTimeago();
   document.querySelectorAll('[data-bs-toggle="popover"]').forEach(e => new bootstrap.Popover(e, {html: true}));

@@ -100,5 +100,15 @@ subtest 'preset information can be loaded from INI file, note about non-existing
     like $error_message->get_text, qr/No Minion worker available/i, 'expected error shown';
 };
 
+subtest 'editors use dark theme in dark mode' => sub {
+    $driver->get("$url/tests/create");
+    $driver->execute_script("document.cookie = 'theme=dark; path=/'");
+    $driver->refresh();
+    my @editors = $driver->find_elements('#create-tests-form .ace_editor');
+    is scalar @editors, 2, 'both editors shown';
+    like $_->get_attribute('class'), qr/\bace-tomorrow-night-bright\b/, 'editor uses dark theme' for @editors;
+    $driver->execute_script("document.cookie = 'theme=; Max-Age=0; path=/'");
+};
+
 kill_driver;
 done_testing;
