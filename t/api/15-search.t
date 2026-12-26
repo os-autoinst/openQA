@@ -169,7 +169,7 @@ subtest 'Errors' => sub {
 
     for my $q ('', '%20%20%20%20', 'ab', '%20ab%20') {
         $t->get_ok("/api/v1/experimental/search?q=$q")->status_is(400, "too short query '$q' rejected");
-        $t->json_is('/error' => 'Erroneous parameters (q invalid)', "error for too short query '$q'");
+        $t->json_is('/error' => 'Search query must be at least 3 characters long', "error for too short query '$q'");
     }
 
     $t->get_ok('/api/v1/experimental/search?q=import%20*', 'wildcard is interpreted literally');

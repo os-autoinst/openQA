@@ -43,7 +43,8 @@ Renders an array of search results.
 =item q
 
 One or multiple keywords, treated as literal strings. Leading and trailing
-whitespace is removed and at least 3 characters are required.
+whitespace is removed and at least 3 characters are required. A descriptive
+error is returned if the given keywords are too short.
 
 =back
 
@@ -168,7 +169,13 @@ sub _search_job_templates ($self, $keywords, $limit) {
 sub query ($self) {
     my $validation = $self->validation;
     $validation->required('q', 'trim')->size(MIN_KEYWORDS_LENGTH, undef);
-    return $self->reply->validation_error({format => 'json'}) if $validation->has_error;
+    if ($validation->has_error) {
+        return $self->render(
+            json => {error => 'Search query must be at least ' . MIN_KEYWORDS_LENGTH . ' characters long'},
+            status => HTTP_BAD_REQUEST
+        ) if exists $validation->input->{q};
+        return $self->reply->validation_error({format => 'json'});
+    }
 
     # Allow n queries per minute, per user (if logged in)
     my $lockname = 'webui_query_rate_limit';
