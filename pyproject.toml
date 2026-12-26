@@ -55,11 +55,16 @@ exclude = ["t/data"]
 preview = true
 
 [tool.ruff.lint]
+# Preview rules are selected by exact code so ruff bumps cannot add rules
+explicit-preview-rules = true
 # E, F: Standard pycodestyle and Pyflakes (default flake8)
 # D: pydocstyle (for D100, D101, etc.)
 # Q: flake8-quotes (for Q000)
 # PL: Pylint
 extend-select =[
+    # preview rules relied on by this project and its suppressions
+    "DOC102", "DOC201", "DOC202", "DOC402", "DOC403", "DOC501", "DOC502",
+    "PLR0904", "S404",
     "E", "F", "D", "Q", "PL",
     "T10", # https://docs.astral.sh/ruff/rules/#flake8-debugger-t10
     "T2", # https://docs.astral.sh/ruff/rules/#flake8-print-t20
