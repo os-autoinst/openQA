@@ -4846,7 +4846,13 @@ be polled via <code>openqa-cli api isos/$scheduled_product_id</code>.
 <code>openqa-cli monitor --scheduled-product-id $scheduled_product_id</code>
 does that polling and then monitors the jobs the product created. A
 product that created no jobs is reported and exits with zero; pass
-<code>--require-jobs</code> to fail instead.</p>
+<code>--require-jobs</code> to fail instead. <code>--timeout</code>
+(same syntax as <code>--duration</code>) bounds polling for the
+scheduling and the jobs and exits non-zero when exceeded;
+<code>--timeout=0</code> polls once. HTTP requests themselves are not
+bounded, so a synchronous <code>isos post</code> can still outlast the
+timeout; use <code>async=1</code> to have scheduling covered by the
+timeout.</p>
 <p><a id="statistical_investigation"></a></p>
 <h5 data-number="3.6.3.3.1" id="statistical-investigation"><span class="header-section-number">3.6.3.3.1</span> Statistical
 investigation</h5>
