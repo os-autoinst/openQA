@@ -469,6 +469,30 @@ subtest 'filtering by module' => sub {
           'no filter present, click to toggle filter form',
           'clear filter button resets filter form header text';
     };
+
+    subtest 'clear filter button updates chosen module result filter' => sub {
+        $driver->get('/tests/overview');
+        wait_for_ajax;
+        $driver->find_element('#filter-panel .card-header')->click();
+        my $filter_input
+          = wait_for_element(selector => '#modules_result_chosen input', description => 'chosen module result filter');
+        $filter_input->click();
+        $filter_input->send_keys('failed');
+        wait_for_element(selector => '#modules_result_chosen .active-result', description => 'module result option')
+          ->click();
+        is scalar @{$driver->find_elements('#modules_result_chosen .search-choice', 'css')}, 1,
+          'selected module result shown by Chosen';
+        $driver->execute_script('window._filterResetMarker = true;'
+              . 'window._originalChosen = window.jQuery.fn.chosen;'
+              . 'window.jQuery.fn.chosen = undefined;');
+        $driver->find_element_by_id('filter-reset-button')->click();
+        ok $driver->execute_script('return window._filterResetMarker === true;'), 'reset did not reload the page';
+        is scalar @{$driver->find_elements('#modules_result_chosen .search-choice', 'css')}, 0,
+          'Chosen module result selection cleared without jQuery helper';
+        is $driver->execute_script('return document.querySelectorAll("#modules_result option:checked").length'),
+          0, 'module result selection cleared in form';
+        $driver->execute_script('window.jQuery.fn.chosen = window._originalChosen; delete window._originalChosen;');
+    };
 };
 
 subtest 'filtering by module_re' => sub {
