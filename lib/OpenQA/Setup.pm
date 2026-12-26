@@ -17,7 +17,7 @@ use Time::HiRes 'gettimeofday';
 use Time::Seconds;
 use Scalar::Util 'looks_like_number';
 use List::Util qw(any max);
-use OpenQA::Constants qw(DEFAULT_WORKER_TIMEOUT MAX_TIMER TIME_LIMIT_DAYS_MAX);
+use OpenQA::Constants qw(DEFAULT_WORKER_TIMEOUT MAX_TIMER TIME_LIMIT_DAYS_MAX DEFAULT_DOWNLOAD_REPO_TIMEOUT);
 use OpenQA::JobGroupDefaults;
 use OpenQA::Jobs::Constants qw(OK_RESULTS);
 use OpenQA::Scheduler::DynamicLimit;
@@ -131,6 +131,8 @@ sub default_config () {
             branding => 'openSUSE',
             privacy_policy_url => 'https://github.com/os-autoinst/openQA/blob/master/docs/PrivacyPolicy.md',
             download_domains => undef,
+            download_repo_timeout => DEFAULT_DOWNLOAD_REPO_TIMEOUT,
+            rsync_password_file => undef,
             suse_mirror => undef,
             # deprecated alternate for git_auto_commit below
             scm => undef,
