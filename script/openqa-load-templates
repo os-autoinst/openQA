@@ -110,7 +110,7 @@ sub print_error ($res) {
         }
         die "ERROR: $err->{code} - $err->{message}" if $err->{code};
     }
-    die "unknown error code - host $url->{host} unreachable?";
+    die sprintf 'unknown error code - host %s unreachable?', $url->host_port;
 }
 
 sub post_yaml_templates ($group_name, $template) {

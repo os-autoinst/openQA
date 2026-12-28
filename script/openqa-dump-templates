@@ -169,7 +169,7 @@ my $client = OpenQA::Client->new(apikey => $options{apikey}, apisecret => $optio
 my %result;
 
 sub handle_error ($target, $url, $res) {
-    my $code = $res->code // 'unknown error code - host ' . $url->host . ' unreachable?';
+    my $code = $res->code // sprintf 'unknown error code - host %s unreachable?', $url->host_port;
     my $message = $res->message // 'no error message';
     printf STDERR "ERROR requesting %s via %s: %s - %s\n", $target, $url, $code, $message;
     dd($res->json || $res->body) if $res->body;

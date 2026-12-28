@@ -22,7 +22,7 @@ has archive => sub {
 sub url_from_host ($host) {
     return Mojo::URL->new($host) if $host =~ '/';
     my $url = Mojo::URL->new();
-    $url->host($host);
+    $url->host_port($host);
     $url->scheme($host =~ qr/localhost/ ? 'http' : 'https');
     return $url;
 }
