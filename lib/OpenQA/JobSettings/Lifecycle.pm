@@ -28,7 +28,7 @@ use constant LEVEL_STYLES => {
     info => {badge => 'bg-info text-dark', alert => 'alert-info'},
 };
 use constant LEVEL_ORDER => [qw(info warning error)];
-use constant LEVEL_RANK => {map { LEVEL_ORDER->[$_] => $_ + 1 } 0 .. $#{+LEVEL_ORDER}};
+use constant LEVEL_RANK => {map { LEVEL_ORDER->[$_] => $_ + 1 } 0 .. LEVEL_ORDER->$#*};
 use constant ALLOWED_LEVELS => {map { $_ => 1 } @{+LEVEL_ORDER}};
 
 sub _parse_rule ($rule_id, $rule_str) {

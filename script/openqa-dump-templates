@@ -177,7 +177,7 @@ sub handle_error ($target, $url, $res) {
 }
 
 sub delete_all_settings ($settings) {
-    delete $settings->[$_]->{id} for (0 .. $#{$settings});
+    delete $settings->[$_]->{id} for (0 .. $#$settings);
 }
 
 sub product_key ($r) {

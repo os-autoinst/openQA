@@ -98,14 +98,14 @@ sub parse_duration_or_die ($self, $value) {
 
 sub parse_params ($self, $args, $param_file) {
     my %params;
-    for my $arg (@{$args}) {
+    for my $arg (@$args) {
         next unless $arg =~ $PARAM_RE;
-        push @{$params{$1}}, $2;
+        push $params{$1}->@*, $2;
     }
 
-    for my $arg (@{$param_file}) {
+    for my $arg (@$param_file) {
         next unless $arg =~ $PARAM_RE;
-        push @{$params{$1}}, path($2)->slurp;
+        push $params{$1}->@*, path($2)->slurp;
     }
 
     return \%params;

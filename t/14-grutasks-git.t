@@ -467,7 +467,7 @@ subtest 'delete_needles' => sub {
     my @gru_args = ($t->app, 'delete_needles', \%args, {priority => 10});
     my $res = run_gru_job(@gru_args);
     is $res->{state}, 'finished', 'finished';
-    is $#{$res->{result}->{errors}}, -1, 'no errors';
+    is $res->{result}->{errors}->@*, 0, 'no errors';
     is_deeply $res->{result}->{removed_ids}, [1, 2], 'removed expected ids';
 
     unlink 't/data/openqa/share/tests/fedora/needles/test-rootneedle.png';

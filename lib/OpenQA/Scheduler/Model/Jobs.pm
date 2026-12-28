@@ -341,7 +341,7 @@ sub schedule ($self) {
             log_info("Unable to serialize directly chained job sequence of $first_job_id: $e");
             # deprioritize jobs with broken directly chained dependencies so they don't prevent other jobs from
             # being assigned
-            ${$allocated->{priority_offset}} -= 1;
+            $allocated->{priority_offset}->$* -= 1;
         }
         next unless $job_ids;
 
