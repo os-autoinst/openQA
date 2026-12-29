@@ -10,6 +10,7 @@ use FindBin;
 use lib "$FindBin::Bin/lib", "$FindBin::Bin/../external/os-autoinst-common/lib";
 
 use Test::Warnings ':report_warnings';
+use Test::MockModule;
 use Test::Mojo;
 use Test::Output qw(stderr_like);
 use Mojo::File 'tempdir';
@@ -112,6 +113,30 @@ subtest 'Full schema init+upgrade cycle works' => sub {
     $out = qx{$upgradedb --dir=$new_schema_dir --prepare_upgrades};
     is $? >> 8, 1, 'upgradedb exists with non-zero return code if schema dir already exists';
     like $out, qr/use.*--force/i, 'upgradedb suggests using --force if schmea dir already exists';
+};
+
+subtest 'unexpected database version errors propagate' => sub {
+    DBIx::Class::DeploymentHandler::VersionStorage::Standard->meta->make_mutable;
+    DBIx::Class::DeploymentHandler->meta->make_mutable;
+    my $version_storage_mock = Test::MockModule->new('DBIx::Class::DeploymentHandler::VersionStorage::Standard');
+    $version_storage_mock->redefine(database_version => sub { die "connection failed\n" });
+    my $install_called = 0;
+    my $dh_mock = Test::MockModule->new('DBIx::Class::DeploymentHandler');
+    $dh_mock->redefine(install => sub { $install_called = 1; die "install must not run\n" });
+    throws_ok { $schema->deploy } qr/connection failed/, 'connection error propagated';
+    is $install_called, 0, 'install not attempted';
+};
+
+subtest 'root production database connections are rejected' => sub {
+    is OpenQA::Schema::_running_as_root(), 0, 'test process not running as root';
+    OpenQA::Schema::disconnect_db;
+    my $schema_mock = Test::MockModule->new('OpenQA::Schema', no_auto => 1);
+    $schema_mock->redefine(_running_as_root => sub { 1 });
+    throws_ok { OpenQA::Schema::connect_db(mode => 'production', from_script => 1) }
+    qr/Refusing to connect to the openQA database as root.*geekotest/,
+      'production connection as root rejected with actionable message';
+    ok OpenQA::Schema::connect_db(mode => 'test', deploy => 0, from_script => 1),
+      'test database connection still allowed as root';
 };
 
 done_testing();
