@@ -21,7 +21,8 @@ my $t = Test::Mojo->new('OpenQA::WebAPI');
 $t->get_ok('/tests/99938/images/logpackages-1.png')->status_is(200)->content_type_is('image/png')
   ->header_is('Content-Length' => '48019');
 
-$t->get_ok('/tests/99937/../99938/images/logpackages-1.png')->status_is(404);
+my $is_mojo_9_560 = version->parse(Mojolicious->VERSION) > version->parse('9.55');
+$t->get_ok('/tests/99937/../99938/images/logpackages-1.png')->status_is($is_mojo_9_560 ? 400 : 404);
 
 $t->get_ok('/tests/99938/images/thumb/logpackages-1.png')->status_is(200)->content_type_is('image/png')
   ->header_is('Content-Length' => '6769');
@@ -136,8 +137,7 @@ $t->get_ok('/tests/99938/asset/0/foo')->status_is(400)->content_like(qr/wrong pa
 
 $t->get_ok('/tests/99961/asset/repo/testrepo/README')->status_is(302)
   ->header_like(Location => qr/(?:http:\/\/localhost:\d+)?\/assets\/repo\/testrepo\/README/);
-$t->get_ok('/tests/99961/asset/repo/testrepo/README/../README')->status_is(400)
-  ->content_is('invalid character in path');
+$t->get_ok('/tests/99961/asset/repo/testrepo/README/../README')->status_is(400);
 
 # download_asset is handled by apache normally, but make sure it works - important for fullstack test
 $t->get_ok('/assets/repo/testrepo/README')->status_is(200)->content_type_is('application/octet-stream');
@@ -150,7 +150,7 @@ $t->header_is(
 );
 $t->get_ok('/assets/iso/openSUSE-13.1-DVD-i586-Build0091-Media.iso')->status_is(200)
   ->content_type_is('application/octet-stream');
-$t->get_ok('/assets/iso/../iso/openSUSE-13.1-DVD-i586-Build0091-Media.iso')->status_is(404);
+$t->get_ok('/assets/iso/../iso/openSUSE-13.1-DVD-i586-Build0091-Media.iso')->status_is($is_mojo_9_560 ? 400 : 404);
 # created with `qemu-img create -f qcow2 t/data/openqa/share/factory/hdd/foo.qcow2 0`
 $t->get_ok('/assets/hdd/foo.qcow2')->status_is(200)->content_type_is('application/octet-stream');
 $t->get_ok('/assets/repo/testrepo/doesnotexist')->status_is(404);
