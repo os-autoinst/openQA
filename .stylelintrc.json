@@ -6,12 +6,11 @@
     "declaration-empty-line-before": "never",
     "at-rule-empty-line-before": "never",
     "comment-empty-line-before": "never",
-    "@stylistic/selector-list-comma-newline-after": null,
-    "@stylistic/selector-list-comma-space-after": "always",
+    "@stylistic/scss/selector-list-comma-newline-after": null,
+    "@stylistic/scss/selector-list-comma-space-after": "always",
     "no-descending-specificity": null,
     "selector-class-pattern": null,
     "selector-id-pattern": null,
-    "declaration-block-single-line-max-declarations": null,
     "scss/no-global-function-names": null,
     "no-invalid-position-at-import-rule": null,
     "selector-pseudo-element-no-unknown": null,
@@ -20,6 +19,12 @@
     "declaration-property-value-keyword-no-deprecated": null,
     "number-max-precision": null,
     "selector-type-no-unknown": null,
+    "selector-no-deprecated": [
+      true,
+      {
+        "ignoreSelectors": ["contains"]
+      }
+    ],
     "scss/at-rule-no-unknown": [
       true,
       {

@@ -131,12 +131,10 @@
 @mixin seasonal-active {
   body {
     // cursor is inherited by all descendants
-    /* stylelint-disable @stylistic/selector-list-comma-space-after */
     cursor:
       url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 24 24'><path fill='%23ff7b00' d='M12 8C6 8 2 12 2 17c0 5 4 7 10 7s10-2 10-7C22 12 18 8 12 8Z'/><path fill='%232e7d32' d='M11 8q1-3 3-3-1 1.5-1 3Z'/><path fill='%23111' d='M8 14h3l-1.5 4ZM13 14h3l-1.5 4ZM7 20q3 2 6 0 3 2 6 0l-1 1.5q-3 2-5 0-3 2-5 0Z'/><g stroke='%23111' stroke-width='0.8' fill='none'><circle cx='12' cy='4' r='1.5' fill='%23111'/><path d='M12 4 8 1M12 4 16 1M12 4 7 4M12 4 17 4M12 5 8 7M12 5 16 7'/></g></svg>")
         12 1,
       auto;
-    /* stylelint-enable @stylistic/selector-list-comma-space-after */
   }
   .card, .navbar, .footer, .progress, .well {
     box-shadow: 0 0 10px rgba(255, 120, 0, 18%);
