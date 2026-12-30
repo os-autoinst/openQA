@@ -98,7 +98,7 @@ subtest 'every icon class used by the web UI is known to Font Awesome' => sub {
     ok keys %known, 'icon classes defined by the installed Font Awesome package';
 
     my @unknown;
-    for my $file ((source_files($root, 'templates', 'assets/javascripts'), style_files($root))) {
+    for my $file ((source_files($root, 'templates', 'assets/javascripts', 'lib'), style_files($root))) {
         my $source = path($file)->slurp;
         for my $class ($source =~ /(?<!-)\b(fa-[a-z0-9-]+)\b/g) {
             next if $known{$class};
