@@ -4,7 +4,7 @@
 
 use Test::Most;
 use Mojo::Base -signatures;
-use Test::Warnings qw(warning warnings :report_warnings);
+use Test::Warnings qw(:report_warnings);
 
 use FindBin '$Bin';
 use lib "$FindBin::Bin/lib", "$FindBin::Bin/../external/os-autoinst-common/lib";
@@ -13,15 +13,15 @@ use OpenQA::Test::TimeLimit '10';
 use OpenQA::Test::Database;
 use OpenQA::WebAPI::Auth::Local qw(hash_password verify_password);
 
-my $script = "$Bin/../script/openqa-migrate-auth-provider";
 my $schema_name = OpenQA::Test::Database::generate_schema_name;
 my $schema = OpenQA::Test::Database->new->create(schema_name => $schema_name);
 
-require $script;
+require "$Bin/../script/openqa-migrate-auth-provider";
+
 subtest 'usage and option validation' => sub {
     throws_ok { local @ARGV = qw(); migrate_auth_provider::main() } qr/Mandatory parameter.*to_provider/;
 
-    throws_ok { local @ARGV = qw(--to-provider all); migrate_auth_provider::main() }
+    combined_like { local @ARGV = qw(--to-provider all); is migrate_auth_provider::main(), 1, 'fail' }
     qr/--to-provider 'all' is a sentinel of --from-provider only/;
 };
 
@@ -51,34 +51,33 @@ subtest 'dry-run and apply migration workflow' => sub {
     my @common_args
       = ('--from-provider', '', qw(--to-provider Local --strip-prefix ^https://www.opensuse.org/openid/user/));
 
-    combined_like {
+    my $dry_run_output = combined_from {
         local @ARGV = @common_args;
-        like warning { is migrate_auth_provider::main(), 0, 'success' }, qr/Warning: no --password given/,
-          'got warning about missing password'
-    }
-    qr/DRY-RUN mode.*2 account\(s\) ready to migrate/is, 'dry-run found 2 candidates';
-
+        is migrate_auth_provider::main(), 0, 'dry-run exits with zero code';
+    };
+    like $dry_run_output, qr/DRY-RUN mode/, 'dry-run mode acknowledged';
+    like $dry_run_output, qr/2 account\(s\) ready to migrate/i, 'dry-run found 2 candidates';
 
     my $alice_unchanged = $users->find($alice_id);
     is $alice_unchanged->username, 'https://www.opensuse.org/openid/user/alice', 'dry-run leaves username unchanged';
     is $alice_unchanged->provider, '', 'dry-run leaves provider unchanged';
 
-    throws_ok {
+    combined_like {
         local @ARGV = (@common_args, qw(--password short --apply));
-        migrate_auth_provider::main()
+        is migrate_auth_provider::main(), 1, 'apply refuses a password that fails validation';
     }
-    qr/Invalid --password: Password must be at least 8 characters/, 'apply refuses a password that fails validation';
+    qr/Invalid --password: Password must be at least 8 characters/, 'validation error reported instead of migrating';
 
-    throws_ok {
+    combined_like {
         local @ARGV = (@common_args, qw(--apply));
-        migrate_auth_provider::main()
+        is migrate_auth_provider::main(), 1, 'fail';
     }
     qr/--password is required/, 'missing password reported';
     is $users->find($alice_id)->provider, '', 'refused migration leaves the provider unchanged';
 
     combined_like {
         local @ARGV = (@common_args, qw(--password test-password-1 --apply));
-        is migrate_auth_provider::main(), 0, 'success'
+        is migrate_auth_provider::main(), 0, 'apply exits with zero code'
     }
     qr/Successfully migrated 2 user account\(s\) to 'Local'/s;
 
@@ -101,14 +100,12 @@ subtest 'dry-run and apply migration workflow' => sub {
         email => 'alice_alt@example.com',
         nickname => 'alice_alt',
     );
-    like warning {
-        throws_ok {
-            local @ARGV
-              = qw(--from-provider other_openid --to-provider Local --strip-prefix ^https://www.opensuse.org/openid/user/ --password test-password-1 --apply);
-            migrate_auth_provider::main()
-        }
-        qr/Conflict/i, 'conflict reported in output';
-    }, qr/username 'alice' already belongs to an account/, 'warning about conflict';
+    combined_like {
+        local @ARGV
+          = qw(--from-provider other_openid --to-provider Local --strip-prefix ^https://www.opensuse.org/openid/user/ --password test-password-1 --apply);
+        is migrate_auth_provider::main(), 1, 'fails when conflict is detected';
+    }
+    qr/conflict.*username 'alice' already belongs to an account/i, 'warning about conflict';
 };
 
 subtest 'intra-batch username collision' => sub {
@@ -132,25 +129,21 @@ subtest 'intra-batch username collision' => sub {
     my ($first_id, $second_id) = ($first->id, $second->id);
     my @common_args = ('--from-provider', '', qw(--to-provider Local --use-nickname));
 
-    my @warnings = warnings {
-        combined_like {
-            local @ARGV = (@common_args);
-            is migrate_auth_provider::main(), 1, 'conflict';
-        }
-        qr/Dry-run complete: 1 account\(s\) ready to migrate, 1 skipped, 0 unchanged, 1 conflict\(s\)/s,
-          'intra-batch collision names both user IDs';
+    my $dry_run_output = combined_from {
+        local @ARGV = (@common_args);
+        is migrate_auth_provider::main(), 1, 'conflict';
     };
-    like $warnings[0], qr/Warning: no --password given/, 'got warning about missing password';
-    like $warnings[1], qr/Conflict: target account 'shared'.*multiple users.*\Q$first_id\E and \Q$second_id\E/,
-      'intra-batch collisionnames both user IDs';
+    like $dry_run_output, qr/Conflict: target account 'shared'.*multiple users.*\Q$first_id\E and \Q$second_id\E/,
+      'intra-batch collision names both user IDs';
+    like $dry_run_output,
+      qr/Dry-run complete: 1 account\(s\) ready to migrate, 1 skipped, 0 unchanged, 1 conflict\(s\)/,
+      'dry-run reports the collision as a conflict instead of a ready account';
 
-    like warning {
-        throws_ok {
-            local @ARGV = (@common_args, qw(--password test-password-1 --apply));
-            migrate_auth_provider::main()
-        }
-        qr/Aborting migration: 1 conflict\(s\)/, 'apply aborts before touching the database';
-    }, qr/would be assigned to multiple users/, 'warning about conflict';
+    combined_like {
+        local @ARGV = (@common_args, qw(--password test-password-1 --apply));
+        is migrate_auth_provider::main(), 1, 'apply fails on an intra-batch collision';
+    }
+    qr/Aborting migration: 1 conflict\(s\)/, 'apply aborts before touching the database';
 
     my $first_unchanged = $users->find($first_id);
     is $first_unchanged->username, 'https://www.opensuse.org/openid/user/first', 'first username unchanged';
@@ -171,15 +164,12 @@ subtest 'empty username after stripping' => sub {
     my $empty_id = $empty_user->id;
 
     my $pattern = '^https://www\.opensuse\.org/openid/user/';
-    my @warnings = warnings {
-        combined_like {
-            local @ARGV
-              = ('--from-provider', '', qw(--to-provider Local --password test-password-1 --strip-prefix), $pattern);
-            is migrate_auth_provider::main(), 0, 'success'
-        }
-        qr/Dry-run complete/s;
-    };
-    like $warnings[0], qr/stripped username is empty, skipping/, '';
+    combined_like {
+        local @ARGV
+          = ('--from-provider', '', qw(--to-provider Local --password test-password-1 --strip-prefix), $pattern);
+        is migrate_auth_provider::main(), 0, 'success'
+    }
+    qr/stripped username is empty, skipping/, 'empty username reported as skipped';
 
     is $users->find($empty_id)->username, $prefix, 'empty-username row left unchanged';
     is $users->find($empty_id)->provider, '', 'empty-username provider left unchanged';
@@ -204,7 +194,6 @@ subtest 'accounts already on the target provider keep their password' => sub {
         is migrate_auth_provider::main(), 0, 'apply succeeds while reusing existing passwords'
     }
     qr/Successfully migrated 2 user account\(s\) to 'Local'/s, 'only the renamed accounts count as migrated';
-
 
     my $renamed_migrated = $users->find($renamed_id);
     is $renamed_migrated->username, 'local', 'renamed account carries its new username';
@@ -242,14 +231,11 @@ subtest 'from-provider all selects users of every provider' => sub {
     unlike $all_output, qr/'sentinel-oauth2' \(oauth2\@example\) ->/,
       'account already on the target provider is not scheduled for migration';
 
-    my @warnings = warnings {
-        combined_unlike {
-            local @ARGV = qw(--from-provider oauth2@example --to-provider Local);
-            is migrate_auth_provider::main(), 0, 'dry-run succeeds with the all sentinel'
-        }
-        qr/sentinel-openid/, 'an explicit provider excludes other providers';
-    };
-    like $warnings[0], qr/Warning: no --password given/, 'warning about password';
+    combined_unlike {
+        local @ARGV = qw(--from-provider oauth2@example --to-provider Local);
+        is migrate_auth_provider::main(), 0, 'dry-run succeeds with the all sentinel'
+    }
+    qr/sentinel-openid/, 'an explicit provider excludes other providers';
 };
 
 subtest 'target username already belongs to another provider' => sub {
@@ -265,31 +251,23 @@ subtest 'target username already belongs to another provider' => sub {
         email => 'legacy@example.com',
     );
 
-    my @warnings = warnings {
-        combined_like {
-            local @ARGV
-              = qw(--from-provider legacy-example --to-provider Local --strip-prefix ^https://www.opensuse.org/openid/user/);
-            is migrate_auth_provider::main(), 1, 'dry-run reports the conflict through a non-zero exit code';
-        }
-        qr/0 account\(s\) ready to migrate, 0 skipped, 0 unchanged, 1 conflict\(s\)/,
-          'conflict names the provider that already holds the username';
+    my $dry_run_output = combined_from {
+        local @ARGV
+          = qw(--from-provider legacy-example --to-provider Local --strip-prefix ^https://www.opensuse.org/openid/user/);
+        is migrate_auth_provider::main(), 1, 'dry-run reports the conflict through a non-zero exit code';
     };
-    like $warnings[0], qr/Warning: no --password given/, 'warning about password';
-    like $warnings[1],
+    like $dry_run_output,
       qr/Conflict: username 'taken-name' already belongs to an account with provider 'oauth2\@example'/,
       'conflict names the provider that already holds the username';
+    like $dry_run_output, qr/0 account\(s\) ready to migrate, 0 skipped, 0 unchanged, 1 conflict\(s\)/,
+      'the colliding account is not scheduled for migration';
 
-    like warning {
-        combined_like {
-            throws_ok {
-                local @ARGV
-                  = qw(--from-provider legacy-example --to-provider Local --strip-prefix ^https://www.opensuse.org/openid/user/ --password test-password-1 --apply);
-                migrate_auth_provider::main()
-            }
-            qr/Aborting migration: 1 conflict\(s\)/i, 'apply reports the conflict count';
-        }
-        qr/Found 1 active user accounts with provider 'legacy-example'/, 'warning about conflict';
-    }, qr/Conflict: username 'taken-name' already belongs/, 'reports username';
+    combined_like {
+        local @ARGV
+          = qw(--from-provider legacy-example --to-provider Local --strip-prefix ^https://www.opensuse.org/openid/user/ --password test-password-1 --apply);
+        migrate_auth_provider::main()
+    }
+    qr/Aborting migration: 1 conflict\(s\)/, 'apply reports the conflict count';
 
     is $users->find($existing->id)->provider, 'oauth2@example', 'the account of the other provider is untouched';
     my $legacy_after = $users->find($legacy->id);
