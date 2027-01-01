@@ -11,7 +11,6 @@ pull_request_rules:
               - status-success=codecov/patch
               - status-success=static-check-containers
               - status-success=webui-docker-compose
-              - '#check-failure=0'
               - linear-history
           # Multibuild results will not report the "pending" status:
           # https://openbuildservice.org/help/manuals/obs-user-guide/cha.obs.scm_ci_workflow_integration.html#sec.obs.obs_scm_ci_workflow_integration.setup.status_reporting
@@ -19,10 +18,9 @@ pull_request_rules:
           # https://trello.com/c/0N3jHq5M/2257-report-back-to-scm-when-build-results-arent-failed-and-succeeded
           # So we need to require the number of tests explicitly:
           - '#check-success>=39'
-          # the openQA-in-openQA checks are not configured yet, the PR adding them
-          # is still under discussion, see https://progress.opensuse.org/issues/208764
-          # - status-success=openqa-in-openqa-tests
+          - status-success=openqa-in-openqa-tests
           - '#check-pending=0'
+          - '#check-failure=0'
       - and:
           - '#approved-reviews-by>=2'
           - '#changes-requested-reviews-by=0'
@@ -39,6 +37,7 @@ pull_request_rules:
   - name: automatic merge on merge-skip-oqa-in-oqa-tests
     conditions:
       - and: *core_checks
+      - -check-failure~=^(?!openqa-in-openqa-tests$).+
       - '#check-success>=43'
       - label=merge-skip-oqa-in-oqa-tests
       - -label=merge-skip-extended-tests
@@ -46,14 +45,15 @@ pull_request_rules:
   - name: automatic merge on merge-skip-obs-tests
     conditions:
       - and: *core_checks
-      # see comment about the openQA-in-openQA checks above
-      # - status-success=openqa-in-openqa-tests
+      - status-success=openqa-in-openqa-tests
+      - '#check-failure=0'
       - label=merge-skip-obs-tests
       - -label=merge-skip-extended-tests
     actions: *merge
   - name: automatic merge on merge-skip-extended-tests
     conditions:
       - and: *core_checks
+      - -check-failure~=^(?!openqa-in-openqa-tests$).+
       - label=merge-skip-extended-tests
     actions: *merge
   - name: automatic merge for dependency bot updates
