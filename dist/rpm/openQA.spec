@@ -448,6 +448,8 @@ export CONTAINER_TEST=0
 export HELM_TEST=0
 # We don't want fatal warnings during package building
 export PERL_TEST_WARNINGS_ONLY_REPORT_WARNINGS=1
+# Avoid use of unshare which is not possible in regular osc buildroots but also not
+export OPENQA_TEST_NO_LIMIT_NETWORK=1
 %if !%{with python_tests}
 export PYTHON_TESTS=0
 %endif
