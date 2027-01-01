@@ -846,7 +846,7 @@ network related content, etc. By default openQA tests do not retry. The
 optional, additional description string is used only for reference and has no
 functional impact.
 
-See [Automatic cloning of incomplete jobs](Installing.md#automatic_cloning_incomplete_jobs)
+See [Automatic cloning of incomplete and timed out jobs](Installing.md#automatic_cloning_incomplete_jobs)
 for an additional solution intended for administrators handling known issues
 causing incomplete jobs.
 
