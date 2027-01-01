@@ -1,0 +1,4 @@
+# Command: echo ok; echo SCRIPT_FINISHEDM98FO-$?- && echo done
+# Result:
+ok
+done

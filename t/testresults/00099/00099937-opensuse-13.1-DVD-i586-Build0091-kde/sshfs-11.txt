@@ -1,0 +1,3 @@
+# Command: echo M9~F~; bash -oe pipefail /tmp/scriptM9~F~.sh ; echo SCRIPT_FINISHEDM9~F~-$?-
+# Result:
+guestregister is active
