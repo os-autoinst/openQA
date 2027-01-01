@@ -37,6 +37,17 @@ use File::Copy::Recursive qw(dircopy);
 use utf8;
 use Time::Seconds;
 
+package Test::CandidateQueryCounter;
+use Mojo::Base 'DBIx::Class::Storage::Statistics', -signatures;
+
+sub print ($self, $msg) { }
+
+sub query_start ($self, $sql, @params) {
+    $self->{candidate_queries}++ if $sql =~ /FROM jobs me/ && $sql =~ /ORDER BY id ASC LIMIT/;
+}
+
+package main;
+
 plan skip_all => 'set HEAVY=1 to execute (takes longer)' unless $ENV{HEAVY};
 
 BEGIN {
@@ -692,6 +703,7 @@ subtest 'archiving and labeling jobs to be considered important' => sub {
                     result => PASSED,
                     t_created => time2str('%Y-%m-%d %H:%M:%S', time - ONE_DAY * 3, 'UTC'),
                     logs_present => 1,
+                    result_size => 4096,
                     archived => 0,
                 });
             $job->discard_changes;
@@ -716,10 +728,76 @@ subtest 'archiving and labeling jobs to be considered important' => sub {
                     return {bavail => ($df_call_count++ == 0 ? 15 : 25), blocks => 100};
                 });
 
-            run_gru_job($app, 'limit_results_and_logs');
+            my $cleanup_job = run_gru_job($app, 'limit_results_and_logs');
             $job->discard_changes;
             is $job->archived, 1, 'job was archived upfront because results storage was full';
             ok -e path($job->result_dir, path($filename)->basename), 'results exist under archive path';
+            my $notes = $cleanup_job->{notes};
+            is $notes->{candidates_examined}, 1, 'one candidate examined';
+            is $notes->{candidates_without_results}, 0, 'candidate had results';
+            is $notes->{archived_result_size}, 4096, 'result sizes of the archived jobs noted';
+        };
+
+        subtest 'archiving candidates are examined in batches' => sub {
+            my $g_mock = Test::MockModule->new('OpenQA::Schema::Result::JobGroups');
+            $g_mock->redefine(important_builds => sub { [[], ['imp']] });
+            my $device_mock = Test::MockModule->new('OpenQA::Task::Job::Limit');
+            $device_mock->redefine(_dirs_on_same_device => 0);
+            my $df_mock = Test::MockModule->new('Filesys::Df', no_auto => 1);
+            $df_mock->redefine(
+                df => sub ($dir, @) { return {bavail => ($dir =~ /testresults/ ? 15 : 10), blocks => 100} });
+
+            my $archiving = $app->config->{archiving};
+            local $archiving->{archive_preserved_important_jobs} = 1;
+            local $archiving->{archive_important_jobs_min_free_percentage} = 20;
+            local $archiving->{archive_keep_free_percentage} = 5;
+            local $archiving->{archive_max_duration} = 300;
+
+            my $group_id = $jobs->find(99938)->group_id;
+            my @ids = (199000 .. 199204);
+            my %result_sizes = (199004 => 1000, 199199 => 2000, 199203 => 3000);
+            for my $id (@ids) {
+                my $job = $jobs->create(
+                    {
+                        id => $id,
+                        TEST => 'test-batch-archiving',
+                        BUILD => 'imp',
+                        group_id => $group_id,
+                        result_dir => sprintf('%08d-test-batch-archiving', $id),
+                        state => DONE,
+                        result => PASSED,
+                        result_size => $result_sizes{$id} // 0,
+                        t_created => time2str('%Y-%m-%d %H:%M:%S', time - ONE_DAY * 3, 'UTC'),
+                        archived => 0,
+                    });
+                if ($result_sizes{$id}) {
+                    $job->discard_changes;
+                    create_temp_job_log_file($job->result_dir);
+                }
+            }
+
+            my $storage = $app->schema->storage;
+            my $counter = Test::CandidateQueryCounter->new;
+            $storage->debugobj($counter);
+            $storage->debug(1);
+            my $cleanup_job = run_gru_job($app, 'limit_results_and_logs');
+            $storage->debug(0);
+
+            my @with_results = sort { $a <=> $b } keys %result_sizes;
+            my $notes = $cleanup_job->{notes};
+            is $notes->{candidates_examined}, scalar @ids, 'all candidates examined';
+            is $notes->{candidates_without_results}, scalar(@ids) - @with_results, 'candidates without results counted';
+            is $notes->{archived_jobs}, scalar @with_results, 'jobs with results archived across the batch boundary';
+            is $notes->{archived_result_size}, 6000, 'result sizes of the archived jobs summed';
+            is $notes->{archiving_stopped}, 'no candidates left', 'archiving stops only once all batches are exhausted';
+            is $counter->{candidate_queries} // 0, 3,
+              '205 candidates and the final empty refill fetched with three queries';
+            for my $id (@with_results) {
+                my $job = $jobs->find($id);
+                $job->discard_changes;
+                ok $job->archived, "job $id archived";
+                ok -e path($job->result_dir, 'autoinst-log.txt'), "results of job $id exist under archive path";
+            }
         };
     };
 };
