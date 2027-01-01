@@ -514,6 +514,16 @@ subtest 'edit job templates' => sub() {
         ok javascript_console_has_no_warnings_or_errors, 'no JavaScript problems';
     };
 
+    subtest 'YAML editor uses dark theme in dark mode' => sub {
+        $driver->get('/admin/job_templates/1003');
+        $driver->execute_script("document.cookie = 'theme=dark; path=/'");
+        $driver->refresh();
+        wait_for_ajax;
+        like wait_for_element(selector => '#editor-template', description => 'YAML editor')->get_attribute('class'),
+          qr/\bace-tomorrow-night-bright\b/, 'YAML editor uses dark theme';
+        $driver->execute_script("document.cookie = 'theme=; Max-Age=0; path=/'");
+    };
+
     my ($yaml, $form);
     subtest 'open YAML editor for legacy group' => sub {
         $driver->get('/admin/job_templates/1001');

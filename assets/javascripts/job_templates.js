@@ -21,6 +21,7 @@ function setupTemplateEditor() {
   if (editor === undefined) {
     editor = ace.edit('editor-template', {
       mode: 'ace/mode/yaml',
+      theme: getAceTheme(),
       maxLines: Infinity,
       tabSize: 2,
       useSoftTabs: true,

@@ -14,6 +14,7 @@ function setupAceEditor(elementID, mode) {
   const initialValue = element.textContent;
   const editor = ace.edit(element, {
     mode: mode,
+    theme: getAceTheme(),
     maxLines: Infinity,
     tabSize: 2,
     useSoftTabs: true,
