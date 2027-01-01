@@ -6,7 +6,7 @@ package OpenQA::Schema::ResultSet::ScheduledProducts;
 use Mojo::Base 'DBIx::Class::ResultSet', -signatures;
 use Mojo::JSON qw(encode_json);
 use OpenQA::Schema::Result::Jobs;
-use OpenQA::Schema::Result::ScheduledProducts qw(CANCELLED);
+use OpenQA::Schema::Result::ScheduledProducts qw(CANCELLED normalize_scheduled_product_settings);
 use OpenQA::App;
 
 sub create_with_event ($self, $params, $user, $webhook_id = undef) {
@@ -24,6 +24,53 @@ sub create_with_event ($self, $params, $user, $webhook_id = undef) {
         });
     OpenQA::App->singleton->emit_event(openqa_iso_create => {scheduled_product_id => $scheduled_product->id});
     return $scheduled_product;
+}
+
+sub _settings_equivalence_key ($self, $params) {
+    my $normalized = normalize_scheduled_product_settings($params);
+    return encode_json(
+        [
+            (map { $params->{$_} // '' } qw(DISTRI VERSION FLAVOR ARCH BUILD)),
+            (map { [$_ => $normalized->{$_}] } sort keys %$normalized),
+        ]);
+}
+
+sub _acquire_equivalence_lock ($self, $key) {
+    my $dbh = $self->result_source->schema->storage->dbh;
+    return 0 unless ($dbh->{Driver}{Name} // '') eq 'Pg';
+    $dbh->selectrow_array('SELECT pg_advisory_xact_lock(hashtext(?))', undef, $key);
+    return 1;
+}
+
+sub find_equivalent_scheduled_product ($self, $params) {
+    my $candidates = $self->search(
+        {
+            distri => $params->{DISTRI} // '',
+            version => $params->{VERSION} // '',
+            flavor => $params->{FLAVOR} // '',
+            arch => $params->{ARCH} // '',
+            build => $params->{BUILD} // '',
+        },
+        {order_by => {-desc => 'id'}},
+    );
+    while (my $candidate = $candidates->next) {
+        return $candidate if $candidate->settings_equivalent_to($params);
+    }
+    return undef;
+}
+
+sub find_or_create_with_event ($self, $params, $user, $webhook_id = undef) {
+    my $schema = $self->result_source->schema;
+    my $key = $self->_settings_equivalence_key($params);
+    my $result = $schema->txn_do(
+        sub {
+            $self->_acquire_equivalence_lock($key);
+            if (my $existing = $self->find_equivalent_scheduled_product($params)) {
+                return [$existing, 1];
+            }
+            return [$self->create_with_event($params, $user, $webhook_id), 0];
+        });
+    return @$result;
 }
 
 sub cancel_by_webhook_id ($self, $webhook_id, $reason) {

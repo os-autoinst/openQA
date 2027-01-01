@@ -1263,4 +1263,82 @@ subtest '_DROP_SETTINGS drops settings and prevents asset creation' => sub {
     $schema->txn_rollback;
 };
 
+subtest 'idempotent scheduling via _RETURN_OR_SCHEDULE' => sub {
+    my %base = (%iso, BUILD => 'return_or_schedule', PRECEDENCE => 'original');
+    my $count_before = $scheduled_products->count;
+    my $res = schedule_iso($t, \%base);
+    my $product_id = $res->json->{scheduled_product_id};
+    my $initial_job_count = $res->json->{count};
+    ok $initial_job_count, 'initial request schedules jobs';
+    is $scheduled_products->count, $count_before + 1, 'initial request creates one product';
+    my $stored = $scheduled_products->find($product_id);
+    my $jobs_before = $jobs->count;
+
+    $res = schedule_iso($t, {%base, _RETURN_OR_SCHEDULE => 1});
+    is $res->json->{scheduled_product_id}, $product_id, 'identical repeated request reuses the existing product';
+    ok $res->json->{reused}, 'reused flag is true';
+    is $res->json->{status}, 'scheduled', 'stored product status is returned';
+    is $res->json->{count}, $initial_job_count, 'stored job count is returned';
+    is_deeply $res->json->{ids}, $stored->results->{successful_job_ids}, 'stored job ids are returned';
+    is_deeply $res->json->{failed}, $stored->results->{failed_job_info}, 'stored failed job info is returned';
+    is $scheduled_products->count, $count_before + 1, 'no new product is created on reuse';
+    is $jobs->count, $jobs_before, 'no new jobs are created on reuse';
+
+    $res = schedule_iso($t, {%base, _RETURN_OR_SCHEDULE => 1, __CI_JOB_URL => 'https://ci.example/1', _OBSOLETE => 1});
+    is $res->json->{scheduled_product_id}, $product_id, 'volatile and control parameter differences still reuse';
+    ok $res->json->{reused}, 'reused flag is true for volatile parameter differences';
+    is $scheduled_products->count, $count_before + 1, 'volatile parameter variations create no product';
+
+    my $minion_jobs_before = $t->app->minion->jobs({tasks => ['schedule_iso']})->total;
+    $res = schedule_iso($t, {%base, _RETURN_OR_SCHEDULE => 1}, 200, {async => 1});
+    is $res->json->{scheduled_product_id}, $product_id, 'async request with matching product returns synchronously';
+    ok $res->json->{reused}, 'async reuse flag is true';
+    ok !exists $res->json->{minion_job_id}, 'async reuse returns no Minion job id';
+    ok !exists $res->json->{gru_task_id}, 'async reuse returns no gru task id';
+    is $t->app->minion->jobs({tasks => ['schedule_iso']})->total, $minion_jobs_before,
+      'async reuse enqueues no schedule_iso Minion job';
+    is $scheduled_products->count, $count_before + 1, 'async reuse creates no product';
+
+    my $invalid_count_before = $scheduled_products->count;
+    for my $invalid ('abc', '2') {
+        $res = schedule_iso($t, {%base, _RETURN_OR_SCHEDULE => $invalid}, 400);
+        is $res->json->{error}, 'Erroneous parameters (_RETURN_OR_SCHEDULE invalid)',
+          "invalid _RETURN_OR_SCHEDULE value '$invalid' is rejected";
+    }
+    is $scheduled_products->count, $invalid_count_before, 'invalid flag values create no product';
+
+    $res = schedule_iso($t, {%base, _RETURN_OR_SCHEDULE => 1, _PRIORITY => '51'});
+    isnt $res->json->{scheduled_product_id}, $product_id, 'changed _PRIORITY creates a new product';
+    ok !exists $res->json->{reused}, 'newly created product response has no reused flag';
+    is $scheduled_products->count, $count_before + 2, 'changed _PRIORITY creates one new product';
+
+    $res = schedule_iso($t, {%base, _RETURN_OR_SCHEDULE => 0});
+    isnt $res->json->{scheduled_product_id}, $product_id, '_RETURN_OR_SCHEDULE=0 creates a new product as usual';
+    ok !exists $res->json->{reused}, '_RETURN_OR_SCHEDULE=0 response has no reused flag';
+    is $scheduled_products->count, $count_before + 3, '_RETURN_OR_SCHEDULE=0 creates one new product';
+
+    my %no_templates = (%iso, ARCH => 'ppc64', BUILD => 'return_or_schedule_no_templates');
+    my $no_templates_count_before = $scheduled_products->count;
+    $res = schedule_iso($t, \%no_templates, 404);
+    my $no_templates_id = $res->json->{scheduled_product_id};
+    ok $no_templates_id, 'template-less product created without _FAIL_IF_NO_JOBS';
+    $res = schedule_iso($t, {%no_templates, _RETURN_OR_SCHEDULE => 1, _FAIL_IF_NO_JOBS => 1}, 400);
+    is $res->json->{scheduled_product_id}, $no_templates_id, 'template-less product reused with stored error';
+    ok $res->json->{reused}, 'template-less product reuse flag is true';
+    like $res->json->{error}, qr/no templates found/, 'stored template-less error is returned';
+    is $scheduled_products->count, $no_templates_count_before + 1, 'template-less reuse creates no new product';
+
+    my %no_templates_fail = (%iso, ARCH => 'ppc64', BUILD => 'return_or_schedule_no_templates_fail');
+    my $no_templates_fail_count_before = $scheduled_products->count;
+    $res = schedule_iso($t, {%no_templates_fail, _FAIL_IF_NO_JOBS => 1}, 400);
+    my $no_templates_fail_id = $res->json->{scheduled_product_id};
+    ok $no_templates_fail_id, 'template-less fatal_error product created with _FAIL_IF_NO_JOBS';
+    $res = schedule_iso($t, {%no_templates_fail, _RETURN_OR_SCHEDULE => 1, _FAIL_IF_NO_JOBS => 1}, 400);
+    is $res->json->{scheduled_product_id}, $no_templates_fail_id, 'fatal_error product reused';
+    ok $res->json->{reused}, 'fatal_error product reuse flag is true';
+    is $res->json->{status}, 'fatal_error', 'stored fatal_error status is returned';
+    like $res->json->{error}, qr/no templates found/, 'stored fatal_error message is returned';
+    is $scheduled_products->count, $no_templates_fail_count_before + 1, 'fatal_error reuse creates no new product';
+};
+
 done_testing();

@@ -110,8 +110,22 @@ __PACKAGE__->inflate_column(
         deflate => sub { encode_json(shift) },
     });
 
-our @EXPORT_OK = qw(ADDED SCHEDULING SCHEDULED CANCELLING CANCELLED FATAL_ERROR);
-our %EXPORT_TAGS = (STATE => [@EXPORT_OK]);
+our @EXPORT_OK = qw(normalize_scheduled_product_settings ADDED SCHEDULING SCHEDULED CANCELLING CANCELLED FATAL_ERROR);
+our %EXPORT_TAGS = (STATE => [qw(ADDED SCHEDULING SCHEDULED CANCELLING CANCELLED FATAL_ERROR)]);
+
+use constant EQUIVALENCE_IGNORED_SETTINGS => {    # control parameters consumed by _schedule_iso; keep in sync
+    map { $_ => 1 } qw(
+      _OBSOLETE
+      _ONLY_OBSOLETE_SAME_BUILD
+      _FAIL_IF_NO_JOBS
+      _DEPRIORITIZEBUILD
+      _DEPRIORITIZE_LIMIT
+      _SKIP_CHAINED_DEPS
+      _INCLUDE_CHILDREN
+      _FORCE_DEPRIORITIZEBUILD
+      _FORCE_OBSOLETE
+      _RETURN_OR_SCHEDULE
+    )};
 
 sub sqlt_deploy_hook ($self, $sqlt_table, @) {
     $sqlt_table->add_index(name => 'scheduled_products_idx_webhook_id', fields => ['webhook_id']);
@@ -152,6 +166,50 @@ sub to_hash ($self, %args) {
     }
 
     return \%result;
+}
+
+sub normalize_scheduled_product_settings ($settings) {
+    return {
+        map { $_ => $settings->{$_} }
+        grep { substr($_, 0, 2) ne '__' && !EQUIVALENCE_IGNORED_SETTINGS->{$_} } keys %$settings
+    };
+}
+
+sub settings_equivalent_to ($self, $settings) {
+    my $own = normalize_scheduled_product_settings($self->settings // {});
+    my $other = normalize_scheduled_product_settings($settings // {});
+    return 0 unless keys %$own == keys %$other;
+    for my $key (keys %$own) {
+        return 0 unless exists $other->{$key};
+        return 0 unless encode_json($own->{$key}) eq encode_json($other->{$key});
+    }
+    return 1;
+}
+
+sub scheduling_result_response ($self, $result, $error_status = undef) {
+    my %response = (scheduled_product_id => $self->id);
+    if (my $error = $result->{error}) {
+        return (
+            {
+                %response,
+                error => $error,
+                count => 0,
+                ids => [],
+                failed => {},
+            },
+            $error_status // $result->{error_code});
+    }
+    my $ids = $result->{successful_job_ids} // [];
+    my $failed = $result->{failed_job_info} // [];
+    return (
+        {
+            %response,
+            count => scalar @$ids,
+            ids => $ids,
+            failed => $failed,
+        },
+        HTTP_OK
+    );
 }
 
 =over 4
@@ -336,6 +394,7 @@ sub _schedule_iso ($self, $args, $guard) {
     # read arguments for deprioritization and obsoleten
     my $deprioritize = delete $args->{_DEPRIORITIZEBUILD} // 0;
     my $fail_if_no_jobs = delete $args->{_FAIL_IF_NO_JOBS} // 0;
+    delete $args->{_RETURN_OR_SCHEDULE};
     my $deprioritize_limit = delete $args->{_DEPRIORITIZE_LIMIT};
     my $obsolete = delete $args->{_OBSOLETE} // 0;
     my $onlysame = delete $args->{_ONLY_OBSOLETE_SAME_BUILD} // 0;
