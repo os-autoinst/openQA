@@ -8,6 +8,7 @@ use OpenQA::Utils;
 use Mojo::File 'path';
 use IPC::Run;
 use HTTP::Status qw(:constants);
+use List::Util qw(min);
 use Time::Seconds;
 
 use constant MIN_KEYWORDS_LENGTH => 3;
@@ -45,6 +46,9 @@ Renders an array of search results.
 One or multiple keywords, treated as literal strings. Leading and trailing
 whitespace is removed and at least 3 characters are required. A descriptive
 error is returned if the given keywords are too short.
+
+The number of rows fetched from the database per query is limited by the
+B<search_row_limit> config option.
 
 =back
 
@@ -117,6 +121,7 @@ sub _like ($keywords) {
 
 sub _search_job_modules ($self, $keywords, $limit) {
     my @results;
+    return \@results if $limit < 1;
     my $last_job = -1;
     my $like = _like($keywords);
     # Get job modules for distinct jobs (by the columns comprising the computed name)
@@ -127,7 +132,7 @@ sub _search_job_modules ($self, $keywords, $limit) {
             group_by =>
               ['me.id', 'job.DISTRI', 'job.VERSION', 'job.FLAVOR', 'job.TEST', 'job.ARCH', 'job.MACHINE', 'job.id'],
             select => [qw(me.id me.script me.job_id job.DISTRI job.VERSION job.FLAVOR job.ARCH job.BUILD job.TEST)],
-            order_by => {-desc => 'job_id'}})->slice(0, $limit);
+            order_by => {-desc => 'job_id'}})->slice(0, $limit - 1);
     while (my $job_module = $job_modules->next) {
         my $contents = $job_module->script;
         if ($job_module->job_id == $last_job) {
@@ -142,6 +147,7 @@ sub _search_job_modules ($self, $keywords, $limit) {
 
 sub _search_job_templates ($self, $keywords, $limit) {
     my @results;
+    return \@results if $limit < 1;
     my $last_group = -1;
     my $like = _like($keywords);
 
@@ -151,7 +157,7 @@ sub _search_job_templates ($self, $keywords, $limit) {
         {-or => ['me.name' => $like, 'me.description' => $like, 'test_suite.name' => $like]},
         {
             join => 'test_suite',
-            order_by => [{-desc => 'group_id'}, {-asc => 'me.id'}]})->slice(0, $limit);
+            order_by => [{-desc => 'group_id'}, {-asc => 'me.id'}]})->slice(0, $limit - 1);
     while (my $template = $templates->next) {
         my $template_name = $template->name ? $template->name : $template->test_suite->name;
         my $contents = $template_name . "\n" . $template->description;
@@ -184,6 +190,7 @@ sub query ($self) {
       unless $self->app->minion->lock($lockname, ONE_MINUTE, {limit => $self->app->config->{rate_limits}->{search}});
 
     my $cap = $self->app->config->{global}->{search_results_limit};
+    my $row_limit = $self->app->config->{global}->{search_row_limit};
     my %results;
     my $keywords = $validation->param('q');
 
@@ -195,13 +202,13 @@ sub query ($self) {
     $results{code} = $perl_module_results;
     return $self->render(json => {data => \%json}) if $cap <= 0;
 
-    my $job_module_results = $self->_search_job_modules($keywords, $cap);
+    my $job_module_results = $self->_search_job_modules($keywords, min($cap, $row_limit));
     $json{total_count} += @{$job_module_results};
     $cap -= @{$job_module_results};
     $results{modules} = $job_module_results;
     return $self->render(json => {data => \%json}) if $cap <= 0;
 
-    my $job_template_results = $self->_search_job_templates($keywords, $cap);
+    my $job_template_results = $self->_search_job_templates($keywords, min($cap, $row_limit));
     $json{total_count} += @{$job_template_results};
     $results{templates} = $job_template_results;
 

@@ -152,6 +152,7 @@ sub default_config () {
             worker_timeout => DEFAULT_WORKER_TIMEOUT,
             auto_duplicate_stale_jobs => 1,
             search_results_limit => 50000,
+            search_row_limit => 1000,
             auto_clone_regex =>
 '^(cache failure: |terminated prematurely: |api failure: Failed to register .* 503|backend died: .*VNC.*(timeout|timed out|refused)|QEMU terminated: Failed to allocate KVM HPT of order 25.* Cannot allocate memory|api failure: 403 response: timestamp mismatch|backend died: Open vSwitch command .* failed:|died: Not enough storage for requested HDDSIZEGB.*)',
             auto_clone_limit => 20,
