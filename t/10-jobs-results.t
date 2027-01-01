@@ -261,7 +261,7 @@ subtest 'create result dir, delete results' => sub {
 
         my $removal_mock = Test::MockModule->new('File::Path', no_auto => 1);
         $removal_mock->redefine(
-            remove_tree => sub ($dir, $opts) { ${$opts->{error}} = [{$dir => 'Permission denied'}]; return 0 });
+            remove_tree => sub ($dir, $opts) { $opts->{error}->$* = [{$dir => 'Permission denied'}]; return 0 });
         throws_ok { $job->archive } qr/Unable to remove '.+to-be-archived': .+Permission denied/,
           'error when removing source results handled';
         is $job->archived, 0, 'job not flagged as archived when removing its results fails';
@@ -321,7 +321,7 @@ subtest 'create result dir, delete results' => sub {
 
         my $removal_mock = Test::MockModule->new('File::Path', no_auto => 1);
         $removal_mock->redefine(
-            remove_tree => sub ($dir, $opts) { ${$opts->{error}} = [{$dir => 'Permission denied'}]; return 0 });
+            remove_tree => sub ($dir, $opts) { $opts->{error}->$* = [{$dir => 'Permission denied'}]; return 0 });
         throws_ok { $job->archive } qr/Unable to remove incomplete archive '.+': .+Permission denied/,
           'error when removing an incomplete archive handled';
         ok -d $archive_dir, 'incomplete archive kept when its removal fails';

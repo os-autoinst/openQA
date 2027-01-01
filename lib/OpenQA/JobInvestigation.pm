@@ -166,7 +166,7 @@ sub git_log_diff ($dir, $refspec_range, %options) {
         ],
         stdout => 'trace'
     );
-    ${$options{failed}} = $res->{return_code} // 255 if $options{failed} && !$res->{status};
+    $options{failed}->$* = $res->{return_code} // 255 if $options{failed} && !$res->{status};
     # regardless of success or not the output contains the information we need
     return $res->{stdout} . $res->{stderr};
 }

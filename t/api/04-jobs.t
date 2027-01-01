@@ -90,11 +90,11 @@ $jobs->find(99963)->update({assigned_worker_id => 1});
 $t->get_ok('/api/v1/jobs')->status_is(200);
 always_explain $t->tx->res->body unless $t->success;
 exit unless $t->success;
-my @jobs = @{$t->tx->res->json->{jobs}};
+my @jobs = $t->tx->res->json->{jobs}->@*;
 my $jobs_count = scalar @jobs;
 
 sub job_ids () {
-    [sort map { $_->{id} } @{$t->tx->res->json->{jobs}}];
+    [sort map { $_->{id} } $t->tx->res->json->{jobs}->@*];
 }
 
 subtest 'initial state of jobs listing' => sub {
@@ -115,11 +115,11 @@ subtest 'initial state of jobs listing' => sub {
 
 subtest 'only 9 are current and only 10 are relevant' => sub {
     $t->get_ok('/api/v1/jobs' => form => {scope => 'current'});
-    is scalar(@{$t->tx->res->json->{jobs}}), 15;
+    is $t->tx->res->json->{jobs}->@*, 15;
     $t->get_ok('/api/v1/jobs' => form => {scope => 'relevant'});
-    is scalar(@{$t->tx->res->json->{jobs}}), 16;
+    is $t->tx->res->json->{jobs}->@*, 16;
     $t->get_ok('/api/v1/jobs' => form => {latest => 1});
-    is scalar(@{$t->tx->res->json->{jobs}}), 15, 'Latest flag yields latest builds';
+    is $t->tx->res->json->{jobs}->@*, 15, 'Latest flag yields latest builds';
     for my $scope (qw(public private)) {
         $t->get_ok('/api/v1/jobs' => form => {scope => $scope})->status_is(400, "$scope is rejected")
           ->json_is('/error' => 'Erroneous parameters (scope invalid)', "$scope fails validation");
@@ -130,29 +130,29 @@ subtest 'check limit quantity' => sub {
     $t->get_ok('/api/v1/jobs' => form => {scope => 'current', limit => 'foo'})->status_is(400)
       ->json_is({error => 'Erroneous parameters (limit invalid)', error_status => 400});
     $t->get_ok('/api/v1/jobs' => form => {scope => 'current', limit => 5})->status_is(200);
-    is scalar(@{$t->tx->res->json->{jobs}}), 5;
+    is $t->tx->res->json->{jobs}->@*, 5;
 };
 
 subtest 'check job group' => sub {
     $t->get_ok('/api/v1/jobs' => form => {scope => 'current', group => 'opensuse test'});
-    is scalar(@{$t->tx->res->json->{jobs}}), 1;
+    is $t->tx->res->json->{jobs}->@*, 1;
     is $t->tx->res->json->{jobs}->[0]->{id}, 99961;
     $t->get_ok('/api/v1/jobs' => form => {scope => 'current', group => 'foo bar'});
-    is scalar(@{$t->tx->res->json->{jobs}}), 0;
+    is $t->tx->res->json->{jobs}->@*, 0;
 };
 
 subtest 'exclude groupless jobs' => sub {
     my %jobs = map { $_->{id} => $_ } @jobs;
     is $jobs{99928}->{state}, 'scheduled', 'groupless job is listed';
     $t->get_ok('/api/v1/jobs?not_groupid=0')->status_is(200);
-    @jobs = @{$t->tx->res->json->{jobs}};
+    @jobs = $t->tx->res->json->{jobs}->@*;
     is scalar @jobs, 15, 'groupless jobs are excluded';
 };
 
 subtest 'exclude specific group' => sub {
     my %jobs = map { $_->{id} => $_ } @jobs;
     $t->get_ok('/api/v1/jobs?not_groupid=1001')->status_is(200);
-    @jobs = @{$t->tx->res->json->{jobs}};
+    @jobs = $t->tx->res->json->{jobs}->@*;
     is scalar @jobs, 4, 'jobs of specified groups are excluded';
 };
 
@@ -171,15 +171,15 @@ subtest 'filtering jobs' => sub {
 
 subtest 'argument combinations' => sub {
     $t->get_ok('/api/v1/jobs?test=kde');
-    is scalar(@{$t->tx->res->json->{jobs}}), 6;
+    is $t->tx->res->json->{jobs}->@*, 6;
     $t->get_ok('/api/v1/jobs?test=kde&result=passed');
-    is scalar(@{$t->tx->res->json->{jobs}}), 1;
+    is $t->tx->res->json->{jobs}->@*, 1;
     $t->get_ok('/api/v1/jobs?test=kde&result=softfailed');
-    is scalar(@{$t->tx->res->json->{jobs}}), 2;
+    is $t->tx->res->json->{jobs}->@*, 2;
     $t->get_ok('/api/v1/jobs?test=kde&result=softfailed&machine=64bit');
-    is scalar(@{$t->tx->res->json->{jobs}}), 1;
+    is $t->tx->res->json->{jobs}->@*, 1;
     $t->get_ok('/api/v1/jobs?test=kde&result=passed&machine=64bit');
-    is scalar(@{$t->tx->res->json->{jobs}}), 0;
+    is $t->tx->res->json->{jobs}->@*, 0;
 };
 
 subtest 'server-side limit with pagination' => sub {

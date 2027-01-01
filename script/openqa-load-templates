@@ -233,7 +233,7 @@ if ($options{clean}) {
             }
         }
         else {
-            for my $i (0 .. $#{$result->{$table}}) {
+            for my $i (0 .. $result->{$table}->$#*) {
                 my $id = $result->{$table}->[$i]->{id};
                 my $table_url_id = $url->clone->path($options{apibase} . '/' . decamelize($table) . "/$id");
                 $res = $client->delete($table_url_id)->res;

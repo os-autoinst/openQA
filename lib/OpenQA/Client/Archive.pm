@@ -43,7 +43,7 @@ sub _download_test_result_details ($self, $url, $path, $module, $options) {
     if ($module->{screenshot}) {
 
         # Same structure is used for thumbnails and screenshots
-        my @dirnames = map { /md5_[^basename]/ ? $_ : () } keys %{$module};
+        my @dirnames = map { /md5_[^basename]/ ? $_ : () } keys %$module;
 
         # Check if module has images
         return 0 unless @dirnames;
@@ -112,20 +112,20 @@ sub _download_test_results ($self, $url, $job, $path, $options) {
     my $resultdir_ulogs = $resultdir->child('ulogs')->make_path;
 
     print "Downloading test details and screenshots to $resultdir\n";
-    for my $test (@{$job->{testresults}}) {
+    for my $test ($job->{testresults}->@*) {
         my $filename = $resultdir->child("details-$test->{name}.json");
         $filename->spew(encode_json($test));
         print "Saved details for $filename\n";
-        $self->_download_test_result_details($url, $path, $_, $options) for @{$test->{details}};
+        $self->_download_test_result_details($url, $path, $_, $options) for $test->{details}->@*;
     }
 
     print "Downloading logs\n";
-    for my $test_log (@{$job->{logs}}) {
+    for my $test_log ($job->{logs}->@*) {
         $self->_download_file_at($url, $job, $test_log, $resultdir);
     }
 
     print "Downloading ulogs\n";
-    for my $test_log (@{$job->{ulogs}}) {
+    for my $test_log ($job->{ulogs}->@*) {
         $self->_download_file_at($url, $job, $test_log, $resultdir_ulogs);
     }
 
@@ -156,9 +156,9 @@ sub _download_asset ($self, $url, $jobid, $path, $type, $file) {
 }
 
 sub _download_assets ($self, $url, $job, $path) {
-    for my $asset_group (keys %{$job->{assets}}) {
+    for my $asset_group (keys $job->{assets}->%*) {
         print "Attempt $asset_group download:\n";
-        $self->_download_asset($url, $job->{id}, $path, $asset_group, $_) for @{$job->{assets}{$asset_group}};
+        $self->_download_asset($url, $job->{id}, $path, $asset_group, $_) for $job->{assets}{$asset_group}->@*;
     }
 }
 
