@@ -484,6 +484,7 @@ function saveNeedle(overwrite) {
   if (!hasMatchAreas(takeMatches ? areaSelection.matches : areaSelection.area)) {
     errors.push('At least one match area must be defined.');
   }
+
   if (errors.length) {
     addFlash('danger', '<strong>Unable to save needle:</strong><ul><li>' + errors.join('</li><li>') + '</li></ul>');
     return false;
@@ -517,7 +518,11 @@ function saveNeedle(overwrite) {
         });
     })
     .then(({response, json}) => {
-      if (!response.ok) throw `Server returned ${response.status}: ${response.statusText}<br>${json.error || ''}`;
+      if (!response.ok) {
+        let details = `<br>${json.error || response.statusText}`;
+        if (json.validation_errors) details = `<ul><li>${json.validation_errors.join('</li><li>')}</li></ul>`;
+        throw `<strong>Unable to save needle (HTTP ${response.status}):</strong>${details}`;
+      }
       if (json.error) throw json.error;
       return json;
     })
@@ -542,6 +547,14 @@ function saveNeedle(overwrite) {
           response.success += " - <a href='#' data-url='" + response.restart + "' class='restart-link'>restart job</a>";
         }
         addFlash('info', response.success);
+        if (response.validation_warnings && response.validation_warnings.length) {
+          addFlash(
+            'warning',
+            '<strong>Saved with validation warnings:</strong><ul><li>' +
+              response.validation_warnings.join('</li><li>') +
+              '</li></ul>'
+          );
+        }
       } else {
         throw `<b>Unknown Error:</b><code>${response}</code>`;
       }
