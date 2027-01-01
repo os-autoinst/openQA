@@ -58,6 +58,11 @@ JavaScript (Bootstrap).
   with `$c->reply->validation_error({format => 'json'})` (or the route's
   native format) when `has_error` is true before using any parameter. No route
   may read untrusted parameters without a corresponding validation rule.
+- **OBS PR checks**: PR builds live in
+  `devel:openQA:GitHub:os-autoinst:openQA:PR-<number>`. Use
+  `osc results <project>` and `osc buildlog <project> openQA <repo> x86_64`;
+  `Report OBS URL` failing alone is a GitHub status API error, not a build
+  failure. Test failures on an old PR base mean rebase before touching code.
 
 ## Agent Guidelines
 
