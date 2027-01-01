@@ -188,6 +188,7 @@ sub default_config () {
         scheduler => {
             max_job_scheduled_time => 7,
             dynamic_job_limit_enabled => 0,
+            tick_phase_timing_enabled => 0,
             %{OpenQA::Scheduler::DynamicLimit->DEFAULTS},
             results_min_free_storage_space_percentage => 5,
             archive_min_free_storage_space_percentage => 5,
