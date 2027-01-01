@@ -1630,13 +1630,19 @@ the openQA instance.
 
 <a id="automatic_cloning_incomplete_jobs"></a>
 
-### Automatic cloning of incomplete jobs
+### Automatic cloning of incomplete and timed out jobs
 
-By default, when a worker reports an incomplete job due to a cache service
-related problem, the job is automatically cloned. It is possible to extend the
-regex to cover other types of incompletes as well by adjusting
-`auto_clone_regex` in the `global` section of the config file. It is also
-possible to assign `0` to prevent the automatic cloning.
+By default, when a worker reports an incomplete job whose reason matches
+`auto_clone_regex` (e.g. cache failures, terminated jobs, VNC timeouts or
+storage shortages), the job is automatically cloned, as are jobs that exceed
+`MAX_SETUP_TIME`. It is possible to cover other failure reasons as well by
+adjusting `auto_clone_regex` in the `global` section of the config file; an
+explicitly configured value replaces the default. `auto_clone_limit` (20 by
+default) caps how many times a chain of such jobs is restarted; only ancestors
+whose result is `incomplete` or `timeout_exceeded` are counted, and an ancestor
+without a reason or whose reason does not match `auto_clone_regex` grants
+another restart. It is also possible to assign `0` to `auto_clone_regex` to
+prevent the automatic cloning.
 
 Note that jobs marked as incomplete by the stale job detection are not affected
 by this configuration and cloned in any case.
