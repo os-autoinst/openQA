@@ -1263,4 +1263,45 @@ subtest '_DROP_SETTINGS drops settings and prevents asset creation' => sub {
     $schema->txn_rollback;
 };
 
+subtest '+ASSET_*= clears matching settings and prevents asset creation' => sub {
+    $schema->txn_begin;
+    add_opensuse_test(
+        'wildcard_plus_test',
+        '+ASSET_*' => '',
+        TEST_SUITE_SETTING => 'kept',
+    );
+    my $res = schedule_iso(
+        $t,
+        {
+            %iso,
+            _GROUP_ID => '1002',
+            TEST => 'wildcard_plus_test',
+            ASSET_1 => 'extra1.raw',
+            ASSET_2 => 'extra2.raw',
+        },
+        200
+    );
+    is $res->json->{count}, 1, 'one job scheduled';
+    my $job = $jobs->find($res->json->{ids}->[0]);
+    ok $job, 'job found in database';
+    my $settings = $job->settings_hash;
+    is $settings->{TEST_SUITE_SETTING}, 'kept', 'unrelated test suite setting is kept';
+    is $settings->{'+ASSET_*'}, undef, '+ASSET_* key is removed from settings';
+    is $settings->{ASSET_1}, undef, 'ASSET_1 setting is cleared';
+    is $settings->{ASSET_2}, undef, 'ASSET_2 setting is cleared';
+    my @assets = $job->jobs_assets->all;
+    is scalar @assets, 1, 'only ISO asset created, ASSET_* prevented';
+    is $assets[0]->asset->type, 'iso', 'remaining asset is the ISO';
+    $schema->txn_rollback;
+};
+
+subtest '+ASSET_* with non-empty value is rejected' => sub {
+    $schema->txn_begin;
+    add_opensuse_test('wildcard_plus_error_test', '+ASSET_*' => 'foo');
+    my $res = schedule_iso($t, {%iso, _GROUP_ID => '1002', TEST => 'wildcard_plus_error_test'}, 400);
+    like $res->json->{error}, qr/Wildcard setting '\+ASSET_\*' cannot have a non-empty value/,
+      'non-empty wildcard setting rejected';
+    $schema->txn_rollback;
+};
+
 done_testing();

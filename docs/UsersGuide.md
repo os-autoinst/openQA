@@ -309,6 +309,12 @@ for traceability and is never removed by its own patterns. If you need to overri
 or set it from a template or test suite against posted values, prefix it with `+`,
 e.g. `+_DROP_SETTINGS=ISO,ASSET_*`.
 
+You can also clear multiple settings using a wildcard pattern with a `+` prefix
+and an empty value, e.g. `+ASSET_*=`. This deletes all matching settings except
+`_DROP_SETTINGS`; a matching `+VAR` override still applies. Wildcard clearing
+requires an empty value; specifying a non-empty value with a wildcard is rejected
+with an error.
+
 Note that the `WORKER_CLASS` variable is not overridden in the way described above.
 Instead multiple occurrences are combined.
 
