@@ -939,6 +939,12 @@ It is also possible to run a particular test, for example
 `KEEP_DB=1` to the make arguments. To access the test database, use
 `psql --host=/dev/shm/tpg openqa_test`. To watch the execution of the UI tests, set the environment variable `NOT_HEADLESS`.
 
+The UI tests in `t/ui/32-visual-baseline.t` compare rendered pages against the baselines in
+`t/data/screenshots`. Regenerate them with
+`OPENQA_VISUAL_BASELINE=1 make test-with-database TIMEOUT_M=25 TESTS=t/ui/32-visual-baseline.t`;
+`t/data/screenshots/chromium_version.txt` records the expected Chromium major. Set
+`OPENQA_VISUAL_SHOTS` to a directory to keep the captured PNGs for inspection.
+
 ### Run tests within a container
 
 The container used in this section of the documentation is not identical with the container used
