@@ -13,14 +13,14 @@
   "homepage": "https://github.com/os-autoinst/openQA#readme",
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@stylistic/stylelint-plugin": "^5.3.1",
+    "@stylistic/stylelint-plugin": "^6.0.1",
     "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-prettier": "^5.5.5",
     "globals": "^17.13.0",
     "prettier": "^3.9.10",
-    "stylelint": "^17.16.0",
-    "stylelint-config-standard-scss": "^17.0.0",
+    "stylelint": "^18.1.0",
+    "stylelint-config-standard-scss": "^18.0.0",
     "stylelint-prettier": "^5.0.3"
   },
   "dependencies": {
