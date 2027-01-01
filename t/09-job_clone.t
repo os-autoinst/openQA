@@ -169,6 +169,32 @@ subtest 'auto_clone limits' => sub {
         is $restart, 1, 'restart true';
         like $new{reason}, qr{Auto-restarting because.*auto_clone_regex}, '$reason is modified';
     };
+
+    $schema->txn_rollback;
+};
+
+subtest 'auto_clone_regex matches backend SSH and hypervisor connection failures' => sub {
+    $schema->txn_begin;
+    my $job = $jobs->create({id => 99998, state => DONE, result => INCOMPLETE, TEST => 'foo'});
+    my @test_reasons = (
+        'backend died: hypervisor host worker1.example.com is not reachable after 1800 seconds',
+        'backend died: Lost SSH connection to SUT: -43 Failure while draining incoming flow',
+        'backend died: Lost SSH serial connection: transport read (error code: -43)',
+        'backend done: Error connecting to <root@worker2.example.com>: Unable to connect to remote host: '
+          . 'Connection refused',
+        'backend died: Error connecting to <root@worker1.example.com>: Unable to connect to remote host: '
+          . 'No route to host',
+    );
+    for my $r (@test_reasons) {
+        my ($restart, %new) = (0);
+        $job->_compute_result_and_reason(\%new, 'incomplete', $r, \$restart);
+        is $restart, 1, "restart triggered for: $r";
+        like $new{reason}, qr{Auto-restarting because.*auto_clone_regex}, "reason marked for auto-restart: $r";
+    }
+    my $unrelated_reason = 'backend done: test suite finished';
+    my ($restart, %new) = (0);
+    $job->_compute_result_and_reason(\%new, 'incomplete', $unrelated_reason, \$restart);
+    is $restart, 0, 'unrelated backend done reason does not trigger restart';
     $schema->txn_rollback;
 };
 
