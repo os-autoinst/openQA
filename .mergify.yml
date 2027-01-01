@@ -7,10 +7,10 @@ pull_request_rules:
               - -label~=^acceptance-tests-needed|not-ready
               # wait explicitly for one of the final checks to show up to be on the
               # safe side even in case of checks not reporting back at all
-              - status-success=codecov/project
-              - status-success=codecov/patch
-              - status-success=static-check-containers
-              - status-success=webui-docker-compose
+              - check-success=codecov/project
+              - check-success=codecov/patch
+              - check-success=static-check-containers
+              - check-success=webui-docker-compose
               - '#check-failure=0'
               - linear-history
           # Multibuild results will not report the "pending" status:
