@@ -145,6 +145,11 @@ max-complexity = 9
     "S404", # suspicious-subprocess-import: runs the resolved git executable for check-ignore
     "S603", # subprocess-without-shell-equals-true
 ]
+"tools/cleanup-test-databases" = [
+    "S108", # hardcoded-temp-file: openQA test clusters live under /dev/shm
+    "S404", # suspicious-subprocess-import: calls psql and pg_ctl
+    "S603", # subprocess-without-shell-equals-true
+]
 "tests/*" = [
     "PLR2004", # magic-value-comparison
     "ANN401", # any-type
