@@ -39,6 +39,8 @@ sub set_user ($user) {
     setuid($uid) or die "can't suid to $user";
 }
 
+sub _running_as_root () { $> == 0 ? 1 : 0 }
+
 sub set_search_path ($self, $search_path) {
     my $storage = $self->storage;
     $storage->dbh->do(qq{SET search_path TO "$search_path"});
@@ -53,6 +55,9 @@ sub connect_db (%args) {
     set_user($args{user});
 
     my $mode = $args{mode} || $ENV{OPENQA_DATABASE} || 'production';
+    die 'Refusing to connect to the openQA database as root. Run the command as the openQA user '
+      . '(usually geekotest), for example via \'sudo -u geekotest\'.' . "\n"
+      if $mode ne 'test' && _running_as_root();
     if ($mode eq 'test') {
         $SINGLETON = __PACKAGE__->connect($ENV{TEST_PG} // 'DBI:Pg:dbname=openqa_test;host=/dev/shm/tpg');
     }
@@ -134,12 +139,8 @@ sub _try_deploy_db ($dh) {
         $version = $dh->version_storage->database_version;
     }
     catch ($e) {
-        # If the table does not exist, we want to deploy, and the error
-        # is expected. If we get other errors like "Permission denied" in case
-        # the database is not readable by the current user, we print the
-        # error message
-        warn "Error when trying to get the database version: $e"
-          unless $e =~ m/relation "dbix_class_deploymenthandler_versions" does not exist/;
+        # If the table does not exist, we want to deploy, and the error is expected
+        die $e unless $e =~ m/relation "dbix_class_deploymenthandler_versions" does not exist/;
         $dh->install;
         $schema->create_system_user;    # create system user right away
     }
