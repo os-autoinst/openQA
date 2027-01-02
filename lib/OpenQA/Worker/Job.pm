@@ -156,6 +156,19 @@ sub accept ($self) {
         $self->_set_status(accepting => {});
     }
 
+    if (!$self->{_delay_applied}) {
+        my $delay = $self->worker->_calculate_load_delay;
+        if ($delay > 0) {
+            $self->{_delay_applied} = 1;
+            $self->{_delay_timer} = Mojo::IOLoop->timer(
+                $delay => sub {
+                    delete $self->{_delay_timer};
+                    $self->accept if $self->is_supposed_to_start;
+                });
+            return 1;
+        }
+    }
+
     # clear last API error (which happened before this job) and is therefore unrelated
     # note: The last_error attribute is only used within job context.
     my $client = $self->client;
@@ -195,6 +208,8 @@ sub remaining_accept_attempts ($self) { $self->{_accept_attempts} }
 sub handle_reconnect ($self) {
     my $job_id = $self->id;
     if ($self->is_supposed_to_start) {
+        # A pending load delay timer re-enters accept, so accepting here would drop the remaining delay
+        return undef if $self->{_delay_timer};
         log_info("Trying to accept current job $job_id again");
         return $self->accept;
     }

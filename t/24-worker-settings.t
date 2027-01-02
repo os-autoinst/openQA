@@ -13,6 +13,7 @@ use OpenQA::Constants qw(DEFAULT_WORKER_RETRY_TIME DEFAULT_WORKER_TIMEOUT);
 use OpenQA::Worker::Settings;
 use OpenQA::Worker::App;
 use Test::MockModule;
+use Test::Output qw(stderr_like);
 use Mojo::Util 'scope_guard';
 use Mojo::File qw(path tempdir);
 
@@ -34,6 +35,9 @@ my @common_settings = (
     RETRY_DELAY_IF_WEBUI_BUSY => 60,
     RETRY_MAX_TIME => DEFAULT_WORKER_RETRY_TIME,
     ACCEPT_TIMEOUT => DEFAULT_WORKER_RETRY_TIME,
+    WORKER_LOAD_LOW_LIMIT => 4,
+    WORKER_LOAD_FACTOR => 0,
+    WORKER_LOAD_JITTER => 0,
 );
 
 cmp_ok DEFAULT_WORKER_RETRY_TIME, '<', DEFAULT_WORKER_TIMEOUT,
@@ -119,6 +123,22 @@ subtest 'instance-specific and WORKER_CLASS-specific settings' => sub {
         is_deeply $settings->global_settings, $expected_settings[$i - 1], "global settings (instance $i)"
           or always_explain $settings->global_settings;
     }
+};
+
+subtest 'invalid load settings' => sub {
+    $ENV{OPENQA_WORKER_WORKER_LOAD_LOW_LIMIT} = ' ';
+    $ENV{OPENQA_WORKER_WORKER_LOAD_FACTOR} = 'high';
+    $ENV{OPENQA_WORKER_WORKER_LOAD_JITTER} = -1;
+    my $settings;
+    stderr_like { $settings = OpenQA::Worker::Settings->new }
+    qr/Ignoring invalid value "high" for WORKER_LOAD_FACTOR, using 0.*" " for WORKER_LOAD_LOW_LIMIT, using 4/s,
+      'every invalid load setting reported';
+    my $global = $settings->global_settings;
+    is $global->{WORKER_LOAD_LOW_LIMIT}, 4, 'blank low limit falls back to the default';
+    is $global->{WORKER_LOAD_FACTOR}, 0, 'unparsable factor falls back to the default';
+    is $global->{WORKER_LOAD_JITTER}, 0, 'negative jitter falls back to the default';
+    delete @ENV{
+        qw(OPENQA_WORKER_WORKER_LOAD_LOW_LIMIT OPENQA_WORKER_WORKER_LOAD_FACTOR OPENQA_WORKER_WORKER_LOAD_JITTER)};
 };
 
 subtest 'settings file with errors' => sub {
