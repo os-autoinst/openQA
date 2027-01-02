@@ -262,6 +262,7 @@ function setCurrentPreview(stepPreviewContainer, force) {
     }
 
     previewSuccess(stepPreviewContainer, text, force);
+    $('#preview_container_in pre').html(ansiToHtml(link.attr('data-textorig')));
     return;
   }
   if (!link.data('url')) {
@@ -295,7 +296,8 @@ function showTextBoxes(el) {
       const link = div.querySelector('a');
       const textData = link.dataset.textorig;
       if (textData) {
-        const textresult = E('pre', [textData]);
+        const textresult = E('pre');
+        textresult.innerHTML = ansiToHtml(textData);
         const logbox_inner = E('div', [textresult], {class: 'log_container_in preview_container_inner'});
         const logbox = E('div', [logbox_inner], {class: 'log_container_out preview_container_outer'});
         div.after(logbox);

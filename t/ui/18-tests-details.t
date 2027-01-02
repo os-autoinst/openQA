@@ -328,6 +328,12 @@ subtest 'expand and collapse all rows' => sub {
     is $expanded_count_final, 0, 'all rows are collapsed';
 };
 
+sub check_link_in_text_result ($container) {
+    my @links = $driver->find_elements("$container pre a");
+    is scalar @links, 1, "one link in $container";
+    is $links[0]->get_attribute('href'), 'https://example.com/?foo=1&bar=2', "URL rendered as link in $container";
+}
+
 sub check_report_links ($failed_module, $failed_step, $container = undef) {
     my @report_links
       = $container
@@ -559,10 +565,18 @@ subtest 'render text results' => sub {
     wait_for_ajax(msg => 'preview container for text result step loaded');
     is
       $driver->find_element_by_id('preview_container_in')->get_text(),
-      "But this one doesn't come from parser so\nit should not be displayed in a special way.",
+      "But this one doesn't come from parser so\nit should not be displayed in a special way.\n"
+      . 'See https://example.com/?foo=1&bar=2 for <b>details</b>.',
       'text results not from parser shown in ordinary preview container';
+    check_link_in_text_result '#preview_container_in';
     # note: check whether the softfailure is unaffected is already done in subtest 'render bugref links in thumbnail
     # text windows'
+
+    # check whether links are also rendered when expanding the row
+    my $expand_button = $driver->find_element('#module_logpackages .logview_expand_btn');
+    $expand_button->click();
+    check_link_in_text_result '#module_logpackages .log_container_in';
+    $expand_button->click();
 
     subtest 'external table' => sub {
         element_not_present('#external-table');
