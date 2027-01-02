@@ -427,6 +427,9 @@ subtest 'job property editor' => sub() {
     };
 
     subtest 'edit some properties' => sub() {
+        $driver->execute_script('window.jsErrors = [];'
+              . 'window.addEventListener("error", e => window.jsErrors.push(e.message));'
+              . 'window.addEventListener("unhandledrejection", e => window.jsErrors.push(String(e.reason)));');
         # those keys will be appended
         $driver->find_element_by_id('editor-name')->send_keys(' has been edited!');
         my $ele = $driver->find_element_by_id('editor-size-limit');
@@ -451,6 +454,9 @@ subtest 'job property editor' => sub() {
         like $status, qr/Changes applied.*warnings/i, 'remark about warnings';
         like $badge, qr/automatically increased to match "Keep results for"/i, 'badge with warning shown';
         is element_prop('editor-keep-important-results-in-days'), '501', 'automatically changed value shown';
+        is_deeply $driver->execute_script('return window.jsErrors;'), [],
+          'no JavaScript error when saving group properties'
+          or diag explain $driver->execute_script('return window.jsErrors;');
         $driver->refresh();
         $driver->title_is('openQA: Job templates for Cool Group has been edited!', 'new name on title');
         $driver->find_element_by_id('toggle-group-properties')->click();
@@ -645,6 +651,45 @@ subtest 'edit job templates' => sub() {
     wait_for_ajax;
     $driver->find_element_by_id('toggle-group-properties')->click();
     ok $driver->find_element_by_id('editor-name')->is_displayed(), 'Group name can still be edited after refresh';
+
+    subtest 'action buttons hidden while templates are loading' => sub {
+        $driver->get('/admin/job_templates/1003');
+        wait_for_ajax;
+        ok $driver->find_element_by_id('editor-form-buttons')->is_displayed(), 'action buttons shown once loaded';
+        $driver->execute_script(
+            'window.fetch = function () { return new Promise(function () {}); }; setupTemplateEditor();');
+        ok !$driver->find_element_by_id('editor-form-buttons')->is_displayed(),
+          'action buttons hidden while templates load';
+        ok $driver->find_element_by_id('editor-form')->child('.progress-indication')->is_displayed(), 'spinner shown';
+    };
+
+    subtest 'template loading errors are shown' => sub {
+        $driver->get('/admin/job_templates/1003');
+        wait_for_ajax;
+        $driver->execute_script('window.fetch = function () {'
+              . ' return Promise.resolve({ok: false, status: 500, statusText: "Server Error"}); };'
+              . ' setupTemplateEditor();');
+        wait_until(
+            sub {
+                return $driver->find_element('#editor-form .result')->get_text
+                  =~ qr/problem loading the templates.*500.*Server Error/s;
+            },
+            'error about the failed template loading shown',
+            5
+        );
+        ok $driver->find_element_by_id('editor-form-buttons')->is_displayed(), 'action buttons shown again';
+        ok $driver->find_element_by_id('editor-form')->child('.progress-indication')->is_hidden(), 'spinner hidden';
+    };
+
+    subtest 'non-admin users can open the job template editor' => sub {
+        $driver->get('/login?user=nobody');
+        $driver->get('/admin/job_templates/1001');
+        wait_for_ajax;
+        ok $driver->find_element_by_id('editor-form')->is_displayed(), 'editor form is shown';
+        is scalar @{$driver->find_elements('expand-template', 'id')}, 0, 'expand button is not shown';
+        ok javascript_console_has_no_warnings_or_errors, 'no JavaScript problems';
+        $driver->get('/login');
+    };
 };
 
 sub get_cell_contents ($row) {

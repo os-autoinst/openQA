@@ -162,7 +162,10 @@ sub wait_for_ajax (%args) {
     my $msg = $args{msg} ? (': ' . $args{msg}) : '';
     my $start_time = clock_gettime(CLOCK_MONOTONIC);
 
-    while (!$_DRIVER->execute_script('return (!window.jQuery || jQuery.active === 0) && !window.runningFetchRequests'))
+    while (
+        !$_DRIVER->execute_script(
+'return (!window.jQuery || jQuery.active === 0) && (!window.runningFetchRequests || window.runningFetchRequests <= 0)'
+        ))
     {
         if (clock_gettime(CLOCK_MONOTONIC) - $start_time >= $timeout) {
             #<<< no perltidy

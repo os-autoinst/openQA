@@ -12,8 +12,8 @@ window.fetch = (url, options) => {
   });
 };
 
-// DataTables 3.x performs its Ajax requests via XMLHttpRequest instead of fetch() or jQuery's
-// $.ajax so they are not covered above and would let wait_for_ajax return before the tables are
+// DataTables 3.x performs its Ajax requests via XMLHttpRequest instead of fetch() or legacy Ajax
+// calls so they are not covered above and would let wait_for_ajax return before the tables are
 // drawn. Decrement only in the complete callback because the draw happens in the success callback.
 if (window.DataTable?.util?.ajax) {
   const dataTablesAjax = DataTable.util.ajax;

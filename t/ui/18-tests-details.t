@@ -240,10 +240,14 @@ subtest 'filtering' => sub {
     # define test helper
     my $count_steps = sub {
         my ($result) = @_;
-        return $driver->execute_script(qq{return \$('#results .result${result}:visible').length;});
+        return $driver->execute_script(
+"return Array.from(document.querySelectorAll('#results .result${result}')).filter(el => el.offsetWidth > 0 || el.offsetHeight > 0).length;"
+        );
     };
     my $count_headings = sub {
-        return $driver->execute_script(q{return $('#results td[colspan="3"]:visible').length;});
+        return $driver->execute_script(
+"return Array.from(document.querySelectorAll('#results td[colspan=\"3\"]')).filter(el => el.offsetWidth > 0 || el.offsetHeight > 0).length;"
+        );
     };
 
     # check initial state (no filters enabled)
@@ -649,17 +653,17 @@ subtest 'arrow key navigation between steps' => sub {
     my $first_step_url = $driver->get_current_url();
     like $first_step_url, qr/#step\/bootloader\/1/, 'first step selected';
 
-    $driver->execute_script(q{$(window).trigger($.Event('keydown', {key: 'ArrowRight'}))});
-    wait_for_ajax(msg => 'arrow right pressed via jQuery');
+    $driver->execute_script("window.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight'}));");
+    wait_for_ajax(msg => 'arrow right pressed');
     my $second_step_url = $driver->get_current_url();
     like $second_step_url, qr/#step\/bootloader\/2/, 'second step selected after right arrow';
 
-    $driver->execute_script(q{$(window).trigger($.Event('keydown', {key: 'ArrowLeft'}))});
-    wait_for_ajax(msg => 'arrow left pressed via jQuery');
+    $driver->execute_script("window.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowLeft'}));");
+    wait_for_ajax(msg => 'arrow left pressed');
     my $back_to_first_url = $driver->get_current_url();
     like $back_to_first_url, qr/#step\/bootloader\/1/, 'back to first step after left arrow';
 
-    $driver->execute_script(q{$(window).trigger($.Event('keydown', {key: 'Escape'}))});
+    $driver->execute_script("window.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}));");
     wait_for_ajax(msg => 'escape pressed to close preview');
     ok javascript_console_has_no_warnings_or_errors, 'no JavaScript problems when navigating between steps';
 };
