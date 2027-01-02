@@ -639,7 +639,11 @@ sub enqueue_jobs_and_accept_first ($self, $client, $job_info) {
 
 sub _inform_webuis_before_stopping ($self, $callback) {
     my $clients_by_webui_host = $self->clients_by_webui_host;
-    return undef unless defined $clients_by_webui_host;
+    unless (defined $clients_by_webui_host) {
+        log_debug('Not informing any web UI because no client has been created yet');
+        Mojo::IOLoop->next_tick($callback);
+        return undef;
+    }
     my $outstanding_transactions = scalar keys %$clients_by_webui_host;
     for my $host (keys %$clients_by_webui_host) {
         log_debug("Informing $host that we are going offline");

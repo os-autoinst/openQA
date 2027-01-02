@@ -588,6 +588,22 @@ subtest 'stopping' => sub {
         is $fake_job_running->status, 'stopped', 'job stopped while running';
     };
 
+    subtest 'stop worker before web UI clients were created' => sub {
+        my $clients = $worker->clients_by_webui_host;
+        $worker->clients_by_webui_host(undef);
+        $worker->current_job(undef);
+        my $timer = Mojo::IOLoop->timer(
+            2 => sub {
+                fail 'event loop still running although no web UI client was created';    # uncoverable statement
+                Mojo::IOLoop->stop;    # uncoverable statement
+            });
+        combined_like { $worker->stop } qr/no client has been created yet/, 'skipped web UI clients logged';
+        Mojo::IOLoop->start;
+        pass 'event loop stopped although no web UI client was created';
+        Mojo::IOLoop->remove($timer);
+        $worker->clients_by_webui_host($clients);
+    };
+
     subtest 'kill worker' => sub {
         $worker->current_job(undef);
         $worker->kill;    # should not fail without job
