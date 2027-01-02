@@ -31,6 +31,21 @@ sub init_job_figures ($job_result) {
     $job_result->{total} = 0;
 }
 
+sub _parse_timestamp ($t_created) {
+    return DateTime::Format::Pg->parse_datetime($t_created);
+}
+
+sub _bounded_latest_job_ids ($latest_ids_rs, $max_jobs_per_build) {
+    return $latest_ids_rs unless $max_jobs_per_build;
+    return $latest_ids_rs->search(undef, {rows => $max_jobs_per_build + 1});
+}
+
+sub _oversized_build_figures ($jobs_resultset, $latest_ids_rs, $newest) {
+    my $row = $jobs_resultset->search({id => {-in => $latest_ids_rs->as_query}},
+        {select => [{count => '*'}, {($newest ? 'max' : 'min') => 't_created'}], as => [qw(total t_created)]})->first;
+    return ($row->get_column('total'), _parse_timestamp($row->get_column('t_created')));
+}
+
 sub add_review_badge ($build_res) {
     $build_res->{all_passed} = $build_res->{passed} + $build_res->{softfailed} >= $build_res->{total} ? 1 : 0;
     $build_res->{reviewed} = $build_res->{labeled} >= $build_res->{failed} ? 1 : 0;
@@ -56,10 +71,10 @@ sub find_child_groups ($group, $subgroup_filter) {
     };
 }
 
-sub _get_latest_job_ids ($jobs_resultset, $version, $buildnr, $group_ids) {
-    return map { $_->id } $jobs_resultset->search(
+sub _latest_job_ids_rs ($jobs_resultset, $version, $buildnr, $group_ids) {
+    return $jobs_resultset->search(
         {VERSION => $version, BUILD => $buildnr, group_id => {in => $group_ids}, clone_id => undef},
-        {select => [{max => 'id'}], as => ['id'], group_by => [qw(TEST ARCH FLAVOR MACHINE)]})->all;
+        {select => [{max => 'id'}], as => ['id'], group_by => [qw(TEST ARCH FLAVOR MACHINE)]});
 }
 
 sub _categorize_job_result ($stat) {
@@ -85,8 +100,7 @@ sub _aggregate_build_stats ($jobs_resultset, $latest_ids, $jr, $newest, $version
         my $count = $stat->get_column('count');
         $jr->{total} += $count;
         $jr->{distris}->{$stat->DISTRI} = 1;
-        my $t_agg = $stat->get_column('t_created_agg');
-        $t_agg = DateTime::Format::Pg->parse_datetime($t_agg) if $t_agg && !ref $t_agg;
+        my $t_agg = _parse_timestamp($stat->get_column('t_created_agg'));
         if ($newest) {
             $jr->{oldest_newest} = $t_agg if !$jr->{oldest_newest} || $t_agg > $jr->{oldest_newest};
         }
@@ -128,12 +142,54 @@ sub _aggregate_comment_stats ($group, $jobs_resultset, $latest_ids, $jr) {
     }
 }
 
+sub _find_relevant_builds ($group, $group_ids, $limit, $time_limit_days, $tags, $sort_column, $sort_by_name) {
+    # 400 is the max. limit selectable in the group overview
+    my $row_limit = (defined($limit) && $limit > DEFAULT_BUILD_RESULTS_LIMIT) ? $limit : DEFAULT_BUILD_RESULTS_LIMIT;
+    my @search_cols = qw(VERSION BUILD);
+    my %search_opts = (
+        select => [@search_cols, {max => 'id', -as => 'newest_job'}, {min => 'id', -as => 'oldest_job'}],
+        group_by => \@search_cols,
+        order_by => {-desc => $sort_column},
+        rows => $row_limit
+    );
+    my %search_filter = (group_id => {in => $group_ids});
+    if ($time_limit_days && $time_limit_days > 0) {
+        my $capped_days = $time_limit_days > TIME_LIMIT_DAYS_MAX ? TIME_LIMIT_DAYS_MAX : $time_limit_days;
+        $search_filter{t_created} = {'>' => time2str('%Y-%m-%d %H:%M:%S', time - ONE_DAY * $capped_days, 'UTC')};
+    }
+    # add search filter for tags
+    # caveat: a tag that references only a build, not including a version, might be ambiguous
+    if ($tags) {
+        my @builds;
+        my @versions;
+        for my $tag_id (keys %$tags) {
+            my $tag = $tags->{$tag_id};
+            push @builds, $tag->{build} if $tag->{build};
+            push @versions, $tag->{version} if $tag->{version};
+        }
+        $search_filter{BUILD} = {-in => \@builds};
+        $search_filter{VERSION} = {-in => \@versions} if @versions;
+    }
+    my $jobs_resultset = $group->result_source->schema->resultset('Jobs');
+    my @builds = $jobs_resultset->search(\%search_filter, \%search_opts)->all;
+    my %versions_per_build;
+    for my $build (@builds) {
+        my ($version, $buildnr) = ($build->VERSION, $build->BUILD);
+        $build->{key} = join '-', $version, $buildnr;
+        $versions_per_build{$buildnr}->{$version} = 1;
+    }
+    @builds = reverse sort { versioncmp($a->{key}, $b->{key}); } @builds if $sort_by_name;
+    return ($jobs_resultset, \@builds, \%versions_per_build);
+}
+
 sub compute_build_results (
     $group, $limit, $time_limit_days, $tags, $subgroup_filter, $show_tags,
-    $max_jobs_limit = undef,
+    $limits = undef,
     $ignored_groups = undef
   )
 {
+    my $max_jobs_limit = $limits->{max_jobs};
+    my $max_jobs_per_build = $limits->{max_jobs_per_build};
     # find relevant child groups taking filter into account
     my $child_groups = find_child_groups($group, $subgroup_filter);
     my $group_ids = $child_groups->{group_ids};
@@ -167,71 +223,53 @@ sub compute_build_results (
     my $buildver_sort_mode = BUILD_SORT_BY_NAME;
     $buildver_sort_mode = $group->build_version_sort if $group->can('build_version_sort');
     my $sort_column = $buildver_sort_mode == BUILD_SORT_BY_OLDEST_JOB ? 'oldest_job' : 'newest_job';
-
-    # 400 is the max. limit selectable in the group overview
-    my $row_limit = (defined($limit) && $limit > DEFAULT_BUILD_RESULTS_LIMIT) ? $limit : DEFAULT_BUILD_RESULTS_LIMIT;
-    my @search_cols = qw(VERSION BUILD);
-    my %search_opts = (
-        select => [@search_cols, {max => 'id', -as => 'newest_job'}, {min => 'id', -as => 'oldest_job'}],
-        group_by => \@search_cols,
-        order_by => {-desc => $sort_column},
-        rows => $row_limit
-    );
-    my %search_filter = (group_id => {in => $group_ids});
-    if ($time_limit_days && $time_limit_days > 0) {
-        my $capped_days = $time_limit_days > TIME_LIMIT_DAYS_MAX ? TIME_LIMIT_DAYS_MAX : $time_limit_days;
-        $search_filter{t_created} = {'>' => time2str('%Y-%m-%d %H:%M:%S', time - ONE_DAY * $capped_days, 'UTC')};
-    }
-    # add search filter for tags
-    # caveat: a tag that references only a build, not including a version, might be ambiguous
-    if ($tags) {
-        my @builds;
-        my @versions;
-        for my $tag_id (keys %$tags) {
-            my $tag = $tags->{$tag_id};
-            push @builds, $tag->{build} if $tag->{build};
-            push @versions, $tag->{version} if $tag->{version};
-        }
-        $search_filter{BUILD} = {-in => \@builds};
-        $search_filter{VERSION} = {-in => \@versions} if @versions;
-    }
-    # find relevant builds
-    my $jobs_resultset = $group->result_source->schema->resultset('Jobs');
-    my @builds = $jobs_resultset->search(\%search_filter, \%search_opts)->all;
-    my %versions_per_build;
-    for my $build (@builds) {
-        my ($version, $buildnr) = ($build->VERSION, $build->BUILD);
-        $build->{key} = join '-', $version, $buildnr;
-        $versions_per_build{$buildnr}->{$version} = 1;
-    }
-    @builds = reverse sort { versioncmp($a->{key}, $b->{key}); } @builds
-      if $buildver_sort_mode == BUILD_SORT_BY_NAME;
+    my ($jobs_resultset, $builds, $versions_per_build)
+      = _find_relevant_builds($group, $group_ids, $limit, $time_limit_days, $tags, $sort_column,
+        $buildver_sort_mode == BUILD_SORT_BY_NAME);
     my $max_jobs = 0;
     my $newest = ($buildver_sort_mode == BUILD_SORT_BY_OLDEST_JOB || $buildver_sort_mode == BUILD_SORT_BY_NAME) ? 0 : 1;
-    for my $build (@builds) {
+    for my $build (@$builds) {
         if (defined $max_jobs_limit && $total_jobs_seen >= $max_jobs_limit) {
             $limit_exceeded = 1;
             last;
         }
         last if defined $limit && (--$limit < 0);
         my ($version, $buildnr) = ($build->VERSION, $build->BUILD);
-        my @latest_ids = _get_latest_job_ids($jobs_resultset, $version, $buildnr, $group_ids);
+        my $latest_ids_rs = _latest_job_ids_rs($jobs_resultset, $version, $buildnr, $group_ids);
+        my @latest_ids = map { $_->id } _bounded_latest_job_ids($latest_ids_rs, $max_jobs_per_build)->all;
+        my $oversized = $max_jobs_per_build && @latest_ids > $max_jobs_per_build;
+        @latest_ids = () if $oversized;
         if (defined $max_jobs_limit && $total_jobs_seen + scalar(@latest_ids) > $max_jobs_limit) {
             $limit_exceeded = 1;
             splice @latest_ids, $max_jobs_limit - $total_jobs_seen;
         }
-        next unless @latest_ids;
+        next unless @latest_ids || $oversized;
         my %jr = (
             key => $build->{key},
             build => $buildnr,
             version => $version,
-            version_count => scalar keys %{$versions_per_build{$buildnr}},
+            version_count => scalar keys %{$versions_per_build->{$buildnr}},
         );
         init_job_figures(\%jr);
         init_job_figures($jr{children}->{$_->id} = {}) for @$children;
-        _aggregate_build_stats($jobs_resultset, \@latest_ids, \%jr, $newest, $version, $buildnr);
-        _aggregate_comment_stats($group, $jobs_resultset, \@latest_ids, \%jr);
-        add_review_badge($_) for values %{$jr{children} // {}};
+        if ($oversized) {
+            my ($total, $date) = _oversized_build_figures($jobs_resultset, $latest_ids_rs, $newest);
+            $jr{oversized} = 1;
+            $jr{max_jobs_per_build} = $max_jobs_per_build;
+            $jr{oldest_newest} = $date;
+            $jr{total} = $total;
+        }
+        else {
+            _aggregate_build_stats($jobs_resultset, \@latest_ids, \%jr, $newest, $version, $buildnr);
+            _aggregate_comment_stats($group, $jobs_resultset, \@latest_ids, \%jr);
+        }
+        my @figures = (\%jr, values %{$jr{children} // {}});
+        if ($jr{oversized}) {
+            $_->{all_passed} = $_->{reviewed} = $_->{commented} = 0 for @figures;
+        }
+        else {
+            add_review_badge($_) for @figures;
+        }
         $total_jobs_seen += $jr{total};
         $jr{date} = delete $jr{oldest_newest};
         $jr{escaped_version} = $jr{version};
@@ -239,10 +277,10 @@ sub compute_build_results (
         $jr{escaped_build} = $jr{build};
         $jr{escaped_build} =~ s/\W/_/g;
         $jr{escaped_id} = join '-', $jr{escaped_version}, $jr{escaped_build};
-        add_review_badge(\%jr);
         push @sorted_results, \%jr;
         $max_jobs = $jr{total} if ($jr{total} > $max_jobs);
     }
+    $limit_exceeded = 1 if defined $max_jobs_limit && $total_jobs_seen > $max_jobs_limit;
     $result{max_jobs} = $max_jobs;
     $result{total_jobs} = $total_jobs_seen;
     $result{limit_exceeded} = $limit_exceeded ? 1 : 0;

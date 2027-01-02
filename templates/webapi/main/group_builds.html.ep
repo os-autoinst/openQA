@@ -27,6 +27,9 @@
 
                 % my $group_build_id = $group->{id} . '-' . $build_res->{escaped_id};
                 %= include 'main/review_badge', group_build_id => $group_build_id, build_res => $build_res, id_prefix => ''
+                % if ($build_res->{oversized}) {
+                    <span id="oversized-<%= $group_build_id %>" class="badge text-bg-warning" title="Build has <%= $build_res->{total} %> jobs, exceeding the configured limit of <%= $build_res->{max_jobs_per_build} %>; results are not aggregated"><%= $build_res->{total} %> jobs, results not aggregated</span>
+                % }
                 % if (my $tag = $build_res->{tag}) {
                     <span id="tag-<%= $group_build_id %>">
                         <span class="tag" title="<%= $tag->{type}; %>"><i class="fa-solid fa-tag"></i><%= $tag->{description} %></span>
