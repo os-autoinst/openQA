@@ -105,8 +105,8 @@ function setupFilterForm(options) {
       });
       filterForm.querySelectorAll('select').forEach(select => {
         Array.from(select.options).forEach(opt => (opt.selected = false));
-        if (typeof jQuery !== 'undefined' && typeof jQuery.fn.chosen === 'function') {
-          $(select).trigger('chosen:updated');
+        if (select.classList.contains('chosen-select')) {
+          select.dispatchEvent(new Event('chosen:updated'));
         }
       });
       const headerSpan = document.querySelector('#filter-panel .card-header span');

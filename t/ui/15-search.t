@@ -6,6 +6,7 @@ use Test::Most;
 
 use Test::Mojo;
 use Test::Warnings ':report_warnings';
+use Mojo::JSON qw(to_json);
 
 use FindBin;
 use lib "$FindBin::Bin/../lib", "$FindBin::Bin/../../external/os-autoinst-common/lib";
@@ -51,6 +52,78 @@ subtest 'Perl modules' => sub {
       qq{    3 # Summary: Verify timezone settings page\n}
       . qq{   10     assert_screen 'inst-timezone', 125 || die 'no timezone';},
       'expected contents';
+};
+
+subtest 'Search error responses' => sub {
+    $driver->get('/search');
+    my @cases = (
+        [to_json({error => "boom\nfurther details"}), 500, 'boom'],
+        [to_json({error_status => 42}), 500, '42'],
+        [to_json({error => 1}), 500, 'Server returned 500: Internal Server Error'],
+        [to_json({error_status => []}), 500, 'Server returned 500: Internal Server Error'],
+        [to_json({error_status => {}}), 500, 'Server returned 500: Internal Server Error'],
+        [to_json({error => '<b>oops</b>'}), 500, '<b>oops</b>'],
+        ['plain failure', 500, 'plain failure'],
+        ['', 500, 'Server returned 500: Internal Server Error'],
+        [to_json({}), 200, 'Invalid search results'],
+    );
+    $driver->execute_script('window._searchTestOriginalFetch = window.fetch;');
+    for my $case (@cases) {
+        my ($body, $status, $expected) = @$case;
+        $driver->execute_script('document.getElementById("flash-messages").innerHTML = "";'
+              . 'window.fetch = () => Promise.resolve(new Response('
+              . to_json($body)
+              . ", {status: $status, statusText: 'Internal Server Error'}));"
+              . 'renderSearchResults("timezone", "/search");');
+        my $flash = wait_for_element(
+            selector => '#flash-messages .alert-danger',
+            description => "error flash for '$body'"
+        );
+        is $flash->get_text, "Search resulted in error: $expected", "error message shown for '$body'";
+    }
+    $driver->execute_script('window.fetch = window._searchTestOriginalFetch; delete window._searchTestOriginalFetch;');
+};
+
+subtest 'Restart error responses' => sub {
+    $driver->get('/search');
+    my $body = to_json({error => '<b>oops</b>'});
+    $driver->execute_script('document.getElementById("flash-messages").innerHTML = "";'
+          . 'window._restartTestOriginalFetch = window.fetch;'
+          . 'window.fetch = () => Promise.resolve(new Response('
+          . to_json($body)
+          . ", {status: 500, statusText: 'Internal Server Error'}));"
+          . 'restartJob("/api/v1/jobs/99939/restart", 99939, undefined, {redirect: false});');
+    my $flash = wait_for_element(selector => '#flash-messages .alert-danger', description => 'restart error flash');
+    is scalar @{$driver->find_elements('#flash-messages .alert-danger b', 'css')}, 0,
+      'restart error message does not render server HTML';
+    like $flash->get_text, qr/Unable to restart job:.*<b>oops<\/b>/s, 'restart error shows escaped server message';
+    $driver->execute_script(
+        'window.fetch = window._restartTestOriginalFetch; delete window._restartTestOriginalFetch;');
+};
+
+subtest 'URL and port helpers' => sub {
+    $driver->get('/search');
+    ok $driver->execute_script('return makeUrlPort(5) === (location.port ? ":" + (Number(location.port) + 5) : "");'),
+      'port delta applied to explicit port only';
+    ok $driver->execute_script('return makeUrlPort() === (location.port ? ":" + location.port : "");'),
+      'missing port delta leaves explicit port unchanged';
+    ok $driver->execute_script('return makeUrlPort("5") === (location.port ? ":" + (Number(location.port) + 5) : "");'),
+      'string port delta is parsed as a number';
+    ok $driver->execute_script('return makeUrlPort("nonsense") === (location.port ? ":" + location.port : "");'),
+      'non-numeric port delta leaves explicit port unchanged';
+    ok $driver->execute_script('return makeWsUrlAbsolute("/ws", 0) === "ws://" + location.hostname'
+          . ' + (location.port ? ":" + location.port : "") + "/ws";'),
+      'websocket URL uses ws scheme and current port';
+    ok $driver->execute_script('return makeWsUrlAbsolute("wss://example.com/ws", 0) === "wss://example.com/ws";'),
+      'absolute wss URL is returned unchanged';
+    ok $driver->execute_script('history.replaceState({}, "", "/search#results");'
+          . 'updateQueryParams({q: ["timezone"]});'
+          . 'if (location.pathname !== "/search" || location.search !== "?q=timezone"'
+          . ' || location.hash !== "#results") return false;'
+          . 'updateQueryParams({});'
+          . 'return location.pathname === "/search" && location.hash === "#results"'
+          . ' && location.search === "" && !location.href.includes("?");'),
+      'query updates preserve path and hash while empty parameters omit question mark';
 };
 
 END { kill_driver() }

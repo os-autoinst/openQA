@@ -39,14 +39,48 @@ function fetchWithCSRF(resource, options) {
 function handleJSONResponseOrThrow(response) {
   return response
     .json()
-    .then(json => {
-      // Attach the parsed JSON to the response object for further use
-      return {response, json};
-    })
+    .then(json => ({response, json}))
     .catch(() => {
-      // If parsing fails, handle it as a non-JSON response
       throw `Server returned ${response.status}: ${response.statusText}`;
     });
+}
+
+function responseErrorMessage(error) {
+  if (!(error instanceof Response)) {
+    return Promise.resolve(String(error));
+  }
+  const fallback = `Server returned ${error.status}: ${error.statusText}`;
+  return error.text().then(text => {
+    let msg;
+    try {
+      const json = JSON.parse(text);
+      if (typeof json?.error === 'string' && json.error) {
+        msg = json.error.split(/\n/)[0];
+      } else if (
+        (typeof json?.error_status === 'number' || typeof json?.error_status === 'string') &&
+        json.error_status
+      ) {
+        msg = String(json.error_status);
+      } else {
+        msg = fallback;
+      }
+    } catch {
+      msg = text.trim() || fallback;
+    }
+    return msg.slice(0, 500);
+  });
+}
+
+function fetchJSON(url) {
+  return fetch(url, {headers: {Accept: 'application/json'}}).then(response => {
+    if (!response.ok) throw response;
+    return response.json();
+  });
+}
+
+function flashSearchError(spinner, error) {
+  spinner.style.display = 'none';
+  responseErrorMessage(error).then(msg => addFlash('danger', 'Search resulted in error: ' + htmlEscape(msg)));
 }
 
 function makeFlashElement(text) {
@@ -136,7 +170,9 @@ function updateQueryParams(params) {
       }
     });
   });
-  history.replaceState({}, document.title, `?${search.join('&')}${hash}`);
+  const searchString = search.length > 0 ? '?' + search.join('&') : '';
+  const url = window.location.pathname + searchString + hash;
+  history.replaceState({}, document.title, url);
 }
 
 function setupTablePersistence(table, options = {}) {
@@ -272,7 +308,8 @@ function makeUrlPort(servicePortDelta) {
     // don't put a port in the URL if there's no explicit port
     port = '';
   } else {
-    if (port !== 80 || port !== 443) port += servicePortDelta;
+    const delta = Number.parseInt(servicePortDelta) || 0;
+    port += delta;
     port = ':' + port;
   }
   return port;
@@ -287,14 +324,14 @@ function makeUrlAbsolute(url, servicePortDelta) {
 // returns an absolute "ws://" URL for the specified URL which might be relative
 function makeWsUrlAbsolute(url, servicePortDelta) {
   // don't adjust URLs which are already absolute
-  if (url.indexOf('ws:') === 0) {
+  if (url.indexOf('ws:') === 0 || url.indexOf('wss:') === 0) {
     return url;
   }
 
   const location = window.location;
   const port = makeUrlPort(servicePortDelta);
   return (
-    (location.protocol == 'https:' ? 'wss://' : 'ws:/') +
+    (location.protocol == 'https:' ? 'wss://' : 'ws://') +
     location.hostname +
     port +
     (url.indexOf('/') !== 0 ? '/' : '') +
@@ -458,7 +495,7 @@ function restartJob(ajaxUrl, jobIds, comment, options = {}) {
   const showError = function (reason) {
     let errorMessage = '<strong>Unable to restart job';
     if (reason) {
-      errorMessage += ':</strong> ' + reason;
+      errorMessage += ':</strong> ' + htmlEscape(reason);
     } else {
       errorMessage += '.</strong>';
     }
@@ -469,18 +506,7 @@ function restartJob(ajaxUrl, jobIds, comment, options = {}) {
     body.append('comment', comment);
   }
   return fetchWithCSRF(ajaxUrl, {method: 'POST', body: body})
-    .then(response => {
-      return response
-        .json()
-        .then(json => {
-          // Attach the parsed JSON to the response object for further use
-          return {response, json};
-        })
-        .catch(() => {
-          // If parsing fails, handle it as a non-JSON response
-          throw `Server returned ${response.status}: ${response.statusText}`;
-        });
-    })
+    .then(handleJSONResponseOrThrow)
     .then(({response, json}) => {
       if (!response.ok || json.error)
         throw `Server returned ${response.status}: ${response.statusText}\n${json.error || ''}`;
@@ -543,88 +569,62 @@ function htmlEscape(str) {
 function renderSearchResults(query, url) {
   const spinner = document.getElementById('progress-indication');
   spinner.style.display = 'block';
-  const request = new XMLHttpRequest();
-  request.open('GET', urlWithBase('/api/v1/experimental/search?q=' + encodeURIComponent(query)));
-  request.setRequestHeader('Accept', 'application/json');
-  request.onload = function () {
-    // Make sure we have valid JSON here
-    // And check that we have valid data, errors are not valid data
-    let json;
-    try {
-      json = JSON.parse(this.responseText);
+  fetchJSON(urlWithBase('/api/v1/experimental/search?q=' + encodeURIComponent(query)))
+    .then(json => {
       if (!json.data) {
         throw 'Invalid search results';
       }
-    } catch (error) {
-      request.onerror();
-      return;
-    }
-    spinner.style.display = 'none';
-    const heading = document.getElementById('results-heading');
-    heading.appendChild(document.createTextNode(': ' + json.data.total_count + ' matches found'));
-    const results = document.createElement('div');
-    results.id = 'results';
-    results.className = 'list-group';
-    const types = {code: 'Test modules', modules: 'Job modules', templates: 'Job Templates'};
+      spinner.style.display = 'none';
+      const heading = document.getElementById('results-heading');
+      heading.appendChild(document.createTextNode(': ' + json.data.total_count + ' matches found'));
+      const results = document.createElement('div');
+      results.id = 'results';
+      results.className = 'list-group';
+      const types = {code: 'Test modules', modules: 'Job modules', templates: 'Job Templates'};
 
-    Object.keys(types).forEach(function (searchtype) {
-      const searchresults = json.data.results[searchtype];
-      if (searchresults.length > 0) {
-        const item = document.createElement('div');
-        item.className = 'list-group-item';
-        const header = document.createElement('h3');
-        item.appendChild(header);
-        header.id = searchtype;
-        const bold = document.createElement('strong');
-        const textnode = document.createTextNode(types[searchtype] + ': ' + searchresults.length);
-        bold.appendChild(textnode);
-        header.appendChild(bold);
-        results.append(item);
-      }
-      searchresults.forEach(function (value, index) {
-        const item = document.createElement('div');
-        item.className = 'list-group-item';
-        const header = document.createElement('div');
-        header.className = 'd-flex w-100 justify-content-between';
-        const title = document.createElement('h5');
-        title.className = 'occurrence mb-1';
-        title.appendChild(document.createTextNode(value.occurrence));
-        header.appendChild(title);
-        item.appendChild(header);
-        if (value.contents) {
-          const contents = document.createElement('pre');
-          contents.className = 'contents mb-1';
-          contents.appendChild(document.createTextNode(value.contents));
-          item.appendChild(contents);
+      Object.keys(types).forEach(function (searchtype) {
+        const searchresults = json.data.results[searchtype];
+        if (searchresults.length > 0) {
+          const item = document.createElement('div');
+          item.className = 'list-group-item';
+          const header = document.createElement('h3');
+          item.appendChild(header);
+          header.id = searchtype;
+          const bold = document.createElement('strong');
+          const textnode = document.createTextNode(types[searchtype] + ': ' + searchresults.length);
+          bold.appendChild(textnode);
+          header.appendChild(bold);
+          results.append(item);
         }
-        if (value.job_id) {
-          const link = document.createElement('a');
-          link.href = urlWithBase('/tests/' + value.job_id);
-          link.text = 'Go to job';
-          item.appendChild(link);
-        }
-        results.append(item);
+        searchresults.forEach(function (value) {
+          const item = document.createElement('div');
+          item.className = 'list-group-item';
+          const header = document.createElement('div');
+          header.className = 'd-flex w-100 justify-content-between';
+          const title = document.createElement('h5');
+          title.className = 'occurrence mb-1';
+          title.appendChild(document.createTextNode(value.occurrence));
+          header.appendChild(title);
+          item.appendChild(header);
+          if (value.contents) {
+            const contents = document.createElement('pre');
+            contents.className = 'contents mb-1';
+            contents.appendChild(document.createTextNode(value.contents));
+            item.appendChild(contents);
+          }
+          if (value.job_id) {
+            const link = document.createElement('a');
+            link.href = urlWithBase('/tests/' + value.job_id);
+            link.text = 'Go to job';
+            item.appendChild(link);
+          }
+          results.append(item);
+        });
       });
-    });
-    const oldResults = document.getElementById('results');
-    oldResults.parentElement.replaceChild(results, oldResults);
-  };
-  request.onerror = function () {
-    spinner.style.display = 'none';
-    let msg = this.statusText;
-    try {
-      const json = JSON.parse(this.responseText);
-      if (json && json.error) {
-        msg = json.error.split(/\n/)[0];
-      } else if (json && json.error_status) {
-        msg = json.error_status;
-      }
-    } catch (error) {
-      msg = error;
-    }
-    addFlash('danger', 'Search resulted in error: ' + msg);
-  };
-  request.send();
+      const oldResults = document.getElementById('results');
+      oldResults.parentElement.replaceChild(results, oldResults);
+    })
+    .catch(error => flashSearchError(spinner, error));
 }
 
 function testStateHTML(job) {
@@ -682,126 +682,77 @@ function updateTestState(job, name, timeElem, reason) {
 }
 
 function renderJobStatus(item, id) {
-  const request = new XMLHttpRequest();
-  request.open('GET', urlWithBase('/api/v1/jobs/' + id));
-  request.setRequestHeader('Accept', 'application/json');
-  request.onload = function () {
-    // Make sure we have valid JSON here
-    // And check that we have valid data, errors are not valid data
-    let json;
-    try {
-      json = JSON.parse(this.responseText);
+  fetchJSON(urlWithBase('/api/v1/jobs/' + id))
+    .then(json => {
       if (!json.job) {
         throw 'Invalid job details returned';
       }
-    } catch (error) {
-      request.onerror();
-      return;
-    }
-    const header = document.createElement('div');
-    header.className = 'd-flex w-100 justify-content-between';
-    const title = document.createElement('h5');
-    title.className = 'event_name mb-1';
-    const name = document.createElement('a');
-    header.appendChild(name);
-    header.appendChild(title);
-    const timeElem = document.createElement('abbr');
-    timeElem.className = 'timeago';
-    header.appendChild(timeElem);
-    item.appendChild(header);
-    const details = document.createElement('pre');
-    details.className = 'details mb-1';
-    const reason = document.createTextNode('');
-    details.appendChild(reason);
-    item.appendChild(details);
-    updateTestState(json.job, name, timeElem, reason);
-  };
-  request.onerror = function () {
-    let msg = this.statusText;
-    try {
-      const json = JSON.parse(this.responseText);
-      if (json && json.error) {
-        msg = json.error.split(/\n/)[0];
-      } else if (json && json.error_status) {
-        msg = json.error_status;
-      }
-    } catch (error) {
-      msg = error;
-    }
-    item.appendChild(document.createTextNode(msg));
-  };
-  request.send();
+      const header = document.createElement('div');
+      header.className = 'd-flex w-100 justify-content-between';
+      const title = document.createElement('h5');
+      title.className = 'event_name mb-1';
+      const name = document.createElement('a');
+      header.appendChild(name);
+      header.appendChild(title);
+      const timeagoElem = document.createElement('abbr');
+      timeagoElem.className = 'timeago';
+      header.appendChild(timeagoElem);
+      item.appendChild(header);
+      const details = document.createElement('pre');
+      details.className = 'details mb-1';
+      const reason = document.createTextNode('');
+      details.appendChild(reason);
+      item.appendChild(details);
+      updateTestState(json.job, name, timeagoElem, reason);
+    })
+    .catch(error => {
+      responseErrorMessage(error).then(msg => item.appendChild(document.createTextNode(msg)));
+    });
 }
 
 function renderActivityView(ajaxUrl) {
   const spinner = document.getElementById('progress-indication');
   spinner.style.display = 'block';
-  const request = new XMLHttpRequest();
   const query = new URLSearchParams();
   query.append('search[value]', 'event:job_');
   query.append('order[0][column]', '1'); // t_created
   query.append('order[0][dir]', 'desc');
-  request.open('GET', ajaxUrl + '?' + query.toString());
-  request.setRequestHeader('Accept', 'application/json');
-  request.onload = function () {
-    // Make sure we have valid JSON here
-    // And check that we have valid data, errors are not valid data
-    let json;
-    try {
-      json = JSON.parse(this.responseText);
+  fetchJSON(ajaxUrl + '?' + query.toString())
+    .then(json => {
       if (!json.data) {
         throw 'Invalid events returned';
       }
-    } catch (error) {
-      request.onerror();
-      return;
-    }
-    spinner.style.display = 'none';
-    const results = document.createElement('div');
-    results.id = 'results';
-    results.className = 'list-group';
-    const uniqueJobs = new Set();
-    json.data.forEach(function (value, index) {
-      // The audit log interprets _ as a wildcard so we enforce the prefix here
-      if (!/job_/.test(value.event)) {
-        return;
-      }
-      // We want only the latest result of each job
-      let id;
-      try {
-        id = JSON.parse(value.event_data || 'null')?.id;
-      } catch (e) {
-        return;
-      }
-      if (!id || uniqueJobs.has(id)) {
-        return;
-      }
-      uniqueJobs.add(id);
+      spinner.style.display = 'none';
+      const results = document.createElement('div');
+      results.id = 'results';
+      results.className = 'list-group';
+      const uniqueJobs = new Set();
+      json.data.forEach(function (value) {
+        // The audit log interprets _ as a wildcard so we enforce the prefix here
+        if (!/job_/.test(value.event)) {
+          return;
+        }
+        // We want only the latest result of each job
+        let id;
+        try {
+          id = JSON.parse(value.event_data || 'null')?.id;
+        } catch (e) {
+          return;
+        }
+        if (!id || uniqueJobs.has(id)) {
+          return;
+        }
+        uniqueJobs.add(id);
 
-      const item = document.createElement('div');
-      item.className = 'list-group-item';
-      renderJobStatus(item, id);
-      results.append(item);
-    });
-    const oldResults = document.getElementById('results');
-    oldResults.parentElement.replaceChild(results, oldResults);
-  };
-  request.onerror = function () {
-    spinner.style.display = 'none';
-    let msg = this.statusText;
-    try {
-      const json = JSON.parse(this.responseText);
-      if (json && json.error) {
-        msg = json.error.split(/\n/)[0];
-      } else if (json && json.error_status) {
-        msg = json.error_status;
-      }
-    } catch (error) {
-      msg = error;
-    }
-    addFlash('danger', 'Search resulted in error: ' + msg);
-  };
-  request.send();
+        const item = document.createElement('div');
+        item.className = 'list-group-item';
+        renderJobStatus(item, id);
+        results.append(item);
+      });
+      const oldResults = document.getElementById('results');
+      oldResults.parentElement.replaceChild(results, oldResults);
+    })
+    .catch(error => flashSearchError(spinner, error));
 }
 
 function renderComments(row) {
