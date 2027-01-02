@@ -14,6 +14,7 @@ use OpenQA::Utils (
 );
 use OpenQA::App;
 use OpenQA::Constants qw(DOWNLOAD_PERMISSION);
+use OpenQA::JobSettings::Lifecycle qw(apply_test_suffix validate_settings_for_submission);
 use OpenQA::Jobs::Constants;
 use OpenQA::JobInvestigation qw(git_log_diff git_diff failure_investigation);
 use OpenQA::JobDependencies::Constants;
@@ -663,7 +664,8 @@ sub _create_clone ($self, $cluster_job_info, $clone, $prio, $skip_ok_result_chil
     # Duplicate settings (with exceptions)
     my %spec_settings = %$settings;
     my %main_settings = map { $_ => (delete $spec_settings{$_}) // $self->$_ } MAIN_SETTINGS;
-    if (my $test_suffix = delete $spec_settings{'TEST+'}) { $main_settings{TEST} .= $test_suffix }
+    my $test_suffix = delete $spec_settings{'TEST+'};
+    apply_test_suffix(\%main_settings, $test_suffix);
     my ($group_args, $group) = extract_group_args_from_settings(\%spec_settings);
     die "Specified _GROUP/_GROUP_ID settings are invalid\n" if keys %$group_args && !$group;
     my @settings = grep { $_->key !~ /^(?:NAME|TEST|JOBTOKEN)$/ } $self->settings->all;
@@ -673,6 +675,13 @@ sub _create_clone ($self, $cluster_job_info, $clone, $prio, $skip_ok_result_chil
         {key => $key, value => $value}
     } @settings;
     push @new_settings, {key => $_, value => $spec_settings{$_}} for keys %spec_settings;
+
+    my %effective_settings = map { $_->{key} => $_->{value} } @new_settings;
+    $effective_settings{$_} = $main_settings{$_} for MAIN_SETTINGS;
+    my $app = OpenQA::App->singleton;
+    if (my $error_msg = $app && validate_settings_for_submission(\%effective_settings, $app->config)) {
+        die 'Job ' . $self->id . ": $error_msg\n";
+    }
 
     my $rset = $self->result_source->resultset;
     $main_settings{group_id} = defined $group ? ($group ? $group->id : undef) : ($self->group_id);
@@ -999,6 +1008,7 @@ sub duplicate ($self, $args = {}) {
             return $e;
         }
         return $e if $e =~ /already has clone/;
+        return $e if $e =~ /rejected by a lifecycle rule/;
         log_warning("Duplication rolled back after error: $e");
         return "An internal error occurred when cloning cluster of job $orig_id";
     }

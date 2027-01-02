@@ -159,6 +159,21 @@ subtest 'showing a particular scheduled product' => sub {
       qr/check for dependency typos and dependency cycles/, 'results';
 };
 
+subtest 'rendering lifecycle warnings and failed jobs without IDs' => sub {
+    $driver->get($url . '/admin/productlog?id=1');
+    wait_for_ajax(msg => 'page ready for rendering results');
+    my $html = $driver->execute_script(
+        q~return renderScheduledProductResults({
+            warnings: ["Setting 'FOO' with value 'bar' has a lifecycle notice: FOO is deprecated"],
+            failed_job_info: [{job_name: 'lifecycle_test', error_message: 'Setting rejected'}],
+        }).outerHTML~
+    );
+    like $html, qr/alert-warning/, 'warning alert rendered';
+    like $html, qr/FOO is deprecated/, 'warning message rendered';
+    like $html, qr/lifecycle_test.*Setting rejected/s, 'failed job without ID rendered';
+    unlike $html, qr{/tests/undefined}, 'failed job without ID does not link to an undefined test';
+};
+
 subtest 'searching by URL query parameter' => sub {
     $driver->get($url . '/admin/productlog?q=bar');
     like $driver->get_title(), qr/Scheduled products log/, 'on product log';

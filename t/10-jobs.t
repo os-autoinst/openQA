@@ -1271,8 +1271,11 @@ subtest 'special cases when restarting job via Minion task' => sub {
         'no error if openQA job already restarted but result still assigned accordingly'
     );
 
-    # fake a different error
     my $job_mock = Test::MockModule->new('OpenQA::Schema::Result::Jobs');
+    my $lifecycle_error = 'Job 99945: Setting BAD_SETTING is rejected by a lifecycle rule: Exp';
+    $job_mock->redefine(auto_duplicate => $lifecycle_error);
+    $test->([99945], 'finished', $lifecycle_error, 'no retries for permanent lifecycle rejection');
+
     $job_mock->redefine(auto_duplicate => 'some error');
 
     # run into error assuming there's one retry attempt left

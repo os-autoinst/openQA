@@ -183,4 +183,22 @@ subtest 'handling failed job cancellation' => sub {
     $schema->txn_rollback;
 };
 
+subtest 'warnings are cleared when the scheduling transaction fails' => sub {
+    my $config = $t->app->config;
+    $config->{job_settings_lifecycle} = {warn_foo => 'FOO:=~^bar$:warning:FOO is deprecated'};
+    delete $config->{misc_limits}->{job_settings_lifecycle_rules};
+    my $jobs = {settings_result => [{DISTRI => 'foo', VERSION => 'bar', BUILD => '42', TEST => 'foo', FOO => 'bar'}],};
+    $scheduled_products_mock->redefine(_generate_jobs => $jobs);
+    my $deps_mock = Test::MockModule->new('OpenQA::Schema::Result::ScheduledProducts');
+    $deps_mock->redefine(_create_dependencies_for_job => sub { die "fake failure\n" });
+    $schema->txn_begin;
+    my $res = $scheduled_product->_schedule_iso({}, $signal_guard);
+    is $res->{warnings}, undef, 'no warnings returned when transaction fails';
+    like "@{$res->{notes}}", qr/Transaction failed.*fake failure/, 'transaction failure noted' or always_explain $res;
+    $schema->txn_rollback;
+    $deps_mock->unmock_all;
+    delete $config->{job_settings_lifecycle};
+    delete $config->{misc_limits}->{job_settings_lifecycle_rules};
+};
+
 done_testing();

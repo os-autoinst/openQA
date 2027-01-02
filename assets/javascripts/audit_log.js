@@ -225,7 +225,9 @@ function renderFailedJobInfo(results) {
   const failedElements = createElement(
     'ul',
     failedJobInfo.map(info => {
-      return createElement('li', [renderJobLink(info.job_id), ': ', renderMessages(info.error_messages)]);
+      const job = info.job_id ? renderJobLink(info.job_id) : info.job_name;
+      const messages = info.error_messages ?? [info.error_message];
+      return createElement('li', [job, ': ', renderMessages(messages)]);
     })
   );
   return [createElement('div', [heading, failedElements], {class: 'alert alert-danger'})];
@@ -265,6 +267,7 @@ function renderScheduledProductResults(results) {
     ...renderNotes(results, 'error', 'danger'), // error message in case scheduling was not possible at all
     ...renderFailedJobInfo(results), // error messages about failed jobs in case the overall scheduling succeeded
     ...renderSuccessfullyScheduledJobs(results), // IDs of successfully scheduled jobs
+    ...renderNotes(results, 'warnings', 'warning'), // lifecycle warnings from scheduling
     ...renderNotes(results, 'notes'), // notes added by openQA itself under certain conditions
     ...renderUnknownResults(results) // everything not covered by the above
   ]);

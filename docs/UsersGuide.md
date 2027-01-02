@@ -321,15 +321,21 @@ reads `rule_id = KEY:PATTERN:LEVEL[:PRIO_ADJUSTMENT]:EXPLANATION`, where `PATTER
 inside the pattern is escaped as `\:`. `LEVEL` is `info`, `warning` or `error`.
 `EXPLANATION` tells the user why the setting is deprecated and what to use instead.
 
-A setting that matches an `error` rule is refused with status 400 by the API routes
-that modify job, machine, product, test suite and job template settings, so the
-deprecated setting cannot be introduced or updated; `warning` and `info` rules are
-only displayed. When a scheduled job uses a matching setting, `PRIO_ADJUSTMENT` is
-added to its priority, like `prio_throttling_patterns`; use a negative value to
-de-prioritize such jobs.
+A setting that matches an `error` rule is refused by the API routes that create
+jobs (status 400) or restart jobs (an `errors` entry), by the routes that modify
+job, machine, product, test suite and job template settings (status 400), and by
+product scheduling (a `failed` entry), so the deprecated setting cannot be
+introduced or updated. `warning` and `info` rules are returned as API warnings
+when jobs are posted via the jobs API, restarted or scheduled, and are printed to
+STDERR by client tools without blocking; setting-update routes only reject
+`error` rules. `info` keeps a distinct badge and alert style. When a scheduled
+job uses a matching setting, `PRIO_ADJUSTMENT` is added to its priority, like
+`prio_throttling_patterns`; use a negative value to de-prioritize such jobs.
 
 The test details page shows an alert for the job and a badge per matching setting,
-and the test results row carries a `!` badge.
+and the test results row carries a `!` badge. To phase a setting out, start with
+`warning` (optionally with negative `PRIO_ADJUSTMENT`), switch the rule to `error`,
+remove remaining definitions, then delete the rule.
 
 ```ini
 [job_settings_lifecycle]

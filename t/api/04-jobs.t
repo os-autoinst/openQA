@@ -2318,5 +2318,82 @@ subtest 'redacted settings' => sub {
     $job->settings->find({key => '_SECRET_PASSWORD'})->delete;
 };
 
+subtest 'deprecation/lifecycle job creation enforcement' => sub {
+    my $original_app = OpenQA::App->singleton;
+    OpenQA::App->set_singleton($t->app);
+    my $restore_app = scope_guard sub { OpenQA::App->set_singleton($original_app) };
+    $t->app->config->{job_settings_lifecycle} = {
+        rule_error => 'BAD_SETTING:=~foo:error:BAD_SETTING with foo is not allowed',
+        rule_warn => 'BAD_SETTING:=~bar:warning:BAD_SETTING with bar is deprecated',
+        rule_test_suffix => 'TEST:=~suffix$:error:TEST suffix not allowed',
+    };
+    delete $t->app->config->{misc_limits}->{job_settings_lifecycle_rules};
+
+    subtest 'Job with error level setting is rejected' => sub {
+        $t->post_ok('/api/v1/jobs', form => {TEST => 'test_err_lifecycle', BAD_SETTING => 'foo_val'})->status_is(400);
+        like $t->tx->res->body,
+qr/Setting 'BAD_SETTING' with value 'foo_val' is rejected by a lifecycle rule: BAD_SETTING with foo is not allowed/,
+          'error message is returned';
+    };
+
+    subtest 'Job with warning level setting is created with warning response' => sub {
+        $t->post_ok('/api/v1/jobs', form => {TEST => 'test_warn_lifecycle', BAD_SETTING => 'bar_val'})->status_is(200);
+        my $warnings = $t->tx->res->json->{warnings};
+        is ref $warnings, 'ARRAY', 'warnings array in response JSON';
+        is scalar @$warnings, 1, 'contains one warning';
+        like $warnings->[0],
+          qr/Setting 'BAD_SETTING' with value 'bar_val' has a lifecycle notice: BAD_SETTING with bar is deprecated/,
+          'warning message is correct';
+    };
+
+    subtest 'Restart and duplicate enforce lifecycle rules' => sub {
+        $schema->txn_begin;
+        my $job = $jobs->find(99981);
+        $job->update({clone_id => undef});
+        $job->settings->create({key => 'BAD_SETTING', value => 'foo_val'});
+        $t->post_ok('/api/v1/jobs/99981/restart')->status_is(200);
+        like join("\n", @{$t->tx->res->json->{errors} // []}),
+          qr/Job 99981: Setting 'BAD_SETTING' with value 'foo_val' is rejected by a lifecycle rule/,
+          'error-level setting blocks restart';
+
+        $job->settings->find({key => 'BAD_SETTING'})->update({value => 'bar_val'});
+        $t->post_ok('/api/v1/jobs/99981/restart')->status_is(200);
+        like join("\n", @{$t->tx->res->json->{warnings} // []}),
+          qr/Setting 'BAD_SETTING' with value 'bar_val' has a lifecycle notice/,
+          'warning-level setting reported on restart';
+
+        $jobs->find(99981)->update({clone_id => undef});
+        $t->post_ok('/api/v1/jobs/99981/duplicate')->status_is(200);
+        $t->json_is('/errors' => undef, 'no duplicate errors');
+        like join("\n", @{$t->tx->res->json->{warnings} // []}),
+          qr/Setting 'BAD_SETTING' with value 'bar_val' has a lifecycle notice/,
+          'warning-level setting reported on duplicate';
+
+        $t->post_ok('/api/v1/jobs/99981/restart', form => {set => 'TEST+=:suffix'})->status_is(200);
+        like join("\n", @{$t->tx->res->json->{errors} // []}),
+qr/Job 99981: Setting 'TEST' with value 'RAID0:suffix' is rejected by a lifecycle rule: TEST suffix not allowed/,
+          'suffixed TEST is validated on restart';
+
+        my $reloaded = $jobs->find(99981);
+        $reloaded->settings->find({key => 'BAD_SETTING'})->update({value => 'foo_val'});
+        $reloaded->update({clone_id => undef});
+        like $reloaded->auto_duplicate,
+          qr/Job 99981: Setting 'BAD_SETTING' with value 'foo_val' is rejected by a lifecycle rule/,
+          'auto_duplicate rejects error-level setting';
+        $schema->txn_rollback;
+    };
+
+    subtest 'Warnings dropped when job creation is rolled back' => sub {
+        $t->post_ok('/api/v1/jobs',
+            form => {'TEST:0' => 'lifecycle_rollback', BAD_SETTING => 'bar_val', '_START_AFTER:0' => 'missing'})
+          ->status_is(400);
+        like $t->tx->res->json->{error}, qr/does not relate to a present job-suffix/, 'dependency error returned';
+        $t->json_is('/warnings' => undef, 'warnings from rolled back job are dropped');
+    };
+
+    delete $t->app->config->{job_settings_lifecycle};
+    delete $t->app->config->{misc_limits}->{job_settings_lifecycle_rules};
+};
+
 done_testing;
 

@@ -13,6 +13,9 @@ our @EXPORT_OK = qw(
   parse_lifecycle_rules
   check_setting
   check_settings
+  format_matches
+  add_warnings
+  apply_test_suffix
   validate_settings_for_submission
   apply_lifecycle_prio
   change_prio_returning_sign
@@ -101,13 +104,27 @@ sub check_settings ($settings, $rules) {
     return map { check_setting($_, $settings->{$_}, $rules) } sort keys %$settings;
 }
 
+sub format_matches ($matches) {
+    return map {
+        sprintf "Setting '%s' with value '%s' %s: %s", $_->{key}, $_->{value} // '',
+          $_->{level} eq 'error' ? 'is rejected by a lifecycle rule' : 'has a lifecycle notice', $_->{explanation}
+    } @$matches;
+}
+
+sub add_warnings ($matches, $warnings) {
+    return unless $matches && @$matches && $warnings;
+    my %seen = map { $_ => 1 } @$warnings;
+    push @$warnings, grep { !$seen{$_}++ } format_matches([grep { $_->{level} ne 'error' } @$matches]);
+}
+
+sub apply_test_suffix ($settings, $test_suffix) {
+    $settings->{TEST} .= $test_suffix if defined $test_suffix;
+}
+
 sub validate_settings_for_submission ($settings, $config) {
     my @errors = grep { $_->{level} eq 'error' } check_settings($settings, parse_lifecycle_rules($config));
     return undef unless @errors;
-    return join "\n", map {
-        sprintf "Setting '%s' with value '%s' is rejected by a lifecycle rule: %s", $_->{key},
-          $_->{value} // '', $_->{explanation}
-    } @errors;
+    return join "\n", format_matches(\@errors);
 }
 
 sub change_prio_returning_sign ($new_job_args, $adjustment) {

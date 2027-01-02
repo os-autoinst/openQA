@@ -4,7 +4,8 @@
 package OpenQA::Schema::ResultSet::Jobs;
 
 use Mojo::Base 'DBIx::Class::ResultSet', -signatures;
-use OpenQA::JobSettings::Lifecycle qw(apply_lifecycle_prio change_prio_returning_sign parse_lifecycle_rules);
+use OpenQA::JobSettings::Lifecycle
+  qw(apply_lifecycle_prio change_prio_returning_sign parse_lifecycle_rules validate_settings_for_submission);
 use DBIx::Class::Timestamps 'now';
 use Date::Format 'time2str';
 use Encode qw(decode_utf8);
@@ -136,6 +137,10 @@ sub _build_job_settings ($settings_ref) {
 sub create_from_settings ($self, $settings, $scheduled_product_id = undef) {
     my %settings = %$settings;
     my %new_job_args;
+    my $app = OpenQA::App->singleton;
+    if (my $error_msg = $app && validate_settings_for_submission(\%settings, $app->config)) {
+        die "$error_msg\n";
+    }
 
     my @invalid_keys = grep { /^(PUBLISH_HDD|FORCE_PUBLISH_HDD|STORE_HDD)\S+(\d+)$/ && $settings{$_} =~ /\// }
       keys %settings;
