@@ -1,2 +1,3 @@
 But this one doesn't come from parser so
 it should not be displayed in a special way.
+See https://example.com/?foo=1&bar=2 for <b>details</b>.
