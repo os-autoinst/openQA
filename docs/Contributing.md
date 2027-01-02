@@ -335,6 +335,31 @@ assets can need a big amount of disk space.
 > **WARNING:**
 > Be sure to **clear** that variable when running unit tests locally.
 
+### openqa-run
+
+For convenience you can use the `openqa-run` wrapper to call openQA services with
+`OPENQA_BASEDIR` set to your local development environment. It uses an exported
+`OPENQA_BASEDIR` if set and `t/data` from your working copy otherwise, so started
+services write their state there. Pass `--basedir` to keep that state outside the
+checkout. Be aware that this may cause unwanted changes in the `t/data` directory.
+
+For example to start the openQA GRU service call:
+
+```sh
+tools/openqa-run openqa-gru
+```
+
+You can also run against the local test database by passing `--test-db`, which starts
+`t/test_postgresql` if needed:
+
+```sh
+tools/openqa-run --test-db openqa-webui-daemon
+```
+
+See `tools/openqa-run --help` for more options. Pass `--` before the service and its
+arguments when they collide with the wrapper's own options, e.g.
+`tools/openqa-run -- openqa-gru --help`.
+
 ### Customize configuration directory
 
 When running openQA from a Git checkout it will find configuration files from
