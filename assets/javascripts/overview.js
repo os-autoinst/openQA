@@ -123,6 +123,7 @@ function stackParallelChildren(depElement, dependencyInfo) {
 function setupOverview(options) {
   setupLazyLoadingFailedSteps();
   updateTimeago();
+  // jquery-ujs emits ajax:success through jQuery events only, so these handlers stay jQuery-bound
   $('.cancel').on('ajax:success', function (event, xhr, status) {
     this.textContent = ''; // hide the icon
     const icon = this.closest('td').querySelector('.status');
@@ -203,8 +204,7 @@ function setupOverview(options) {
 
   // initialize filter for modules results
   const modulesResultFilter = document.getElementById('modules_result');
-  if (modulesResultFilter && typeof jQuery !== 'undefined' && typeof jQuery.fn.chosen === 'function') {
-    $(modulesResultFilter).chosen({width: '100%'});
+  if (modulesResultFilter) {
     modulesResultFilter.addEventListener('change', function (event) {
       // update query params
       const params = parseQueryParams();
@@ -244,9 +244,6 @@ function setupOverview(options) {
         Array.from(modulesResultFilter.options).forEach(opt => {
           if (opt.value === val) opt.selected = true;
         });
-        if (typeof jQuery !== 'undefined' && typeof jQuery.fn.chosen === 'function') {
-          $(modulesResultFilter).trigger('chosen:updated');
-        }
         modulesResultFilter.dispatchEvent(new Event('change'));
       }
       return formatFilter(val);
