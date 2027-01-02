@@ -6,12 +6,9 @@ use Mojo::Base 'Mojolicious::Controller', -signatures;
 
 use OpenQA::Schema;
 use OpenQA::Log qw(log_debug log_trace);
-use OpenQA::Constants 'DEFAULT_ADMIN';
 use Mojo::Util qw(hmac_sha1_sum secure_compare);
 use Mojo::URL;
 use Time::Seconds;
-
-sub _auth_method_is_none ($self) { ($self->app->config->{auth}->{method} // '') eq 'None' }
 
 sub check ($self) {
     my $config = $self->app->config;
@@ -43,8 +40,8 @@ sub check ($self) {
             }
         }
     }
-    elsif ($self->_auth_method_is_none()) {
-        $user = $schema->resultset('Users')->find({username => DEFAULT_ADMIN});
+    else {
+        $user = $self->unauthenticated_user;
     }
     $self->stash(current_user => {user => $user}) if $user;
     return 1 if $self->is_operator;
@@ -99,13 +96,10 @@ sub _auth ($self) {
         elsif (my $key = $self->req->headers->header('X-API-Key')) {
             ($user, $reason) = $self->_key_auth($key);
         }
-        elsif ($self->_auth_method_is_none()) {
-            $user = $self->schema->resultset('Users')->find({username => DEFAULT_ADMIN});
-            $reason = undef;
-        }
         else {
-            $log->trace('No API key from client');
-            $reason = 'no api key';
+            $user = $self->unauthenticated_user;
+            $reason = $user ? undef : 'no api key';
+            $log->trace('No API key from client') unless $user;
         }
     }
     $reason //= 'Not authorized';

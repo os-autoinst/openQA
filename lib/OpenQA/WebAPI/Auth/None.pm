@@ -5,20 +5,24 @@ package OpenQA::WebAPI::Auth::None;
 use Mojo::Base -base, -signatures;
 use OpenQA::Constants 'DEFAULT_ADMIN';
 
-sub auth_setup ($app) {
-    $app->schema->resultset('Users')->create_user(
-        DEFAULT_ADMIN,
-        fullname => 'Administrator',
-        email => 'admin@example.com',
-        is_admin => 1,
-        is_operator => 1,
-    );
+sub _admin_attrs () {
+    (fullname => 'Administrator', email => 'admin@example.com', is_admin => 1, is_operator => 1)
 }
+
+sub auth_setup ($app) { $app->schema->resultset('Users')->create_user(DEFAULT_ADMIN, _admin_attrs()) }
 
 sub auth_login ($self) {
     auth_setup($self->app);
     $self->session->{user} = DEFAULT_ADMIN;
     return (error => 0);
+}
+
+sub unauthenticated_user ($c) {
+    my $users = $c->app->schema->resultset('Users');
+    my $user = $users->find({username => DEFAULT_ADMIN})
+      || $users->create_user(DEFAULT_ADMIN, _admin_attrs());
+    $user->update({is_admin => 1, is_operator => 1}) unless $user->is_admin && $user->is_operator;
+    return $user;
 }
 
 1;
