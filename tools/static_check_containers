@@ -10,6 +10,15 @@ else
 fi
 cre="${cre:-"podman"}"
 dockerfiles=(container/*/Dockerfile*)
+echo "# Static check of the resource settings of the Quadlet units"
+settings_of() { grep -hE '^(Nice|CPUWeight|IOSchedulingClass|IOSchedulingPriority|IOWeight|OOMScoreAdjust)=' "$1" | sort; }
+reference=container/systemd/openqa-llm-server.container
+for unit in container/systemd/*.container; do
+    if ! diff -u <(settings_of "$reference") <(settings_of "$unit"); then
+        echo "$unit and $reference disagree on resource settings"
+        exit 1
+    fi
+done
 echo "# Static check of Dockerfiles"
 set -x
 $cre run -e 'HOME=/' --rm -v"$PWD":/repo:Z -w /repo "$img" hadolint "${dockerfiles[@]}"
