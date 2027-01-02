@@ -150,7 +150,7 @@ sub validate_download_parameters ($self, $params) {
     return 1 unless @check;
 
     my ($status, $param, $url, $host) = @check;
-    $self->log->debug("$param - $url");
+    $self->log->debug("$param - " . redact_url_credentials($url));
     my $error
       = $status == 2
       ? 'Asset download requested but no domains passlisted! Set download_domains.'

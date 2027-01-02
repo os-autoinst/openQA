@@ -1122,6 +1122,74 @@ subtest 'download assets with correct permissions' => sub {
         is $info->{state}, 'failed', 'job failed due to symlinking problem';
     };
     path($_)->remove for @destinations;
+
+    my $repo_dest = "$cwd/t/data/openqa/share/factory/repo/newrepo";
+    my $repo_source = "http://$local_domain/repo/newrepo";
+    subtest 'successful repo download fixes restrictive directory permissions' => sub {
+        my $mock = Test::MockModule->new('OpenQA::Downloader');
+        $mock->redefine(
+            download => sub ($self, $url, $target, $options) {
+                path($target)->make_path;
+                chmod 0700, $target;
+                $options->{on_success}->();
+                return undef;
+            });
+        combined_like { $info = run_gru_job($t->app, 'download_asset' => [$repo_source, $repo_dest, 0]) }
+        qr/Download of "$repo_dest" successful/, 'repo download logged';
+        ok -d $repo_dest, 'repo directory exists';
+        is S_IMODE((stat $repo_dest)[2]), 0755, 'repo directory created with 0755 permissions';
+        is $info->{state}, 'finished', 'job considered finished (repo download)';
+        path($repo_dest)->remove_tree;
+    };
+
+    subtest 'repo download re-syncs existing repo directory' => sub {
+        my $resync_dest = "$cwd/t/data/openqa/share/factory/repo/resyncedrepo";
+        my $resync_source = "http://$local_domain/repo/resyncedrepo";
+        path($resync_dest)->make_path->child('stale-file')->spurt('outdated');
+        my $download_called = 0;
+        my $mock = Test::MockModule->new('OpenQA::Downloader');
+        $mock->redefine(
+            download => sub ($self, $url, $target, $options) {
+                $download_called++;
+                path($target)->remove_tree;
+                path($target)->make_path;
+                $options->{on_success}->();
+                return undef;
+            });
+        combined_like { $info = run_gru_job($t->app, 'download_asset' => [$resync_source, $resync_dest, 0]) }
+        qr/Download of "$resync_dest" successful/, 'existing repo re-downloaded';
+        ok $download_called, 'download invoked despite existing repo directory';
+        ok !-e "$resync_dest/stale-file", 'stale content removed from re-synced repo';
+        path($resync_dest)->remove_tree;
+    };
+};
+
+subtest 'download jobs of both producers carry the options and the blocked job ids' => sub {
+    my $job = $jobs->create_from_settings(
+        {DISTRI => 'Unicorn', FLAVOR => 'pink', VERSION => '42', BUILD => '666', TEST => 'download-options'});
+    my $options = {exclude => '*.src.rpm'};
+    my %producers = (
+        'job API appends the blocked ids after the options' => {
+            download => ['local/repo', 0, $options, [$job->id]],
+            args => ['url', 'local/repo', 0, $options],
+        },
+        'scheduled products put the options after the blocked ids' => {
+            download => [['local/repo'], 0, [$job->id], $options],
+            args => ['url', ['local/repo'], 0, $options],
+        },
+    );
+    for my $producer (sort keys %producers) {
+        my $case = $producers{$producer};
+        my @minion_ids;
+        $t->app->gru->enqueue_download_jobs({url => $case->{download}}, \@minion_ids);
+        is_deeply $minion->job($minion_ids[0])->args, $case->{args}, "$producer: download job gets the options";
+        my $dependency
+          = $schema->resultset('GruDependencies')->find({job_id => $job->id}, {order_by => {-desc => 'gru_task_id'}});
+        my $gru_task_id = $dependency->gru_task_id;
+        is $dependency->gru_task->args->[0], 'url', "$producer: blocked job recorded on the download task";
+        $dependency->delete;
+        $schema->resultset('GruTasks')->find($gru_task_id)->delete;
+    }
 };
 
 subtest 'finalize job results' => sub {

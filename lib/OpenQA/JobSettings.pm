@@ -10,7 +10,7 @@ use Mojo::URL;
 use Mojo::Util 'url_unescape';
 use OpenQA::App;
 use OpenQA::Log 'log_debug';
-use OpenQA::Utils qw(asset_type_from_setting get_url_short);
+use OpenQA::Utils qw(asset_type_from_setting get_url_short redact_url_credentials);
 use Feature::Compat::Try;
 
 my $PLACEHOLDER_RE = qr/(%+)(\w+)(%+)/;
@@ -172,7 +172,7 @@ sub parse_url_settings ($settings) {
             $filename = fileparse($filename, qr/\.[^.]*/);
         }
         if (!$filename) {
-            log_debug("Unable to get filename from $url. Ignoring $setting");
+            log_debug('Unable to get filename from ' . redact_url_credentials($url) . ". Ignoring $setting");
             next;
         }
         # We shouldn't set the short setting for non-asset types

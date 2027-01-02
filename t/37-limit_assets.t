@@ -546,6 +546,22 @@ subtest 'limits based on fine-grained filename-based patterns' => sub {
     delete $app->config->{'assets/storage_duration'}->{'openSUSE.+x86_64'};
 };
 
+subtest 'hidden directories are not registered as assets' => sub {
+    my $repo_dir = path(assetdir(), 'repo');
+    my $staging = $repo_dir->child('.tmp_scannedrepo_1234');
+    my $backup = $repo_dir->child('.old_scannedrepo_1234');
+    my $visible = $repo_dir->child('scannedrepo');
+    $_->make_path for $staging, $backup, $visible;
+    stdout_like { $assets->scan_for_untracked_assets() } qr/Registering asset repo\/scannedrepo/,
+      'visible repository registered';
+    my %registered = map { $_->name => $_ } $assets->search({type => 'repo'})->all;
+    ok $registered{scannedrepo}, 'visible repository registered';
+    ok !$registered{'.tmp_scannedrepo_1234'}, 'staging directory not registered';
+    ok !$registered{'.old_scannedrepo_1234'}, 'backup directory not registered';
+    $_->remove_tree for $staging, $backup, $visible;
+    $registered{scannedrepo}->delete if $registered{scannedrepo};
+};
+
 subtest 'error handling' => sub {
     my $assets_mock = Test::MockModule->new('OpenQA::Schema::ResultSet::Assets');
 

@@ -99,6 +99,9 @@ use constant DEFAULT_MAX_JOB_TIME => 2 * ONE_HOUR;
 # The max. time the job setup (asset caching, test syncing) is allowed to take before the worker stops it.
 use constant DEFAULT_MAX_SETUP_TIME => ONE_HOUR;
 
+# The default network timeout in seconds for repository asset downloads.
+use constant DEFAULT_DOWNLOAD_REPO_TIMEOUT => ONE_HOUR;
+
 # The max. time uploading assets and logs is allowed to take before the worker stops it.
 use constant DEFAULT_MAX_UPLOAD_TIME => 4 * ONE_HOUR;
 
@@ -148,6 +151,7 @@ our @EXPORT_OK = qw(
   DEFAULT_MAX_JOB_TIME
   DEFAULT_MAX_SETUP_TIME
   DEFAULT_MAX_UPLOAD_TIME DEFAULT_UPLOAD_INACTIVITY_TIMEOUT DEFAULT_UPLOAD_CHUNK_SIZE API_KEY_COMMENT_MAX_LENGTH
+  DEFAULT_DOWNLOAD_REPO_TIMEOUT
   DB_TIMESTAMP_ACCURACY
   VIDEO_FILE_NAME_START VIDEO_FILE_NAME_REGEX
   FRAGMENT_REGEX
